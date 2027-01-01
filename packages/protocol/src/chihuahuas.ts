@@ -153,8 +153,32 @@ declare module './intent' {
      * `NO_SUCH_MEMBER` or `INVALID_INTENT`.
      */
     PARTY_DISMISS: { instanceId: string };
+    /**
+     * Command the crew in the world (#465): `state` for the whole party, or for member `instanceId`
+     * alone. `ATTACK_TARGET` needs `target`, a foe its owner can see. Answered `ok`, or refused with
+     * a `CREW_COMMAND_REFUSALS` reason. Both go to the owner only; the new state reaches everyone in
+     * `CREW_MEMBERS`, as any change does.
+     */
+    CREW_COMMAND: { state: CrewState; instanceId?: string; target?: EntityId };
   }
 }
+
+/** Why a crew command was refused (`INTENT_RESULT.reason`, #465). */
+export const CREW_COMMAND_REFUSALS = [
+  /** The payload is malformed: an unknown state, or `ATTACK_TARGET` without a target. */
+  'INVALID_INTENT',
+  /** No member of the crew is in the world to command. */
+  'NO_CREW',
+  /** No member `instanceId` in the world. */
+  'NO_SUCH_MEMBER',
+  /** `ATTACK_TARGET`: its owner cannot see that target. */
+  'NOT_SEEN',
+  /** `ATTACK_TARGET`: that target is not a threat (not a foe, or already beaten). */
+  'NOT_A_THREAT',
+  /** `RETURN_TO_CAMP` or `GUARD_CAMP` with no camp fire lit. */
+  'NO_CAMP',
+] as const;
+export type CrewCommandRefusal = (typeof CREW_COMMAND_REFUSALS)[number];
 
 declare module './messages' {
   interface SimEventPayloads {

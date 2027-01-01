@@ -1,5 +1,5 @@
 import { SessionPresetType, loadGameContent } from '@fch/content';
-import { SERVER_TICK_HZ, type SimEvent } from '@fch/protocol';
+import { INPUT_BUTTON, SERVER_TICK_HZ, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim } from '../src/sim';
@@ -37,34 +37,74 @@ function fight(seed: string, holdBack = 0) {
   const events: SimEvent[] = [];
   sim.events.drain();
   let seq = 0;
+  /**
+   * A foe the player is to land one blow on (#465: the crew bites in the openings its owner makes):
+   * they swing once it is within reach, still facing -Z, and stop once one lands.
+   */
+  let landOn: number | null = null;
+  let nextSwing = 0;
   const run = (n: number, each?: () => void) => {
     for (let i = 0; i < n; i++) {
+      const me = sim.playerEntity('a');
+      const [p, q] = [me, landOn].map((e) =>
+        e === null || e === undefined ? undefined : sim.snapshot().entities[e]?.transform,
+      );
+      let buttons = 0;
+      let moveY = 0;
+      let yaw = 0;
+      if (p && q) yaw = Math.atan2(-(q.x - p.x), -(q.z - p.z));
+      // They walk up to the foe to strike it.
+      if (p && q && Math.hypot(q.x - p.x, q.z - p.z) >= 1.6) moveY = 1;
+      else if (p && q && sim.tick >= nextSwing) {
+        buttons = INPUT_BUTTON.ATTACK_LIGHT;
+        nextSwing = sim.tick + ticks(0.5);
+      }
       sim.applyInput('a', {
         seq: ++seq,
         tick: sim.tick + 1,
         moveX: 0,
-        moveY: 0,
-        yaw: 0,
+        moveY,
+        yaw,
         pitch: 0,
-        buttons: 0,
+        buttons,
       });
       sim.tickOnce();
-      events.push(...sim.events.drain());
+      for (const e of sim.events.drain()) {
+        events.push(e);
+        if (
+          e.type === 'ENTITY_DAMAGED' &&
+          e.entityId === landOn &&
+          e.sourceId === me &&
+          e.amount > 0
+        )
+          landOn = null;
+      }
       each?.();
     }
   };
+  /** The player lands one blow on `foe` as soon as it is within reach. */
+  const land = (foe: number) => {
+    landOn = foe;
+  };
+  /** Whether the player is still to land that blow. */
+  const landing = () => landOn !== null;
   run(ticks(2));
   const [m] = sim.crewBodies();
   const dog = m!.eid;
   const me = sim.playerEntity('a')!;
   const at = (e: number) => sim.snapshot().entities[e]?.transform;
-  return { sim, run, events, dog, me, at, place };
+  return { sim, run, events, dog, me, at, place, land, landing };
 }
 
 describe('the crew fight is shown (#481)', () => {
   it('fights from the flank, off the line from the camera through its owner, and bites, springs back and circles; never still', () => {
     const f = fight('crew-fight-shown');
     const h = f.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 7.5 }, 0);
+    // Its owner steps up and lands one blow, which opens the crew's bites (#465), and is put back
+    // at their place facing -Z: the camera's line below runs through it.
+    f.land(h);
+    for (let t = 0; t < ticks(4) && f.landing(); t++) f.run(1);
+    f.place(60, 10);
     let fighting = 0;
     let offLine = 0;
     let still = 0;
@@ -119,6 +159,8 @@ describe('the crew fight is shown (#481)', () => {
       return n > 0 ? sum / n : 0;
     };
     f.place(58.8, 10);
+    // Its owner lands one blow: that opens the crew's bites (#465).
+    f.land(h);
     f.run(ticks(1));
     expect(side()).toBeGreaterThan(0.5);
     const foe = f.at(h)!;

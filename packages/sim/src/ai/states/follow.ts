@@ -31,6 +31,17 @@ export const follow: AiState = {
       b.target = foe;
       return 'CHASE';
     }
+    // Told to keep to a place (#465: held, or guarding the camp): it goes there and stands, facing
+    // the nearest foe it knows of.
+    const anchor = b.order?.anchor ?? null;
+    if (anchor) {
+      const near = nearFoe(b, v, me);
+      b.face = near ? { x: near.x, z: near.z } : null;
+      const gap = Math.hypot(anchor.x - me.x, anchor.z - me.z);
+      if (gap <= v.config.arriveDistance) goTo(b, null, 'STOP');
+      else goTo(b, anchor, gap > f.runBeyond ? 'RUN' : 'WALK');
+      return undefined;
+    }
     // At night in the light with its owner (#482): near the edge it stands between them and the
     // nearest one out in the dark, facing it, growling, shifting about.
     if (edgeWatch(b, v, lead, me)) return undefined;
@@ -66,6 +77,28 @@ export const follow: AiState = {
       if (Math.hypot(spot.x - me.x, spot.z - me.z) <= v.config.arriveDistance)
         goTo(b, null, 'STOP');
       else goTo(b, spot, 'RUN');
+      return undefined;
+    }
+    // A foe near it that it has nothing to do with (#465: never idle in a fight): a warden stays
+    // beside its owner turning to it; any other circles to and fro at its place, facing it,
+    // growling. No bite, nothing shown.
+    const near = nearFoe(b, v, me);
+    const lv1 = v.velocity?.(b.leader as number) ?? null;
+    if (near && !outWithOwner && (!lv1 || Math.hypot(lv1.x, lv1.z) < LEADER_MOVING)) {
+      b.face = { x: near.x, z: near.z };
+      const at = offFire(inView(b, v, lead, f), b, v, lead, f.slot);
+      if (f.tactic.engage === 'ATTACKERS') {
+        if (Math.hypot(at.x - me.x, at.z - me.z) <= v.config.arriveDistance) goTo(b, null, 'STOP');
+        else goTo(b, at, 'WALK');
+        return undefined;
+      }
+      // To and fro across the foe's line, about its place.
+      const ax = near.x - at.x;
+      const az = near.z - at.z;
+      const len = Math.hypot(ax, az) || 1;
+      const sway = SWAY * Math.sin((2 * Math.PI * v.tick) / v.ticks(SWAY_SECONDS) + b.eid);
+      const spot = { x: at.x - (az / len) * sway, z: at.z + (ax / len) * sway };
+      goTo(b, v.walkable(b, spot) ? spot : at, 'WALK');
       return undefined;
     }
     b.face = null;
@@ -129,6 +162,33 @@ export const follow: AiState = {
     return undefined;
   },
 };
+
+/** A foe this near a crew member it has nothing to do with, it faces (#465), metres. */
+const NEAR_FOE = 4;
+/** How far it sways to and fro at its place facing it, metres, and once in how long, seconds. */
+const SWAY = 0.6;
+const SWAY_SECONDS = 1.8;
+
+/** The nearest foe within `NEAR_FOE` of a crew member that it knows of, or null (#465). */
+function nearFoe(
+  b: Brain,
+  v: AiView,
+  me: { x: number; z: number },
+): { x: number; z: number } | null {
+  let best: { x: number; z: number } | null = null;
+  let d = NEAR_FOE;
+  for (const [eid, a] of b.awareness) {
+    if (a < v.config.alertAwareness || !v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const p = v.position(eid);
+    if (!p) continue;
+    const gap = Math.hypot(p.x - me.x, p.z - me.z);
+    if (gap <= d) {
+      d = gap;
+      best = p;
+    }
+  }
+  return best;
+}
 
 /**
  * `p`, or a point off the camp fire's ring of stones (#465): the ring and a dog's length (its body
@@ -277,6 +337,15 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
   if (!f || b.leader === null) return none;
   const t = f.tactic;
   if (t.breakOffBelowHealth > 0 && v.healthShare(b.eid) < t.breakOffBelowHealth) return none;
+  // Commanded (#465): the foe it was sent at, while it lasts; or, keeping to a place, the nearest
+  // foe it knows of near that place (its owner is not there to lead it in).
+  const order = b.order ?? null;
+  if (order?.target != null) {
+    return v.targetable(order.target) && v.isThreat(b, order.target)
+      ? { fight: order.target, held: null }
+      : none;
+  }
+  if (order?.anchor) return { fight: nearAnchor(b, v, order.anchor, order.radius), held: null };
   const foes = new Set<number>(v.attackersOf(b.leader));
   if (t.engage === 'THREATS') {
     for (const [eid, a] of b.awareness) if (a >= v.config.alertAwareness) foes.add(eid);
@@ -317,6 +386,30 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
     }
   }
   return { fight, held: fight === null ? held : null };
+}
+
+/** The nearest threat it is alert to within `radius` of `anchor` (#465: held, or guarding). */
+function nearAnchor(
+  b: Brain,
+  v: AiView,
+  anchor: { x: number; z: number },
+  radius: number,
+): number | null {
+  const me = v.position(b.eid);
+  if (!me) return null;
+  let best: number | null = null;
+  let d = Number.POSITIVE_INFINITY;
+  for (const [eid, a] of [...b.awareness].sort((x, y) => x[0] - y[0])) {
+    if (a < v.config.alertAwareness || !v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const at = v.position(eid);
+    if (!at || Math.hypot(at.x - anchor.x, at.z - anchor.z) > radius) continue;
+    const gap = Math.hypot(at.x - me.x, at.z - me.z);
+    if (gap < d) {
+      d = gap;
+      best = eid;
+    }
+  }
+  return best;
 }
 
 /**

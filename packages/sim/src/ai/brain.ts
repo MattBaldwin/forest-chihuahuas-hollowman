@@ -42,6 +42,28 @@ export type AiStateName = (typeof AI_STATES)[number];
 export type Pace = 'STOP' | 'WALK' | 'RUN';
 
 /** One enemy's mind: everything the AI keeps about it between ticks. */
+/** A crew member's command from its owner (#465), as the AI keeps it. */
+export interface CrewOrder {
+  /** Where it keeps to, or null (it goes with its owner). */
+  readonly anchor: { x: number; z: number } | null;
+  /** How far from `anchor` it takes on a foe, metres. */
+  readonly radius: number;
+  /** The foe it was sent at, or null. */
+  readonly target: number | null;
+  /**
+   * Guarding (#465): the camp fire's safe ground. Its owner on it, it keeps their pace; off it, it
+   * bites as it can. Absent: it keeps their pace while they are near its foe (`PACED_WITHIN`).
+   */
+  readonly camp?: { readonly x: number; readonly z: number; readonly radius: number } | null;
+}
+
+/**
+ * A commanded member (#465) keeps its owner's pace (bites in the openings he makes, with the
+ * self-opening) while he is within this of its foe, metres; farther off it bites as it can. An
+ * order is never the way round the pace.
+ */
+export const PACED_WITHIN = 10;
+
 export interface Brain {
   readonly eid: number;
   readonly def: EnemyDef;
@@ -252,6 +274,24 @@ export interface Brain {
   struckBy: Set<number>;
   /** A crew member's place in a fight (#481: crew-fight.ts). */
   crewFight?: CrewFight;
+  /**
+   * Its owner's command (#465), when it is not simply following: it keeps to `anchor` (its place
+   * when told to hold, or by the camp fire) and fights only foes within `radius` of it, or goes
+   * for `target`. Null: it follows.
+   */
+  order?: CrewOrder | null;
+  /** When this crew member last bit (#465: the crew takes its bites in turn). */
+  lastBiteAt?: number;
+  /**
+   * A crew member drew this foe off its owner (#465: it sprang at the foe that struck them): the
+   * foe goes for it, as for a taunt, till `until`.
+   */
+  drawnBy?: { eid: number; until: number; off?: number } | null;
+  /**
+   * The crew owner it keeps to (#465): the one foe left on him while the rest fight his dogs. No
+   * taunt or draw takes it off him while it is fit.
+   */
+  keptOn?: number | null;
   /** The crew member that last bit it, and when (#481): it turns on it now and then. */
   bitten?: { by: number; at: number } | null;
   /** The crew member its blow now under way is aimed at, instead of its target (#481). */
@@ -381,6 +421,18 @@ export interface AiView {
   strikingAt?(foe: number, target: number): boolean;
   /** Seconds until `foe`'s blow at `target` can land (its wind-up left), or null if it is not striking at it (#481). */
   blowLandsIn?(foe: number, target: number): number | null;
+  /**
+   * Whether a crew member of `leader` may bite now (#465: the crew keeps its owner's pace), and
+   * how often it feints while it may not, per second. Absent: always, at its usual rate.
+   */
+  crewPace?(
+    leader: number,
+    fought?: boolean,
+  ): { bites: boolean; openedAt: number; feintsPerSecond: number };
+  /** A crew member of `leader` bit on its opening `openedAt`: that opening is used up (#465). */
+  spendCrewPace?(leader: number, openedAt: number): void;
+  /** The crew members of `leader` in a fight now (CHASE or ATTACK), by entity (#465). */
+  crewFighting?(leader: number): readonly Brain[];
   /** Whether nothing fixed stands between two points (trunks, tents, rocks): a straight ray (#481). */
   clearBetween?(
     a: { x: number; y: number; z: number },
@@ -456,11 +508,22 @@ export function withinLeash(b: Brain, at: { x: number; z: number } | null | unde
   return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
 }
 
+/**
+ * How far a crew member sent at a foe goes after it, from its owner, metres (#465): past that it
+ * gives the foe up and comes back (he would lose it from view and mind).
+ */
+export const COMMANDED_LEASH = 20;
+
 /** How far from home it goes after anything: a crew member's role says (#465), else its own. */
 export function leashOf(b: Brain): number {
   // Hunting a player out in the dark (#482, `hunt.ts`): no leash; the hunt says when it is over.
   if ((b.hunting ?? null) !== null && !b.leaving) return Infinity;
-  return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  // Commanded (#465): sent at a foe, it goes as far as `COMMANDED_LEASH`; keeping to a place,
+  // as far as the ground it keeps, a stride beyond.
+  const order = b.order ?? null;
+  if (order?.target != null) return COMMANDED_LEASH;
+  const engage = b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  return order?.anchor ? Math.max(engage, order.radius + 1) : engage;
 }
 
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {
