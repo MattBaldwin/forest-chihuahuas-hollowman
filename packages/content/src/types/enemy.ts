@@ -236,6 +236,13 @@ const EnemyType = defineContentType(
      * later (#310), ms. 0: it runs again at once.
      */
     runUpMs: z.number().int().min(0).max(3000).default(0),
+    /** What it sounds like (#482). */
+    sounds: z
+      .object({
+        /** Screamed as it starts to rush someone (`RUSH_STARTED`). Absent: it rushes silently. */
+        rush: ref('sound').optional(),
+      })
+      .prefault({}),
     /** Tier for kill XP (#43; 1 = easiest). */
     xpTier: z.number().int().min(1).max(10),
     /** How violence shows on it (#40); the fallback profile if absent. */

@@ -74,6 +74,8 @@ export interface WaveDeps {
   readonly night?: () => number;
   /** How far through the night it is, 0 to 1 (#482: `halfNightExtra`). */
   readonly nightShare?: () => number;
+  /** Seconds left of the night (#482: `replace.notInLastSeconds`). */
+  readonly nightLeft?: () => number;
   /** Whether waves may come at all (the switch, and enemy spawning). */
   readonly enabled: () => boolean;
   readonly camp: { readonly x: number; readonly z: number };
@@ -137,14 +139,39 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   };
   let planned = 0;
 
+  /** Replacements due (#482): the tick each sets out on. */
+  let due: number[] = [];
+  /** Those of the wave counted as killed, and how many were replaced tonight. */
+  const fallen = new Set<number>();
+  let replaced = 0;
+  /** How many the night's wave holds at most at once (its ladder count, with the half-night extra). */
+  let wanted = 0;
+
   const nightfall = () => {
     queue = [];
     extra = 0;
     planned = 0;
+    due = [];
+    fallen.clear();
+    replaced = 0;
+    wanted = 0;
     if (!deps.enabled()) return;
     queue = plan();
     planned = queue.length;
     extra = Math.max(0, Math.min(rules.halfNightExtra, rules.maxTotal - planned));
+    wanted = planned;
+  };
+
+  /** A killed member of tonight's wave: another sets out later (#482). */
+  const replaceLater = (tick: number) => {
+    const r = rules.replace;
+    if (!r) return;
+    if (replaced + due.length >= Math.round(wanted * r.mostTimes)) return;
+    const [lo, hi] = r.afterSeconds;
+    const firstNight = Math.max(1, deps.night?.() ?? 1) === 1;
+    const wait =
+      lo + rng.next() * Math.max(0, hi - lo) + (firstNight ? r.firstNightSlower * replaced : 0);
+    due.push(tick + Math.round(wait / deps.dt));
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */
@@ -191,6 +218,11 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     }
     for (const eid of members) {
       if (!deps.exists(eid)) {
+        // Gone before it was seen down (#482): it counts as killed all the same.
+        if (phase === 'NIGHT' && rules.replace && !fallen.has(eid) && !leaving.has(eid))
+          replaceLater(tick);
+        // Its id may be given to another later.
+        fallen.delete(eid);
         members.delete(eid);
         wades.delete(eid);
         leaving.delete(eid);
@@ -210,7 +242,29 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     }
     if (phase === 'NIGHT' && extra > 0 && (deps.nightShare?.() ?? 0) >= 0.5) {
       queue.push(...plan(extra));
+      wanted += extra;
       extra = 0;
+    }
+    if (phase === 'NIGHT' && rules.replace) {
+      for (const eid of members) {
+        if (fallen.has(eid) || leaving.has(eid) || deps.alive(eid)) continue;
+        fallen.add(eid);
+        replaceLater(tick);
+      }
+      const late = (deps.nightLeft?.() ?? Infinity) <= rules.replace.notInLastSeconds;
+      if (late) due = [];
+      else if (due.length > 0) {
+        let living = 0;
+        for (const eid of members) if (deps.alive(eid)) living++;
+        // Up to the wave's count: never more of it about at once than the night brought. One
+        // that cannot come yet waits for room.
+        due.sort((a, b) => a - b);
+        while (due.length > 0 && (due[0] as number) <= tick && living + queue.length < wanted) {
+          due.shift();
+          queue.push(...plan(1));
+          replaced++;
+        }
+      }
     }
     if (phase !== 'NIGHT' || queue.length === 0 || tick % every !== 0) return;
     let living = 0;

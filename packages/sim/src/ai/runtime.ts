@@ -44,7 +44,8 @@ import { takeTurns, type TurnRules } from './turns';
 import { CHEST_HEIGHT, glance, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
-import { rushOutOfTheLight } from './rush';
+import { createRushStage, outOfLight, rushOutOfTheLight } from './rush';
+import { createRushVoices } from './rush-voice';
 
 /** Light queries the AI needs (#32). */
 export interface AiLight {
@@ -324,6 +325,30 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   const pathQueue: number[] = [];
   const counters: AiCounters = { perceptions: 0, rays: 0, pathSearches: 0, pathNodes: 0 };
   const ticksIn = (seconds: number) => Math.round(seconds / deps.dt);
+  // They scream as they rush (#482): their own stream, so the AI's own draws stay as they were.
+  const voices = createRushVoices({
+    rng: rng.fork('rush-voices'),
+    ticks: ticksIn,
+    able: (eid) => {
+      const action = Combat.state[eid]?.action;
+      return Combat.state[eid] !== undefined && action !== 'STAGGER' && action !== 'DEFEATED';
+    },
+    position: (eid) => view.position(eid),
+    scream: (eid, position, answer, targetId) =>
+      deps.events.emit({
+        type: 'RUSH_STARTED',
+        tick: tickNow,
+        entityId: eid,
+        enemyId: brains.get(eid)?.def.id ?? '',
+        position,
+        answer,
+        targetId,
+      }),
+  });
+  // The first rush of a step-out out of the light waits for the forest to fall quiet (#482).
+  const rushStage = createRushStage(ticksIn, (target, seconds) =>
+    deps.events.emit({ type: 'RUSH_HUSHED', tick: tickNow, entityId: target, seconds }),
+  );
   /** Players enemies let be, and until when (#394). */
   const peace = new Map<number, number>();
   const letBe = (eid: number) => {
@@ -1204,7 +1229,23 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       (b, eid) => view.isThreat(b, eid),
       config.alertAwareness,
       rush,
+      rushStage,
     );
+    // Who has started to rush someone screams (#482): after them, and able to reach them (out of
+    // the light of a fire it fears).
+    for (const b of brains.values()) {
+      const there =
+        b.def.sounds?.rush !== undefined &&
+        b.target !== null &&
+        (b.state === 'CHASE' || b.state === 'ATTACK')
+          ? view.position(b.target)
+          : null;
+      const rushing =
+        there !== null && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
+      if (rushing && b.rushing !== b.target) voices.started(b.eid, b.target, tick);
+      b.rushing = rushing ? b.target : null;
+    }
+    voices.tick(tick);
     for (const b of brains.values()) CombatControl.buttons[b.eid] = 0;
     takeTurns(brains.values(), turns);
     lookouts(tick);
@@ -1306,6 +1347,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (b.watched && !b.def.ai.strikesWhileHeld) continue;
       const after = AI_STATE_TABLE[b.state].tick(b, view);
       if (after && after !== b.state) enter(b, after);
+      // The forest falls quiet before the first rush of a step-out (#482): it waits where it stands.
+      if (b.rushWaits) {
+        goTo(b, null, 'STOP');
+        b.buttons = 0;
+      }
       // Inside the camp fire's keep-out it starts no blow (#52): it is there only because the fire
       // grew over it, and it strikes no one from there.
       const fire = keepOut(b);

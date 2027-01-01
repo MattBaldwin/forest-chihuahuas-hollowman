@@ -39,6 +39,23 @@ const MarkRulesType = defineContentType(
         atLeastByNight: z.array(z.number().int().min(0).max(24)).min(1).max(30).optional(),
         /** This many more join the wave half-way through each night (#482). */
         halfNightExtra: z.number().int().min(0).max(24).default(0),
+        /**
+         * One of the wave killed is replaced later on in the night (#482), so the night does not go
+         * quiet once the first are down. It comes from the dark like the rest: out of everyone's
+         * sight, beyond every light, heard (its steps) before it is seen. Absent: none replaced.
+         */
+        replace: z
+          .object({
+            /** Seconds from a death to its replacement setting out, at least and at most. */
+            afterSeconds: z.tuple([z.number().min(0).max(600), z.number().min(0).max(600)]),
+            /** On the first night only, this many seconds more after each replacement: it breathes. */
+            firstNightSlower: z.number().min(0).max(300).default(0),
+            /** None is replaced once this few seconds are left before dawn. */
+            notInLastSeconds: z.number().min(0).max(600).default(40),
+            /** At most the night's wave (its ladder count) times this are replaced in a night. */
+            mostTimes: z.number().min(0).max(20).default(4),
+          })
+          .optional(),
         /** Most enemies a wave may hold in all. */
         maxTotal: z.number().int().min(0).max(200).default(24),
         /** Most of a wave alive at once (sized for a phone); the rest queue. */

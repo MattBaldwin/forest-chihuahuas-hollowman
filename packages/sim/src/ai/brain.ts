@@ -182,6 +182,10 @@ export interface Brain {
   /** Laying siege: the nearest foe it could strike, wherever they are (#482), and its place
    * round the fire from that foe's bearing, radians (it keeps near them). */
   siegeNear?: PathPoint | null;
+  /** Whom it is rushing now (#482: it screamed as it began), or null. */
+  rushing?: number | null;
+  /** It waits for the forest to fall quiet before it rushes (#482). */
+  rushWaits?: boolean;
   siegeSlot?: number;
   /** Barred on its way to that place, it prowls as it will until this tick. */
   slotAgain?: number;

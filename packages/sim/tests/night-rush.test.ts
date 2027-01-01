@@ -1,6 +1,9 @@
 import { EnemyType, loadGameContent } from '@fch/content';
+import type { SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
+import { HUSH_HOLDS_BEYOND, HUSH_SECONDS } from '../src/ai/rush';
+import { VOICE_SECONDS, VOICES } from '../src/ai/rush-voice';
 import { createSim } from '../src/sim';
 
 /**
@@ -40,6 +43,8 @@ function night(fuelShare: number, seed = 'rush') {
   const camp = { x: fire.state().x, z: fire.state().z };
   let seq = 0;
   let struck = 0;
+  /** The rushes' screams and hushes, with the tick each came on. */
+  const heard: SimEvent[] = [];
   /** Where the player stands: a bearing from the fire, and metres past the edge of its light. */
   const stand = { bearing: Math.PI / 2, out: -6 };
   const edge = () => fire.zone()!.radius;
@@ -65,6 +70,7 @@ function night(fuelShare: number, seed = 'rush') {
     sim.tickOnce();
     for (const e of sim.events.drain())
       if (e.type === 'ENTITY_DAMAGED' && e.entityId === ann) struck++;
+      else if (e.type === 'RUSH_STARTED' || e.type === 'RUSH_HUSHED') heard.push(e);
   };
   const members = () =>
     [...sim.waves!.members()].filter(
@@ -93,6 +99,7 @@ function night(fuelShare: number, seed = 'rush') {
         each?.();
       }
     },
+    heard,
     get struck() {
       return struck;
     },
@@ -152,6 +159,16 @@ describe('the step out of the light (#482)', () => {
       n.run(GATHERED);
       n.stand.out = 3;
       const before = n.struck;
+      const stepped = n.sim.tick;
+      n.heard.length = 0;
+      // Who was further than HUSH_HOLDS_BEYOND from him as he stepped out: they wait for the hush.
+      const far = new Set(
+        n.members().filter((eid) => {
+          const p = n.pos(eid);
+          const me = n.spot();
+          return Math.hypot(p.x - me.x, p.z - me.z) > HUSH_HOLDS_BEYOND;
+        }),
+      );
       const near = n.members().filter((eid) => {
         const p = n.pos(eid);
         const me = n.spot();
@@ -169,10 +186,85 @@ describe('the step out of the light (#482)', () => {
         if (after && allAfter === null) allAfter = t / TPS;
         if (n.struck > before && firstHit === null) firstHit = t / TPS;
       }
+      // The first step-out is staged: the forest falls quiet for a moment, then they all run
+      // (#482, the supervisor: the hush came after the first cut, hence HUSH_SECONDS here).
+      const hush = n.heard.filter((e) => e.type === 'RUSH_HUSHED' && e.entityId === n.ann);
+      expect(hush.length).toBe(1);
       expect(allAfter).not.toBeNull();
-      expect(allAfter!).toBeLessThan(0.5);
+      expect(allAfter!).toBeGreaterThanOrEqual(HUSH_SECONDS);
+      expect(allAfter!).toBeLessThan(HUSH_SECONDS + 0.5);
       expect(firstHit).not.toBeNull();
-      expect(firstHit!).toBeLessThanOrEqual(4);
+      // They scream as they go: one leads, the rest answer, never more than three at once; and
+      // nobody is struck within a second of the first scream.
+      const screams = n.heard.filter(
+        (e): e is Extract<SimEvent, { type: 'RUSH_STARTED' }> => e.type === 'RUSH_STARTED',
+      );
+      expect(screams.length).toBeGreaterThan(0);
+      expect(screams[0]!.answer).toBe(false);
+      expect(screams[0]!.enemyId).toBe(HOLLOWED.id);
+      for (const e of screams) {
+        const sounding = screams.filter(
+          (o) => o.tick <= e.tick && e.tick - o.tick < VOICE_SECONDS * TPS,
+        );
+        expect(sounding.length).toBeLessThanOrEqual(VOICES);
+      }
+      expect(new Set(screams.map((e) => e.entityId)).size).toBe(screams.length);
+      for (const e of screams.filter((o) => far.has(o.entityId)))
+        expect((e.tick - stepped) / TPS).toBeGreaterThanOrEqual(HUSH_SECONDS);
+      // From the first scream (the run) to the first blow, four seconds at most (the goal was 2–4 s
+      // from the step-out before the hush came in front of the run).
+      // One already near him at the edge was in sight before he stepped out: a second at least
+      // from the step-out itself.
+      const fromRun = firstHit! - (screams[0]!.tick - stepped) / TPS;
+      expect(firstHit!).toBeGreaterThanOrEqual(1);
+      expect(fromRun).toBeLessThanOrEqual(4);
+      // Back in the light and out again at once: no second hush, they come at once.
+      n.stand.out = -3;
+      n.run(3);
+      n.stand.out = 3;
+      n.heard.length = 0;
+      // Hopping in and out of the light gains nothing: they come at once (the hush is once in
+      // HUSH_AGAIN_SECONDS), and nobody waits.
+      let again: number | null = null;
+      for (let t = 1; t <= TPS && again === null; t++) {
+        n.tick();
+        const on = n.members().some((eid) => {
+          const ai = n.sim.getAi(eid)!;
+          return (ai.state === 'CHASE' || ai.state === 'ATTACK') && ai.target === n.ann;
+        });
+        if (on) again = t / TPS;
+      }
+      expect(n.heard.filter((e) => e.type === 'RUSH_HUSHED')).toEqual([]);
+      expect(again).not.toBeNull();
+      expect(again!).toBeLessThan(0.5);
+    },
+  );
+
+  it.each([1, 0.15])(
+    'fuel %f: in the hush, one already within 4 m of him does not hang frozen in his face',
+    (share) => {
+      const n = night(share, 'near-hush');
+      n.stand.out = -0.3;
+      n.run(GATHERED);
+      // Beside the nearest of them, then a step out past it.
+      const eid = n.members().sort((a, b) => n.out(a) - n.out(b))[0]!;
+      const p = n.pos(eid);
+      n.stand.bearing = Math.atan2(p.z - n.camp.z, p.x - n.camp.x);
+      n.run(2);
+      n.heard.length = 0;
+      n.stand.out = n.out(eid) + 1.5;
+      const me = n.spot();
+      const q = n.pos(eid);
+      expect(Math.hypot(q.x - me.x, q.z - me.z)).toBeLessThan(HUSH_HOLDS_BEYOND);
+      let on: number | null = null;
+      for (let t = 1; t <= TPS && on === null; t++) {
+        n.tick();
+        const ai = n.sim.getAi(eid)!;
+        if ((ai.state === 'CHASE' || ai.state === 'ATTACK') && ai.target === n.ann) on = t / TPS;
+      }
+      expect(n.heard.some((e) => e.type === 'RUSH_HUSHED')).toBe(true);
+      expect(on).not.toBeNull();
+      expect(on!).toBeLessThan(HUSH_SECONDS);
     },
   );
 

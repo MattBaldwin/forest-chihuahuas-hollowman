@@ -276,6 +276,14 @@ export async function createTransport(
             // ... but the first night one, two from half-way through, one more each night after
             // (the supervisor, #482): 1→2, 2→3, 3→4, then 3→4 every night.
             nightWaveLadder: { byNight: [1, 2, 3], halfNightExtra: 1 },
+            // One killed is replaced 30–45 s later, up to the wave's count, at most four times the
+            // wave a night, none in the last 40 s; on night one each a little later (the supervisor, #482).
+            nightWaveReplace: {
+              afterSeconds: [30, 45] as const,
+              firstNightSlower: 10,
+              notInLastSeconds: 40,
+              mostTimes: 4,
+            },
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
