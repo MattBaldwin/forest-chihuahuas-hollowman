@@ -5,6 +5,7 @@
  *
  * In the drawing alone: the sim's body lies where it fell. Allocates nothing per frame.
  */
+import { GOES_OVER } from './fall-clip';
 import { type Object3D, Vector3 } from 'three';
 import type { Trunk } from './arm-stop';
 
@@ -27,6 +28,8 @@ const FROM_THE_FRONT = -0.17;
  */
 const TURNS_MOST = 0.5;
 const TURNS_IN = 0.15;
+/** ... and one that crumples, whose fall goes to its right and forward, by this. */
+const CRUMPLES_ROUND = 1;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -77,8 +80,20 @@ export class FallsClear {
     this.since = 0;
   }
 
-  /** It is struck down now: whether it goes over backwards. Settles which way it goes. */
-  fallsBack(root: Object3D, bodies?: readonly { readonly trunk?: Trunk | null }[]): boolean {
+  /** How high its head is, as it was drawn last, by the model's own measure (m). */
+  headOf(model: Object3D): number {
+    return model.worldToLocal(this.own.head.getWorldPosition(world)).y;
+  }
+
+  /**
+   * It is struck down now: whether it goes over backwards. Settles which way it goes. `bent`: it was bent
+   * double, and goes on down from there, over its knees and to the side the blow goes.
+   */
+  fallsBack(
+    root: Object3D,
+    bodies?: readonly { readonly trunk?: Trunk | null }[],
+    bent = false,
+  ): boolean {
     if (this.since < FELLED_BY) this.out.copy(this.blow);
     else if (bodies) this.away(bodies);
     this.settled = true;
@@ -87,6 +102,12 @@ export class FallsClear {
     // (Characters look down their own −z: straight back is +z.)
     root.getWorldDirection(back);
     const along = back.x * this.out.x + back.z * this.out.z;
+    if (bent) {
+      // To the right of straight ahead: where the blow goes, if it can get round to there.
+      const to = Math.atan2(back.z * this.out.x - back.x * this.out.z, -along);
+      this.turns = Math.max(-CRUMPLES_ROUND, Math.min(CRUMPLES_ROUND, GOES_OVER - to));
+      return false;
+    }
     if (along < FROM_THE_FRONT) return false;
     const off = Math.atan2(back.z * this.out.x - back.x * this.out.z, along);
     this.turns = Math.max(-TURNS_MOST, Math.min(TURNS_MOST, off));

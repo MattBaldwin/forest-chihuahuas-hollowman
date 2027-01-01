@@ -47,6 +47,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
+import { crumplesFrom } from './fall-clip';
 import { FallsClear } from './falls-clear';
 import { Lies } from './lies';
 import { StickPace } from './stick-pace';
@@ -968,6 +969,8 @@ export class CharacterView {
 
   /** Whether it goes over backwards (null: it stands). */
   private fallsBack: boolean | null = null;
+  /** Bent double as it was struck down: so far into the fall over its knees it begins (s). */
+  private crumples: number | null = null;
 
   /** Which way the last blow turned it (see `struck`). */
   private turnedBy = 0;
@@ -1885,7 +1888,14 @@ export class CharacterView {
     if (action !== 'DEFEATED') this.fallsBack = null;
     else {
       if (this.fallsBack === null) {
-        this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.()) ?? false;
+        // (Just straightening up, they went on up with that speed, feet and all, before they fell.)
+        this.joins.halt();
+        // (As they are bent: one who is double goes on down.)
+        this.crumples = this.clear ? crumplesFrom(this.clear.headOf(this.model)) : null;
+        const bent = this.crumples !== null;
+        // (From where it is seen: a layer may have held it lower than the animation had it.)
+        if (bent) this.joins.look();
+        this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.(), bent) ?? false;
         // (The fall bends its back as well: together they broke it.)
         if (this.fallsBack) this.jolt?.leaves(JOLT_IN_A_FALL);
       }
@@ -1902,6 +1912,7 @@ export class CharacterView {
         }
         const action = this.combatActions[wanted]!;
         action.reset();
+        if (input.action === 'DEFEATED') action.time = this.crumples ?? 0;
         action.setEffectiveTimeScale(1);
         if (this.attackClip[wanted] && this.pendingLengthMs > 0) {
           action.setEffectiveTimeScale(fitRate(action.getClip().duration, this.pendingLengthMs));

@@ -18,6 +18,10 @@ interface Hit {
   motion: string;
   /** What is left of a blow of their own: its phase before this one landed. */
   own: number | null;
+  /** How high their head was before it landed (m). */
+  high: number;
+  /** It felled them. */
+  fells: boolean;
   /** By picture from contact (0) and bone: how far it is from where it was before (m, back and to the side). */
   at: Record<(typeof BONES)[number], { back: number; side: number; up: number; far: number }>[];
 }
@@ -59,13 +63,20 @@ async function play(
       const id = s.id as number;
       if (s.id === stage.me) continue;
       const { root, character } = s.view;
+      character!.fallsClear(); // as `PlayerView` has every enemy of the game
       root.updateWorldMatrix(true, true);
       const bones = BONES.map((n) => root.getObjectByName(n)!.getWorldPosition(new Vector3()));
       const before = was.get(id);
       if (struck.includes(id) && before) {
         const away = root.position.clone().sub(me.root.position).setY(0).normalize();
         const motion = me.character!.swing?.motion ?? '';
-        const hit: Hit = { motion, own: before.phase, at: [] };
+        const hit: Hit = {
+          motion,
+          own: before.phase,
+          high: before.bones[0]!.y,
+          fells: s.action === 'DEFEATED',
+          at: [],
+        };
         hits.push(hit);
         open.push({ id, from: before.bones, away, hit });
       }
@@ -160,4 +171,45 @@ describe('struck by a fist', () => {
       }
     }
   });
+
+  it('the one who is bent double as it lands goes on down, and does not get up for it first', async () => {
+    const felled = [
+      ...(await play(
+        [
+          0.34, 0.74, 1.74, 2.14, 2.54, 2.94, 4.24, 5.04, 6.34, 6.74, 7.54, 8.54, 8.94, 9.34, 9.74,
+          10.74, 11.14,
+        ],
+        12.0,
+        [
+          { ahead: 1.6, right: 0 },
+          { ahead: 1.8, right: 1.2 },
+        ],
+      )),
+      ...(await play(
+        [
+          0.65, 1.65, 2.05, 2.37, 2.77, 3.09, 4.09, 4.41, 4.81, 5.21, 5.53, 5.85, 6.85, 7.65, 8.45,
+          8.85, 9.65, 10.65, 11.05, 11.370000000000001,
+        ],
+        12.0,
+        [
+          { ahead: 1.6, right: 0 },
+          { ahead: 1.8, right: 1.2 },
+        ],
+      )),
+      ...(await play(
+        [0.33, 0.73, 2.03, 2.43, 3.23, 4.03, 4.35, 5.35, 5.75, 6.15, 6.55, 6.95, 8.25, 8.65],
+        9.5,
+        [
+          { ahead: 1.6, right: 0 },
+          { ahead: 1.8, right: 1.2 },
+        ],
+      )),
+    ].filter((h) => h.fells && h.high < 1.36);
+    expect(felled.length, 'so many felled bent double').toBeGreaterThan(2);
+    for (const { motion, high, at } of felled) {
+      const up = Math.max(...at.map((a) => a.Head.up));
+      expect.soft(up, `${motion}, from ${high.toFixed(2)} m`).toBeLessThan(0.06);
+      expect.soft(at[FOLLOWED]!.Head.up, `${motion}, down`).toBeLessThan(-0.35);
+    }
+  }, 30_000);
 });

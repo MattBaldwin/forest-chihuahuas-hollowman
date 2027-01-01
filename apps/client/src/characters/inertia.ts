@@ -128,6 +128,11 @@ export class Inertializer {
   }
   private promptly = false;
 
+  /** What it was at is over: the next join sets off from rest, where the body is. */
+  halt(): void {
+    this.speed.fill(0);
+  }
+
   /** Nothing changes after all: what was asked for since the last frame is not joined. */
   cancel(): void {
     this.requested = 0;

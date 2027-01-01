@@ -25,7 +25,32 @@ export const FALL_CLIP = 'fall down';
 export const FALL_BACK_CLIP = 'fall back';
 
 /** Which way it goes over, right of straight ahead (radians). */
-const GOES_OVER = Math.PI / 4;
+export const GOES_OVER = Math.PI / 4;
+/**
+ * How high the head is in the fall over the knees, so far into it (s, m at a person's size). One who was
+ * bent double already begins it where its head is no higher than theirs: from the start of it, or over
+ * backwards, they got up first, by half a metre, and then fell.
+ */
+const HEAD_AT = [
+  [0, 1.53],
+  [0.07, 1.52],
+  [0.13, 1.44],
+  [0.2, 1.35],
+  [0.27, 1.05],
+] as const;
+/** They are bent double with their head lower than this (m). */
+const BENT = 1.38;
+
+/** One with their head at `height` falls over their knees from here on (s); null: they stand. */
+export function crumplesFrom(height: number): number | null {
+  if (!(height < BENT)) return null;
+  for (let i = 1; i < HEAD_AT.length; i++) {
+    const [t, high] = HEAD_AT[i]!;
+    const [was, higher] = HEAD_AT[i - 1]!;
+    if (height >= high) return was + ((t - was) * (higher - height)) / (higher - high);
+  }
+  return HEAD_AT.at(-1)![0];
+}
 const FPS = 30;
 
 /** The way a bone points: along the way the body goes over, up, and to the side the belly faces. */
@@ -437,7 +462,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // Neither holds.
   {
-    t: 0.31,
+    t: 0.28,
     over: [41, 51, 40],
     turned: [7, 9, 9],
     legs: [
@@ -464,7 +489,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // The seat drops behind the heels, quicker and quicker.
   {
-    t: 0.38,
+    t: 0.33,
     over: [45, 54, 35],
     turned: [6, 7, 6],
     legs: [
@@ -491,7 +516,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // It hits the ground.
   {
-    t: 0.44,
+    t: 0.39,
     over: [46, 57, 33],
     turned: [6, 6, 4],
     legs: [
@@ -518,7 +543,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // The back is thrown down after it, chin to the chest.
   {
-    t: 0.51,
+    t: 0.46,
     over: [70, 75, 48],
     turned: [5, 4, 2],
     legs: [
@@ -545,7 +570,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // The back lands, and the knees are thrown up by it.
   {
-    t: 0.57,
+    t: 0.52,
     over: [88, 92, 72],
     turned: [3, 0, -2],
     legs: [
@@ -572,7 +597,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // Then the head, the chest a hand's breadth up again; the arms are still on their way.
   {
-    t: 0.63,
+    t: 0.58,
     over: [90, 86, 97],
     turned: [2, -2, -8],
     legs: [
@@ -599,7 +624,7 @@ const BACK_KEYS: readonly Key[] = [
   },
   // They land last, and both legs slide out long.
   {
-    t: 0.71,
+    t: 0.66,
     over: [90, 91, 90],
     turned: [1, -3, -16],
     legs: [
@@ -625,7 +650,7 @@ const BACK_KEYS: readonly Key[] = [
     feet: [62, 46],
   },
   {
-    t: 0.8,
+    t: 0.75,
     over: [90, 90, 92],
     turned: [0, -3, -22],
     legs: [
@@ -651,7 +676,7 @@ const BACK_KEYS: readonly Key[] = [
     feet: [57, 42],
   },
   {
-    t: 0.95,
+    t: 0.9,
     over: [90, 90, 91],
     turned: [0, -3, -27],
     legs: [
@@ -677,7 +702,7 @@ const BACK_KEYS: readonly Key[] = [
     feet: [54, 40],
   },
   {
-    t: 1.15,
+    t: 1.1,
     over: [90, 90, 91],
     turned: [0, -3, -28],
     legs: [
@@ -711,8 +736,8 @@ const BACK_KEYS: readonly Key[] = [
 const BACK_ON: readonly (readonly [from: number, on: On])[] = [
   [0, 'left'],
   [0.1, 'right'],
-  [0.3, 'both'],
-  [0.41, 'seat'],
+  [0.31, 'both'],
+  [0.36, 'seat'],
 ];
 const SKIDS_FOR = 0.1;
 
