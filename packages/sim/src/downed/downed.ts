@@ -71,6 +71,12 @@ export interface DownedRules {
   packs(): PackState[];
   readonly reviveProvider: InteractionProvider;
   readonly packProvider: InteractionProvider;
+  /**
+   * The same path as dying, now, with no downed and revive window (#485: caught by a building's
+   * stalker): their pack where they stand, and they wake by the fire. Nothing for a player who
+   * is not in the sim.
+   */
+  respawnNow(eid: number, reason: RespawnReason): void;
 }
 
 interface Down {
@@ -405,6 +411,10 @@ export function createDownedRules(deps: DownedDeps): DownedRules {
     packs: () => [...packs.values()].map(copyPack),
     reviveProvider,
     packProvider,
+    respawnNow(eid, reason) {
+      if (playerId(eid) === undefined) return;
+      respawn(eid, reason);
+    },
   };
 }
 

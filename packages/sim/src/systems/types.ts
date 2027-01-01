@@ -16,6 +16,7 @@ import type { PhaseClock } from '../phase/clock';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { DownedRules } from '../downed/downed';
 import type { AiRuntime } from '../ai/runtime';
+import type { Buildings } from '../buildings/buildings';
 import type { Observation } from '../observation/observation';
 import type { ProgressionActions } from '../progression/actions';
 
@@ -77,6 +78,8 @@ export interface SimContext {
   readonly campfire?: CampfireRuntime;
   /** Mark (#51), when this game keeps it. */
   readonly mark?: MarkRuntime;
+  /** Buildings to explore (#485), when this game has any; absent in prediction. */
+  readonly buildings?: Buildings;
   /** Who is looking at what (#45); absent in prediction. */
   readonly observation?: Observation;
 }
