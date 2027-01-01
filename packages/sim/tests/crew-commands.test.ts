@@ -1,6 +1,7 @@
 import { loadGameContent } from '@fch/content';
 import { SERVER_TICK_HZ, type CrewState, type Intent, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
+import { COMMANDED_LEASH, PACED_WITHIN } from '../src/ai/brain';
 import { CAMP_PLACE, HOLD_RADIUS } from '../src/chihuahua/companions';
 import { FLAT_GROUND } from '../src/physics/static-world';
 import { createSim, type SimOptions } from '../src/sim';
@@ -152,8 +153,9 @@ describe('commanding the crew (#465)', () => {
     const r = room({ a: FOUR });
     r.run(ticks(2));
     const [sent, ...rest] = r.bodies('a');
-    // In front of the owner (yaw 0 looks along −z), 9 m off: seen, and not on anyone yet.
-    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 1 }, 0);
+    // In front of the owner (yaw 0 looks along −z), 14 m off: seen, not on anyone yet, and farther
+    // than PACED_WITHIN, so the member bites as it can (the near case is the next test).
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: -4 }, 0);
     r.run(1);
     expect(r.command('a', 'ATTACK_TARGET', { instanceId: sent!.instanceId, target: h })).toEqual({
       ok: true,
@@ -175,6 +177,47 @@ describe('commanding the crew (#465)', () => {
     r.sim.despawnCombatant(h);
     r.run(2);
     expect(r.bodies('a').find((b) => b.eid === sent!.eid)?.state).toBe('FOLLOW');
+  });
+
+  it('ATTACK_TARGET with its owner near the foe: it keeps his pace, no bite before an opening; with him farther off it bites as it can', () => {
+    const bitten = (near: boolean) => {
+      const r = room({ a: ['chihuahua.standard'] });
+      r.run(ticks(2));
+      const [sent] = r.bodies('a');
+      // Ahead of the owner: within PACED_WITHIN of him, or well beyond it.
+      const gap = near ? PACED_WITHIN - 3 : PACED_WITHIN + 4;
+      const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 10 - gap }, 0);
+      r.run(1);
+      expect(r.command('a', 'ATTACK_TARGET', { target: h })).toEqual({ ok: true });
+      const from = r.events.length;
+      // He never swings, and the self-opening comes only 6 s into the fight: 5 s is before it.
+      r.run(ticks(5));
+      return r.events
+        .slice(from)
+        .some(
+          (e) =>
+            e.type === 'ENTITY_DAMAGED' &&
+            e.entityId === h &&
+            e.sourceId === sent!.eid &&
+            e.amount > 0,
+        );
+    };
+    expect(bitten(true)).toBe(false);
+    expect(bitten(false)).toBe(true);
+  });
+
+  it('ATTACK_TARGET at a foe past COMMANDED_LEASH from its owner: it gives it up and comes back', () => {
+    const r = room({ a: ['chihuahua.standard'] });
+    r.run(ticks(2));
+    const [sent] = r.bodies('a');
+    // Straight ahead, in view, but past the leash.
+    const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 10 - (COMMANDED_LEASH + 6) }, 0);
+    r.run(1);
+    expect(r.command('a', 'ATTACK_TARGET', { target: h })).toEqual({ ok: true });
+    r.run(ticks(1));
+    expect(r.bodies('a')[0]!.state).toBe('FOLLOW');
+    r.run(ticks(4));
+    expect(r.gap(r.where(sent!.eid)!, r.owner('a'))).toBeLessThan(6);
   });
 
   it('ATTACK_TARGET, the whole party: every member goes for it', () => {

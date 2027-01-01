@@ -1,5 +1,5 @@
 import { INPUT_BUTTON } from '@fch/protocol';
-import { goTo, type AiView, type Brain } from './brain';
+import { goTo, PACED_WITHIN, type AiView, type Brain } from './brain';
 
 /**
  * A crew member in a fight (#481, the owner: "follow the player AND BE PART OF THE FIGHT"), as the
@@ -167,9 +167,9 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
   const fought =
     v.attackersOf(b.leader).length > 0 ||
     (v.crewFighting?.(b.leader) ?? []).some((o) => v.attackersOf(o.eid).length > 0);
-  // Commanded (#465): sent at a foe, or keeping to a place away from its owner (held, guarding the
-  // camp), it does not wait on its owner's openings: it bites as it can.
-  const pace = b.order ? null : (v.crewPace?.(b.leader, fought) ?? null);
+  // Commanded (#465): it keeps its owner's pace while he is by its fight (near its foe, or in the
+  // camp it guards); away from him it bites as it can.
+  const pace = commandedFree(b, v) ? null : (v.crewPace?.(b.leader, fought) ?? null);
   switch (f.step) {
     case 'BACK':
       goTo(b, spot(SPRINGS_TO), 'RUN');
@@ -235,4 +235,16 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
   }
   goTo(b, there, 'RUN');
   return 'CHASE';
+}
+
+/** A commanded member away from its owner's fight (#465): it bites as it can. */
+function commandedFree(b: Brain, v: AiView): boolean {
+  const order = b.order ?? null;
+  if (!order || b.leader === null) return false;
+  const lead = v.position(b.leader);
+  if (!lead) return true;
+  if (order.camp)
+    return Math.hypot(lead.x - order.camp.x, lead.z - order.camp.z) > order.camp.radius;
+  const foe = b.target === null ? null : v.position(b.target);
+  return !foe || Math.hypot(lead.x - foe.x, lead.z - foe.z) > PACED_WITHIN;
 }

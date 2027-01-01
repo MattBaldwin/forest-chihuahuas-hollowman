@@ -6,7 +6,7 @@ import {
   type CrewState,
   type SimEvent,
 } from '@fch/protocol';
-import type { CrewFollow, CrewOrder } from '../ai/brain';
+import { COMMANDED_LEASH, type CrewFollow, type CrewOrder } from '../ai/brain';
 import type { IntentHandlers } from '../intents';
 import type { LookoutRules } from '../ai/lookout';
 import type { CrewDeps } from './crew';
@@ -408,7 +408,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
       if (state === 'HOLD' && here) order = { anchor: here, radius: HOLD_RADIUS, target: null };
       else if (state === 'ATTACK_TARGET') order = { anchor: null, radius: 0, target: target! };
       else if ((state === 'RETURN_TO_CAMP' || state === 'GUARD_CAMP') && camp)
-        order = { anchor: campPlace(camp, index), radius: camp.radius, target: null };
+        order = { anchor: campPlace(camp, index), radius: camp.radius, target: null, camp };
       setOrder(body, state, order);
     }
     return null;
@@ -442,7 +442,11 @@ export function createCompanions(deps: CompanionDeps): Companions {
     }
     if (body.state === 'ATTACK_TARGET' && order.target !== null) {
       const who = deps.owners().find((o) => o.playerId === body.owner);
-      if (!who || !(deps.isThreat?.(who.eid, order.target) ?? false))
+      const foe = deps.position(order.target);
+      // Beaten, gone, or drawn off past `COMMANDED_LEASH` from its owner: it comes back.
+      const far =
+        !who?.at || !foe || Math.hypot(foe.x - who.at.x, foe.z - who.at.z) > COMMANDED_LEASH;
+      if (!who || far || !(deps.isThreat?.(who.eid, order.target) ?? false))
         setOrder(body, 'FOLLOW', null);
     }
   }

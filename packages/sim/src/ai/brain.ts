@@ -50,7 +50,19 @@ export interface CrewOrder {
   readonly radius: number;
   /** The foe it was sent at, or null. */
   readonly target: number | null;
+  /**
+   * Guarding (#465): the camp fire's safe ground. Its owner on it, it keeps their pace; off it, it
+   * bites as it can. Absent: it keeps their pace while they are near its foe (`PACED_WITHIN`).
+   */
+  readonly camp?: { readonly x: number; readonly z: number; readonly radius: number } | null;
 }
+
+/**
+ * A commanded member (#465) keeps its owner's pace (bites in the openings he makes, with the
+ * self-opening) while he is within this of its foe, metres; farther off it bites as it can. An
+ * order is never the way round the pace.
+ */
+export const PACED_WITHIN = 10;
 
 export interface Brain {
   readonly eid: number;
@@ -491,8 +503,11 @@ export function withinLeash(b: Brain, at: { x: number; z: number } | null | unde
   return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
 }
 
-/** How far a crew member sent at a foe goes after it, from its owner, metres (#465). */
-export const COMMANDED_LEASH = 40;
+/**
+ * How far a crew member sent at a foe goes after it, from its owner, metres (#465): past that it
+ * gives the foe up and comes back (he would lose it from view and mind).
+ */
+export const COMMANDED_LEASH = 20;
 
 /** How far from home it goes after anything: a crew member's role says (#465), else its own. */
 export function leashOf(b: Brain): number {
