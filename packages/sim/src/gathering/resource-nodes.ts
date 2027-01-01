@@ -10,6 +10,7 @@ import type { ResourceNodeSite } from '@fch/worldgen';
 import type { EventBus } from '../events';
 import type { BeginResult, InteractionProvider, TargetPlace } from '../interaction/interaction';
 import type { GrantResult } from '../inventory/actions';
+import type { NodeBodies } from './node-bodies';
 
 export interface ResourceNodeDeps {
   /** The generated world's nodes (`WorldData.resourceNodes`); a node's id is its index. */
@@ -23,6 +24,8 @@ export interface ResourceNodeDeps {
   readonly mainHand: (eid: number) => string | undefined;
   /** Put items in `eid`'s inventory, dropping what does not fit. */
   readonly grant: (eid: number, items: readonly ItemCount[]) => GrantResult;
+  /** What nodes are to walk into (`createNodeBodies`): gone with a spent node, back with it. */
+  readonly bodies?: NodeBodies;
   /** The player id that owns `eid` (gather events are private to them). */
   readonly owner: (eid: number) => string | undefined;
 }
@@ -86,6 +89,8 @@ export function createResourceNodes(deps: ResourceNodeDeps): ResourceNodes {
   }
 
   function changed(depleted: number[], respawned: number[]): void {
+    for (const id of depleted) deps.bodies?.set(id, false);
+    for (const id of respawned) deps.bodies?.set(id, true);
     events.emit({ type: 'RESOURCE_NODES_CHANGED', tick: deps.tick(), depleted, respawned });
   }
 

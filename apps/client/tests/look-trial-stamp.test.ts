@@ -16,6 +16,7 @@ import { QUALITY_PRESETS } from '../src/engine/quality';
 import { SINGLE_PLAYER_SEED } from '../src/net/single-player-seed';
 import { readBody } from '../src/scenes/look-trial/body';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
+import { drawnPart } from './drawn-part';
 import written from '../src/scenes/look-trial/stamp.json';
 import { WOOD } from '../src/scenes/look-trial/steer';
 import { worldForSeed } from '../src/world';
@@ -47,8 +48,8 @@ const made = async (level: 'MEDIUM' | 'LOW', pause?: () => Promise<void>): Promi
     guardian: still('guardian'),
   };
   const player = { dispose: () => undefined } as never;
-  if (!pause) return new LookTrial(QUALITY_PRESETS[level], player, figures).stamp();
-  return (await LookTrial.build(QUALITY_PRESETS[level], player, figures, pause)).stamp();
+  if (!pause) return new LookTrial(QUALITY_PRESETS[level], player, figures).stamp(drawnPart);
+  return (await LookTrial.build(QUALITY_PRESETS[level], player, figures, pause)).stamp(drawnPart);
 };
 const inWood = (x: number, z: number) =>
   Math.hypot((x - WOOD.x) / WOOD.rx, (z - WOOD.z) / WOOD.rz) < 1;
@@ -61,7 +62,7 @@ describe('the trial’s place in the world the simulation runs in', () => {
     if (process.env['WRITE_STAMP'])
       writeFileSync(
         resolve(__dirname, '../src/scenes/look-trial/stamp.json'),
-        `${JSON.stringify(drawn).replace(/("(?:posts|boxes|nodes|sites|blend)":)/g, '\n$1')}\n`,
+        `${JSON.stringify(drawn).replace(/("(?:posts|boxes|models|placed|nodes|sites|blend)":)/g, '\n$1')}\n`,
       );
   }, 90_000);
 

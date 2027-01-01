@@ -105,7 +105,8 @@ import { type Footprint, Footprints, footprint, TALL } from './footprints';
 import { boulder, pebble, ROCK_SINK } from './rocks';
 import { LAST, type Caster, type Level, Scatter, triangles } from './scatter';
 import { type Edge, edgeOf, TRUNK } from './edge';
-import { stampOf } from './stamp';
+import { type DrawnAs, stampOf } from './stamp';
+import type { Standing } from './solids';
 import place from './stamp.json';
 import { pastEdge, type Post, type Slab, steer, WOOD } from './steer';
 import { BEHIND, CANVAS, chair, log, type SetPiece, tent, tower, windfall } from './set';
@@ -551,7 +552,7 @@ export class LookTrial {
       const k = (i - 1.5) * 1.02;
       const [x, z] = [row.x + Math.cos(toDark) * k, row.z - Math.sin(toDark) * k];
       put(chair(CANVAS, i === 1), x, z, toDark, 1.12, 0.4, i === 1);
-      this.posts.push({ x, z, r: 0.4, h: 1 });
+      this.posts.push({ x, z, r: 0.4, h: 1, shaped: true });
       if (i === 1) this.figures.place('sitting', x, groundHeight(x, z), z, toDark, 1.12);
       // In the playable build (#393) the live Hollowed are the threat: a staged one reads as one
       // more enemy, so the staged figures stay out (the guardian stays).
@@ -580,8 +581,13 @@ export class LookTrial {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.customDepthMaterial = this.gaps;
       this.root.add(mesh);
-      this.stand([geometry], { x, z, yaw, size: 1 });
-      if (r) this.posts.push({ x, z, r, h: 0.5 });
+      // What stops a player lies as it is drawn: a boot that stood up lifted them half a leg.
+      const lies = geometry
+        .clone()
+        .rotateZ(fallen)
+        .translate(0, mesh.position.y - drawnHeight(x, z), 0);
+      this.stand([geometry], { x, z, yaw, size: 1 }, [lies]);
+      if (r) this.posts.push({ x, z, r, h: 0.5, shaped: true });
     }
     for (const [x, z, yaw, len, r] of [
       [-2.5, 0.3, 1.45, 1.9, 0.21],
@@ -600,8 +606,9 @@ export class LookTrial {
         );
       mesh.onAfterShadow = () => mesh.geometry.setDrawRange(0, count);
       this.root.add(mesh);
-      this.stand([mesh.geometry], { x, z, yaw, size: 1 });
-      this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r });
+      const bedded = mesh.geometry.clone().translate(0, mesh.position.y - drawnHeight(x, z), 0);
+      this.stand([mesh.geometry], { x, z, yaw, size: 1 }, [bedded]);
+      this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r, shaped: true });
     }
     yield;
     yield* this.leave(props);
@@ -616,8 +623,13 @@ export class LookTrial {
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
   }
 
-  /** Keeps plants out from under a shape people put down. */
-  private stand(shapes: readonly (BufferGeometry | undefined)[], at: Placed): void {
+  /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */
+  private stand(
+    shapes: readonly (BufferGeometry | undefined)[],
+    at: Placed,
+    lies: readonly (BufferGeometry | undefined)[] = shapes,
+  ): void {
+    this.shaped.push({ shapes: lies.filter((g) => g !== undefined), at: [at] });
     const f = footprint(shapes.filter((g) => g !== undefined));
     this.footprints.add(f, at.x, at.z, at.yaw, at.size);
     this.standing.add(
@@ -682,9 +694,7 @@ export class LookTrial {
       const y = drawnHeight(p.x, p.z);
       q.setFromAxisAngle(up, p.yaw);
       if (o.tilt) {
-        lie(p.x, p.z, 0.4, slope)
-          .lerp(up, 1 - o.tilt)
-          .normalize();
+        leaning(p.x, p.z, o.tilt, slope);
         q.premultiply(t.setFromUnitVectors(up, slope));
       }
       m.compose(
@@ -909,7 +919,14 @@ export class LookTrial {
     });
     kinds.slice(0, last).forEach((k, i) => {
       const r = i < 3 ? 0.55 : i < 5 ? 0.2 : 0.42;
-      for (const t of k.at) this.posts.push({ x: t.x, z: t.z, r: r * t.size, h: 7 * t.size });
+      for (const t of k.at)
+        this.posts.push({
+          x: t.x,
+          z: t.z,
+          r: r * t.size,
+          h: 7 * t.size,
+          bark: GIRTH[i]! * t.size,
+        });
     });
     // The whole foot of the tower: among its beams the camera sees nothing else.
     this.posts.push({ ...TOWER, r: 7.5, h: 14 });
@@ -946,6 +963,7 @@ export class LookTrial {
         w: hold[0] * at.size + off,
         d: hold[2] * at.size + off,
         h: hold[1] * at.size,
+        shaped: true,
       });
     }
   }
@@ -1002,6 +1020,7 @@ export class LookTrial {
       for (const set of sets) {
         if (!set.length) continue;
         const near = fit(t.shape, set[0]!);
+        this.shaped.push({ shapes: [near], at: set });
         const far = t.far ? fit(t.far, set[0]!) : near;
         const shade = t.shade ? fit(t.shade, set[0]!) : far;
         this.scatter(
@@ -1051,7 +1070,7 @@ export class LookTrial {
             z: z - a * Math.sin(yaw) + b * Math.cos(yaw),
             r: 0.05,
           });
-        this.posts.push({ x, z, r: t.solid, h: hold[1] });
+        this.posts.push({ x, z, r: t.solid, h: hold[1], shaped: true });
         if (!t.lamp) continue;
         const [a, y, b] = t.lamp;
         this.lanterns.push(
@@ -1209,8 +1228,10 @@ export class LookTrial {
     return d;
   }
 
+  /** What has a shape of its own to stop at or step on, for the stamp. */
+  private readonly shaped: Standing[] = [];
   private readonly posts: Post[] = [
-    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7, h: 1.6 },
+    { x: CAMPSITE.x + 0.9, z: CAMPSITE.z - 1.4, r: 1.7, h: 1.6, shaped: true },
     { ...STANDING, r: 0.3, h: 1.8 },
     // The ring of stones round the fire: as wide as the rules' own (`campfire.camp`).
     { x: 0, z: 0, r: 0.9, h: 0.5 },
@@ -1290,9 +1311,9 @@ export class LookTrial {
     const drift = (x: number, z: number, s: number, o: number) =>
       smooth(0.05, 0.38, rough(x + o, z - o, s));
     const off = (x: number, z: number, d: number) => 1 - smooth(0.12, 0.5, worn(x, z, d));
-    const split = (list: Placed[], n: number): Placed[][] => {
+    const split = (list: Placed[], n: number, by = rng): Placed[][] => {
       const out: Placed[][] = Array.from({ length: n }, () => []);
-      for (const p of list) out[rng.int(0, n - 1)]!.push(p);
+      for (const p of list) out[by.int(0, n - 1)]!.push(p);
       return out;
     };
     // Over the crest and round the tower's foot, or the hilltop is a bald lawn.
@@ -1360,7 +1381,8 @@ export class LookTrial {
         this.posts.every((o) => Math.hypot(o.x - k.x, o.z - k.z) > o.r + k.size + 0.25),
     );
     for (const k of this.bedded)
-      if (k.size > 0.45) this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size, h: 0.75 * k.size });
+      if (k.size > 0.45)
+        this.posts.push({ x: k.x, z: k.z, r: 0.7 * k.size, h: 0.75 * k.size, shaped: true });
     yield;
     const open = (x: number, z: number) => Math.min(this.fromRock(x, z), this.footprints.gap(x, z));
     /** Drops what would reach into a stone or anything people left, `reach` m wide at size 1. */
@@ -1847,7 +1869,11 @@ export class LookTrial {
       ),
     );
     yield;
-    split([...this.bedded], 4).forEach((at, i) =>
+    // By their own rolls: one stops at its shape, and that is the same on every device.
+    split([...this.bedded], 4, stony).forEach((at, i) => {
+      const lean = (o: Placed) => leaning(o.x, o.z, ROCK_TILT, new Vector3());
+      const lying = at.map((o) => ({ ...o, lean: lean(o) }));
+      this.shaped.push({ shapes: [boulder(`rock${i}`, 1)], at: lying, sink: ROCK_SINK });
       this.scatter(
         stones,
         this.levels((d) => boulder(`rock${i}`, d), [15, 28, 80]),
@@ -1855,11 +1881,11 @@ export class LookTrial {
         // Set to the slope, or the side downhill hangs out of the bank.
         {
           sink: ROCK_SINK,
-          tilt: 0.8,
+          tilt: ROCK_TILT,
           casters: [this.plain(boulder(`rock${i}`, 1), stones)],
         },
-      ),
-    );
+      );
+    });
   }
 
   private levels(make: (detail: Detail) => BufferGeometry, until: readonly number[]): Level[] {
@@ -1992,9 +2018,14 @@ export class LookTrial {
     });
   }
 
+  /** What stands in it with a shape of its own, as drawn: what `stamp` takes the shapes from. */
+  asDrawn(): readonly Standing[] {
+    return this.shaped;
+  }
+
   /** This place as data, for the world the simulation runs in (`stamp.json` is this, written down). */
-  stamp(): WorldStamp {
-    return stampOf(this.posts, this.slabs, 'look-trial');
+  stamp(drawnAs: DrawnAs): WorldStamp {
+    return stampOf(this.posts, this.slabs, this.shaped, drawnAs, 'look-trial');
   }
 
   /** The world the simulation runs in holds this place: its own bodies stop the player. */
@@ -2244,6 +2275,14 @@ function solid(g: BufferGeometry, mark = 1): BufferGeometry {
   const n = g.getAttribute('position').count;
   return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(mark), 1));
 }
+/** How far a stone goes with the slope it lies on. */
+const ROCK_TILT = 0.8;
+/** Where the top points of what goes with the slope by a share of `much`. */
+const leaning = (x: number, z: number, much: number, out: Vector3) =>
+  lie(x, z, 0.4, out)
+    .lerp(UPRIGHT, 1 - much)
+    .normalize();
+const UPRIGHT = new Vector3(0, 1, 0);
 /** Straight up from the ground at (x, z), taken over `e` metres either way. */
 function lie(x: number, z: number, e: number, out: Vector3): Vector3 {
   return out
