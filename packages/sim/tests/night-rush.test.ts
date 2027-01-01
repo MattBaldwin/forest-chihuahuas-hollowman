@@ -441,17 +441,21 @@ describe('the step out of the light (#482)', () => {
     if (later >= 4) expect(laterHeavy / later).toBeLessThan(0.6);
   });
 
-  it('every step-out is led by a scream from the first to set off, and every scream runs at him at once', () => {
-    let steps = 0;
-    let screamsSeen = 0;
-    for (const [seed, crew] of [
-      ['scream-a', false],
-      ['scream-b', false],
-      ['scream-c', false],
-      ['scream-d', true],
-      ['scream-e', true],
-      ['scream-f', true],
-    ] as const) {
+  // One seed a case (they were one test, six nights long, which ran out of time under a full
+  // run's load): the same checks, and the count over all six judged after them (below).
+  const screamTally = { steps: 0, screamsSeen: 0 };
+  it.each([
+    ['scream-a', false],
+    ['scream-b', false],
+    ['scream-c', false],
+    ['scream-d', true],
+    ['scream-e', true],
+    ['scream-f', true],
+  ] as const)(
+    'every step-out is led by a scream from the first to set off, and every scream runs at him at once (%s, crew %s)',
+    (seed, crew) => {
+      let steps = 0;
+      let screamsSeen = 0;
       const n = night(1, seed, crew);
       n.stand.bearing = -Math.PI / 2;
       n.run(GATHERED);
@@ -538,9 +542,15 @@ describe('the step out of the light (#482)', () => {
         n.stand.out = -3;
         n.run(4);
       }
-    }
-    expect(steps).toBe(18);
-    expect(screamsSeen).toBeGreaterThanOrEqual(steps);
+      expect(steps).toBe(3);
+      screamTally.steps += steps;
+      screamTally.screamsSeen += screamsSeen;
+    },
+  );
+
+  it('over those six nights, a scream judged for every step-out', () => {
+    expect(screamTally.steps).toBe(18);
+    expect(screamTally.screamsSeen).toBeGreaterThanOrEqual(screamTally.steps);
   });
 
   describe('his dog at night (#482): it keeps in the light with him', () => {

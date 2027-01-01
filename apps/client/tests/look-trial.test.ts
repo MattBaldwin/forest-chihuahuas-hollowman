@@ -264,12 +264,20 @@ describe('look trial (#315)', () => {
     expect(ahead).toBeGreaterThan(overhead + 15);
   });
 
-  it('never starts or drops a shadow that shows, walking and turning through any forest', () => {
-    const SHOWN = 40;
-    const tall = 18;
-    const wide = 3;
-    for (const seed of ['shadows/a', 'shadows/b'])
-      for (const sun of [new Vector3(-0.5, 0.43, -0.72), new Vector3(-0.42, 0.55, -0.72)]) {
+  // One forest and one sun a case (they were one test of four walks, which ran out of time under a
+  // full run's load): the same checks for each.
+  const SUNS = [
+    [-0.5, 0.43, -0.72],
+    [-0.42, 0.55, -0.72],
+  ] as const;
+  it.each(['shadows/a', 'shadows/b'].flatMap((seed) => SUNS.map((_, k) => [seed, k] as const)))(
+    'never starts or drops a shadow that shows, walking and turning through any forest (%s, sun %i)',
+    (seed, k) => {
+      const SHOWN = 40;
+      const tall = 18;
+      const wide = 3;
+      {
+        const sun = new Vector3(...SUNS[k]!);
         sun.normalize();
         const trees = grove(createRng(seed));
         const matrices = new Float32Array(trees.length * 16);
@@ -335,7 +343,8 @@ describe('look trial (#315)', () => {
         }
         expect(changes).toBeGreaterThan(50);
       }
-  });
+    },
+  );
 
   it('simplifies a view that costs too much, and drops nothing from it', () => {
     const count = (limit: number) => {
