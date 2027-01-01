@@ -422,8 +422,11 @@ describe('the night’s wave and the camp fire (#394)', () => {
         const p = sim.snapshot().entities[eid]!.transform!;
         return Math.hypot(p.x - fire.x, p.z - fire.z) - edge;
       };
-      const eid = sim.waves!.members().find((m) => out(m) < 1)!;
+      // The one nearest the edge. (#486: it was one within 1 m; Rattlers, held off by the player's
+      // beam no more, now all wait out at their row, up to `WAITS_OUT` past the edge.)
+      const eid = [...sim.waves!.members()].sort((a, z) => out(a) - out(z))[0]!;
       expect(eid, id).toBeDefined();
+      expect(out(eid), id).toBeLessThan(2);
       const ann = sim.playerEntity('ann')!;
       sim.events.emit({
         type: 'ENTITY_DAMAGED',

@@ -237,6 +237,12 @@ export const ChihuahuaEncounters = z.object({
            */
           foesPreferOwnerWithin: z.number().min(0).max(30).default(8),
           /**
+           * Of the foes after one owner and their crew, at least this share go for the owner
+           * (#486, #481: the crew supports, it does not take the fight); the rest may go for the
+           * crew. A taunt still wins. 0: no such rule.
+           */
+          foesOnOwnerAtLeast: z.number().min(0).max(1).default(0.5),
+          /**
            * How each role fights (#465): its tactic as data, never a content-ID case. Every
            * value is agent's choice for the balance pass.
            */

@@ -284,6 +284,9 @@ export async function createTransport(
               notInLastSeconds: 40,
               mostTimes: 4,
             },
+            // A pack of Rattlers now and then between the Hollowed's attacks, from night two (so
+            // the midway start from its first night): the content's `waves.packs` (#486).
+            nightWavePacks: true,
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
