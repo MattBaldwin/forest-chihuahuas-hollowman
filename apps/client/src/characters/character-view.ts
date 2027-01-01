@@ -1253,6 +1253,7 @@ export class CharacterView {
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
+    this.model.userData.airborne = airborne; // for the look trial's own way to jump
     blendWeightsInto(
       this.weights,
       targetWeightsInto(
