@@ -1,4 +1,4 @@
-import { loadGameContent, MarkRulesType } from '@fch/content';
+import { EnemyType, loadGameContent, MarkRulesType } from '@fch/content';
 import { INPUT_BUTTON, SERVER_TICK_HZ, type SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND } from '../src/physics/static-world';
@@ -237,7 +237,7 @@ describe('a night’s pack against a player who fights like a person (#486)', ()
  * past the edge of the fire's safe ground when the pack comes out of the dark (10 m off, anywhere but between her and the
  * fire), and runs for the fire at once: she gets into its light, where they will not come, alive.
  */
-function runForTheFire(n: number) {
+function runForTheFire(n: number, fireSide = false) {
   const base = startStateForScenario(CONTENT, 'start-scenario.scratch', 'a', { crew: false })!;
   const me0 = base.players!.a!;
   const sim = createSim({
@@ -274,7 +274,10 @@ function runForTheFire(n: number) {
   };
   for (let i = 0; i < ticks(1); i++) step(0, 0, 0);
   // From anywhere but the fire's side of her: 10 m off, 60° to 300° round from the fire.
-  const away = out + Math.PI + ((((n * 7) % 10) / 10 - 0.5) * (Math.PI * 4)) / 3;
+  // (`out` points from the fire to her.) Or, `fireSide`, between her and the fire: within 30° of
+  // her way in.
+  const spread = ((n * 7) % 10) / 10 - 0.5;
+  const away = fireSide ? out + Math.PI + (spread * Math.PI) / 3 : out + (spread * Math.PI * 4) / 3;
   const at = { x: start.x + Math.sin(away) * 10, z: start.z + Math.cos(away) * 10 };
   const sized = KIND.early && 2 <= KIND.early.throughNight ? KIND.early.size : KIND.size;
   for (let k = 0; k < sized.min; k++)
@@ -283,6 +286,22 @@ function runForTheFire(n: number) {
       { x: at.x + Math.cos(k * 2.1) * 1.2, z: at.z + Math.sin(k * 2.1) * 1.2 },
       Math.atan2(-(start.x - at.x), -(start.z - at.z)),
     );
+  // Alerted and running, as a pack of the night comes (#486): she stands till every one of it is
+  // after her and it has had its run-up, and only then turns for the fire.
+  const foes = () =>
+    Object.keys(sim.snapshot().entities)
+      .map(Number)
+      .filter((e) => sim.getAi(e)?.enemyId === KIND.enemy);
+  const runUp = ticks(CONTENT.require(EnemyType, KIND.enemy).runUpMs / 1000);
+  let after = -1;
+  const face = Math.atan2(-(at.x - start.x), -(at.z - start.z));
+  for (let i = 0; i < ticks(4) && !downed; i++) {
+    const all = foes();
+    if (after < 0 && all.length > 0 && all.every((e) => sim.getAi(e)!.target === me)) after = i;
+    if (after >= 0 && i - after >= runUp) break;
+    // She steps to and fro where she is, and is heard (their hearing is sharp).
+    step(i % ticks(1) < ticks(0.5) ? 1 : -1, face, 0);
+  }
   let t = 0;
   let safe = false;
   for (; t < ticks(20) && !downed && !safe; t++) {
@@ -292,14 +311,49 @@ function runForTheFire(n: number) {
     // Inside the fire's safe ground: no creature that fears fire comes there.
     safe = Math.hypot(p.x - fire.x, p.z - fire.z) <= sim.campfire!.state().radius;
   }
-  return { safe: safe && !downed, seconds: t / SERVER_TICK_HZ };
+  const c = sim.getCombatant(me);
+  return {
+    safe: safe && !downed,
+    seconds: t / SERVER_TICK_HZ,
+    lost: c ? 1 - c.health / c.healthMax : 1,
+    alerted: after >= 0,
+  };
 }
 
 describe('bare-handed, the way out is the fire (#486)', () => {
   it('running for the firelight as soon as the pack comes, she gets there alive 7 times in 10 or more', () => {
     const r = Array.from({ length: SEEDS }, (_, n) => runForTheFire(n));
     if (process.env.RATTLER_FIGHT_TABLE)
-      console.log('run', JSON.stringify(r.map((x) => [x.safe ? 'S' : 'D', +x.seconds.toFixed(1)])));
+      console.log(
+        'run',
+        JSON.stringify(
+          r.map((x) => [
+            x.safe ? 'S' : 'D',
+            +x.seconds.toFixed(1),
+            +x.lost.toFixed(2),
+            x.alerted ? 'A' : '-',
+          ]),
+        ),
+      );
+    for (const x of r) expect(x.alerted).toBe(true);
     expect(r.filter((x) => x.safe).length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('with the pack between her and the fire, she gets through alive in most seeds, hurt', () => {
+    const r = Array.from({ length: SEEDS }, (_, n) => runForTheFire(n, true));
+    if (process.env.RATTLER_FIGHT_TABLE)
+      console.log(
+        'through',
+        JSON.stringify(
+          r.map((x) => [
+            x.safe ? 'S' : 'D',
+            +x.seconds.toFixed(1),
+            +x.lost.toFixed(2),
+            x.alerted ? 'A' : '-',
+          ]),
+        ),
+      );
+    for (const x of r) expect(x.alerted).toBe(true);
+    expect(r.filter((x) => x.safe).length).toBeGreaterThanOrEqual(5);
   });
 });
