@@ -387,6 +387,7 @@ export class Carriage extends Bone {
     this.carry!.rests(true);
     this.carry!.hung();
     this.goesUp(model, 1, dt);
+    falls.lamps = [this.carries[0]!.has, this.carries[1]!.has];
     falls.pose();
     this.chestDrawn.setFromMatrixPosition(this.bones!.torso.matrixWorld);
     if (falls.t > LANDS.still) this.breathes(falls.t - LANDS.still);

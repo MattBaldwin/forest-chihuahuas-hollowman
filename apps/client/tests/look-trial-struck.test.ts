@@ -305,6 +305,75 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
     expect(Math.max(...size!) / Math.min(...size!)).toBeLessThan(1.12);
   });
 
+  it.each(
+    [0, 45, 90, 135, 180, 225, 270, 315].flatMap((from) =>
+      ['standing', 'walking', 'crouched'].map((as) => ({ from, as })),
+    ),
+  )(
+    'brings its stick down over the ground, and turns no leg over: a blow at $from°, $as',
+    ({ from, as }) => {
+      const { view, live } = stand(rigs.player);
+      const long = 0.61;
+      view.setWeaponLength(long);
+      live(
+        1.5,
+        as === 'crouched' ? ({ mode: 'CROUCH' } as never) : { speed: 1.6 * +(as[0] === 'w') },
+      );
+      const up = new Vector3(0, 1, 0);
+      const way = new Vector3(0, 0, -1).applyAxisAngle(up, MathUtils.degToRad(from));
+      view.root.parent!.userData.blow = { x: way.x, z: way.z };
+      const [fist, tip] = [new Vector3(), new Vector3()];
+      const turns = () =>
+        ['UpperLegL', 'LowerLegL', 'UpperLegR', 'LowerLegR'].map((n) =>
+          view.body.getObjectByName(n)!.getWorldQuaternion(new Quaternion()),
+        );
+      let was = turns();
+      let pointed: Vector3 | null = null;
+      for (let i = 1; i * DT < 1.3; i++) {
+        live(DT, { action: 'DEFEATED' });
+        expect(view.weaponAt(0, fist) && view.weaponAt(1, tip)).toBe(true);
+        // (25 cm deep, and then out of it and up in the air, 62 degrees in one picture.)
+        expect(tip.y - bank(tip.x, tip.z), `the tip at ${i}`).toBeGreaterThan(0);
+        const points = tip.clone().sub(fist).divideScalar(long);
+        if (pointed)
+          expect(MathUtils.radToDeg(points.angleTo(pointed)), `the stick at ${i}`).toBeLessThan(
+            6 + 400 * DT,
+          );
+        pointed = points;
+        const is = turns();
+        is.forEach((q, k) =>
+          expect(MathUtils.radToDeg(q.angleTo(was[k]!)), `leg ${k} at ${i}`).toBeLessThan(
+            12 + 1200 * DT,
+          ),
+        );
+        was = is;
+      }
+      // (It lies there: it stood 40 cm up out of the fist.)
+      expect(tip.y - bank(tip.x, tip.z)).toBeLessThan(0.08);
+    },
+  );
+
+  it.each([12, 0])('gets up, %i m from where it fell, and no leg goes round at once', (gone) => {
+    const { view, live } = stand(rigs.player);
+    live(3, { action: 'DEFEATED' });
+    view.root.position.add(new Vector3(gone, 0.25 * gone, 0));
+    const turns = () =>
+      ['UpperLegL', 'LowerLegL', 'UpperLegR', 'LowerLegR'].map((n) =>
+        view.body.getObjectByName(n)!.getWorldQuaternion(new Quaternion()),
+      );
+    live(DT, {});
+    let was = turns();
+    for (let t = 0; t < 2.7; t += DT) {
+      live(DT, {});
+      const is = turns();
+      // (At camp the right one went round the seat: a quarter turn of it in one picture, and back.)
+      is.forEach((q, k) =>
+        expect(MathUtils.radToDeg(q.angleTo(was[k]!)), `${k} at ${t}`).toBeLessThan(6 + 320 * DT),
+      );
+      was = is;
+    }
+  });
+
   it('at camp it gets up off its hand and over its feet, and never stops half-way', () => {
     const { view, live } = stand(rigs.player);
     live(3, { action: 'DEFEATED' });
@@ -319,16 +388,19 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
       const feet = (['FootL', 'FootR'] as const).map((n) => {
         // (The ball of it: that stays as the heel comes down.)
         const foot = view.body.getObjectByName(n)!;
-        const at = new Vector3(0, 1, 0).transformDirection(foot.matrixWorld).multiplyScalar(0.13);
-        at.add(new Vector3().setFromMatrixPosition(foot.matrixWorld));
-        return { x: at.x, z: at.z, up: low[n]! };
+        const along = new Vector3(0, 1, 0).transformDirection(foot.matrixWorld);
+        const at = new Vector3().setFromMatrixPosition(foot.matrixWorld);
+        const mid = at.clone().addScaledVector(along, 0.065);
+        at.addScaledVector(along, 0.13);
+        return { x: at.x, z: at.z, mid, up: low[n]! };
       });
       expect(Math.min(...feet.map((f) => f.up)), `a foot at ${i}`).toBeLessThan(0.03);
-      // And its shade lies under them, not where the clip has them.
+      // And its shade lies under them, under the middle of their soles, not where the clip has them.
       if (i > 33) {
         const shade = view.footprint({} as Footprint);
         const [l, r] = [feet[0]!, feet[1]!];
-        const off = Math.hypot(shade.x - (l.x + r.x) / 2, shade.z - (l.z + r.z) / 2);
+        const under = l.mid.clone().lerp(r.mid, 0.5);
+        const off = Math.hypot(shade.x - under.x, shade.z - under.z);
         expect(off, `shade at ${i}`).toBeLessThan(0.07);
       }
       if (i > 33)
