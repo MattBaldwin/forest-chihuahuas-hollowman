@@ -234,6 +234,8 @@ const TAKES_OVER = 0.12;
 const DRAWS_BACK_IN = 0.15;
 /** ... or as long as there is until it lands, up to this. */
 const TAKES_OVER_MOST = 0.2;
+/** The arm with the flashlight strikes nobody: it has so long to come up with the blow (s). */
+const LIGHT_ARM = 0.2;
 /** A fist that has met nobody yet stays out until this phase of its blow. */
 const STAYS_OUT = 1.7;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
@@ -466,6 +468,7 @@ export class CharacterView {
       this.bones,
       (b) => /^(Hips|UpperLeg|LowerLeg|Foot)/.test(b.name),
       (b) => /^(UpperArm|LowerArm)/.test(b.name),
+      (b) => /^(Shoulder|UpperArm|LowerArm|Hand)\.?L$/.test(b.name),
     );
     const named = (name: string) =>
       this.bones.find((b) => b.name === name || b.name === PropertyBinding.sanitizeNodeName(name));
@@ -1643,7 +1646,8 @@ export class CharacterView {
       if (began) {
         const time = Math.max(TAKES_OVER, Math.min(TAKES_OVER_MOST, (clock?.left ?? 0) - 0.01));
         // (The feet of a fist begin from where they stand, and lift before they travel.)
-        this.joins.request(time, BlowBody.isBare(b?.motion) ? Infinity : 1, false, false, true);
+        const haste = BlowBody.isBare(b?.motion) ? Infinity : 1;
+        this.joins.request(time, haste, false, false, true, undefined, false, LIGHT_ARM / time);
         // (Reeling back, it has a way of its own to go on with.)
         if (blows.wasUpright) this.joins.atOnce();
       }

@@ -93,6 +93,11 @@ export class FootPlant {
     this.time[5] = 0;
   }
 
+  /** Foot `i` is on its way, or was drawn off the ground. */
+  private flies(i: number, low: number): boolean {
+    return this.does[i] === STEPS || this.at[i]!.y > low;
+  }
+
   /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
    * or runs (m/s), for then the next stride frees a foot left behind, and the hips stay up. `steps`: the foot a blow
    * of its own steps with (-1: neither), for `lasts` s yet. However low it goes, that one does not slide; and held
@@ -128,9 +133,13 @@ export class FootPlant {
         const lifts = goal.y > low;
         // (Let go of just as it was to step, for a blow of their own, it went home along the ground.)
         const flown = was.y > low || lifts;
+        // (Struck in a lunge the first one has far to come back: the next one's turn came by the clock,
+        // and both boots flew.)
+        const early = i === steps && !strikes && was.y <= low && this.flies(1 - i, low);
         const thrown = i === steps && catches > 0 && gap > (flown ? catches : CREEPS) * size * dt;
         if (
           !thrown &&
+          !early &&
           (time[2]! > WATCHES ||
             was.y > low ||
             i === steps ||
@@ -147,10 +156,10 @@ export class FootPlant {
       if (does[i] === STEPS && i === steps && !catches && this.lifts[i]! > 0) does[i] = STANDS;
       if (does[i] === STANDS) {
         // Never both off the ground at once.
-        const other = does[1 - i] === STEPS || at[1 - i]!.y > low;
+        const other = this.flies(1 - i, low);
         by.copy(was);
         const short = rig.beyond(rig.legs[i]!, by) > deepest;
-        if (i === steps) {
+        if (i === steps && (strikes || !other || was.y > low)) {
           does[i] = STEPS;
           time[i] = dt;
           time[3 + i] = Math.max(dt, lasts);

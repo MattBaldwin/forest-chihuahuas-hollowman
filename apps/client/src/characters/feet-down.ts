@@ -17,6 +17,8 @@ const LIFTS = 0.02;
 const STEPS_FOR = 0.16;
 /** ... and in so long once it walks: let go at once, the foot sprang after the body. */
 const GOES_FOR = 0.12;
+/** Or so long for each radian its sole has to turn (s): a quarter turn is no faster than a step. */
+const TURNS_FOR = 0.15;
 const LIFT = 0.05;
 /** Less than this (m) is not worth a step: it goes as the foot stands. */
 const NEAR = 0.02;
@@ -24,6 +26,7 @@ const NEAR = 0.02;
 const at = new Vector3();
 const facing = new Quaternion();
 const turn = new Quaternion();
+const sole = new Quaternion();
 
 export class FeetDown {
   private readonly root: Object3D;
@@ -34,6 +37,8 @@ export class FeetDown {
   private readonly holds = [false, false];
   /** How far it is through the step after (s). */
   private readonly steps = new Float64Array(2);
+  /** How long that one takes for what its sole has to turn (s). */
+  private readonly lasts = new Float64Array(2);
 
   constructor(root: Object3D, rig: LegRig) {
     this.root = root;
@@ -80,10 +85,19 @@ export class FeetDown {
         at.copy(stands);
       } else {
         // Down again, and the blow is over: home, in a step if it is far enough.
+        foot.getWorldQuaternion(sole);
+        turn.copy(facing).multiply(this.lies[i]!);
+        if (this.steps[i] === 0) this.lasts[i] = turn.angleTo(sole) * TURNS_FOR;
         this.steps[i] = this.steps[i]! + dt;
-        const u = Math.min(1, this.steps[i]! / (goes ? GOES_FOR : STEPS_FOR));
+        const u = Math.min(
+          1,
+          this.steps[i]! / Math.max(goes ? GOES_FOR : STEPS_FOR, this.lasts[i]!),
+        );
         const y = at.y;
-        at.lerp(stands, 1 - u * u * (3 - 2 * u));
+        const left = 1 - u * u * (3 - 2 * u);
+        at.lerp(stands, left);
+        // (The sole turns with it: let go at the first picture, the shoe stood a quarter turn round.)
+        setWorldRotation(foot, sole.slerp(turn, left));
         at.y = Math.max(y, at.y) + (off > NEAR ? LIFT * Math.sin(Math.PI * u) : 0);
         if (u >= 1) this.holds[i] = false;
       }

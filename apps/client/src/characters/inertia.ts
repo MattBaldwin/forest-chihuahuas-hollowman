@@ -20,6 +20,8 @@ const LONGEST = 0.32;
 const MAX_CARRY = 5;
 /** How evenly an `even` join goes (0: from rest to rest .. 1: at one speed). */
 const EVEN = 1;
+/** ... and a bone given longer (`leisure`): spread over its pictures, not most of it in the middle one. */
+const LATE_EVEN = 0.6;
 
 const q = new Quaternion();
 const p = new Quaternion();
@@ -61,6 +63,10 @@ export class Inertializer {
 
   /** The bones that may be asked to join faster than the rest (see `request`). */
   private readonly quick: readonly boolean[];
+  /** The bones that may be given longer than the rest (see `request`). */
+  private readonly late: readonly boolean[];
+  private leisure = 1;
+  private requestedLeisure = 1;
   private haste = 1;
   private requestedHaste = 1;
   /** Where each limb bone points, in its own space; null for the rest. */
@@ -78,9 +84,11 @@ export class Inertializer {
     bones: readonly Object3D[],
     quick: (bone: Object3D) => boolean = () => false,
     limb: (bone: Object3D) => boolean = () => false,
+    late: (bone: Object3D) => boolean = () => false,
   ) {
     this.bones = bones;
     this.quick = bones.map(quick);
+    this.late = bones.map(late);
     this.along = bones.map((b) =>
       limb(b) && b.children[0] ? b.children[0].position.clone().normalize() : null,
     );
@@ -103,6 +111,8 @@ export class Inertializer {
    * `longest`: the most a far way may stretch it to (s); back to standing there is no hurry.
    * `fixed`: it takes `seconds` however far it has to go (a blow is due); else the further, the longer.
    * `even`: at much the same speed all the way: over a few frames, or the middle one has most of it.
+   * `leisure`: how many times longer the `late` bones take. A blow is due in a tenth of a second, and
+   * the arm that strikes has to be there; the other one, flung up with it, was a picture or two of its own.
    */
   request(
     seconds: number,
@@ -112,7 +122,9 @@ export class Inertializer {
     fixed = false,
     longest = LONGEST,
     even = false,
+    leisure = 1,
   ): void {
+    this.requestedLeisure = leisure;
     this.requestedEven = even;
     this.longest = longest;
     this.requestedFixed = fixed || onward;
@@ -156,7 +168,7 @@ export class Inertializer {
   }
 
   get active(): boolean {
-    return this.t < this.seconds;
+    return this.t < this.seconds * this.leisure;
   }
 
   /** The bones hold the new animation's pose; leave them where the body should be drawn. */
@@ -172,7 +184,7 @@ export class Inertializer {
     if (this.known && this.requested > 0) this.begin(dt);
     else if (this.settling) this.learnTargetSpeed(dt);
     this.requested = 0;
-    if (this.t < this.seconds) {
+    if (this.active) {
       this.t += dt;
       this.apply();
     }
@@ -192,6 +204,7 @@ export class Inertializer {
         ? Math.min(this.haste, this.requestedHaste)
         : this.requestedHaste;
     this.seconds = this.requested;
+    this.leisure = this.requestedLeisure;
     this.broken = this.requestedBroken;
     this.onward = this.requestedOnward;
     this.even = this.requestedEven;
@@ -269,7 +282,7 @@ export class Inertializer {
 
   /** One frame on, the new animation's own speed shows: only the rest of the old speed is carried. */
   private learnTargetSpeed(dt: number): void {
-    const { bones, from, target, quick } = this;
+    const { bones, from, target } = this;
     this.settling = false;
     for (let i = 0; i < bones.length; i++) {
       const b = bones[i]!;
@@ -282,25 +295,30 @@ export class Inertializer {
       from[f + 9]! -= (b.position.x - target[s + 4]!) / dt;
       from[f + 10]! -= (b.position.y - target[s + 5]!) / dt;
       from[f + 11]! -= (b.position.z - target[s + 6]!) / dt;
-      const carry =
-        Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) *
-        (quick[i] ? this.seconds / this.haste : this.seconds);
+      const carry = Math.hypot(from[f + 3]!, from[f + 4]!, from[f + 5]!) * this.takes(i);
       if (!rolls && carry > MAX_CARRY)
         for (let k = 3; k < 6; k++) from[f + k]! *= MAX_CARRY / carry;
     }
   }
 
+  /** How long bone `i` has for this join (s). */
+  private takes(i: number): number {
+    if (this.quick[i]) return this.seconds / this.haste;
+    return this.late[i] ? this.seconds * this.leisure : this.seconds;
+  }
+
   private apply(): void {
-    const { bones, from, quick } = this;
+    const { bones, from } = this;
     for (let i = 0; i < bones.length; i++) {
       // Two quintics: 1 to 0 from rest, and 0 to 0 leaving at speed 1; both end at rest.
-      const seconds = quick[i] ? this.seconds / this.haste : this.seconds;
+      const seconds = this.takes(i);
       if (!(seconds > 0)) continue;
       const u = Math.min(1, Math.max(0, this.t / seconds));
       if (u >= 1) continue;
       const u3 = u * u * u;
-      const a = this.even
-        ? 1 - u * (EVEN + (1 - EVEN) * u * (3 - 2 * u))
+      const even = this.even ? EVEN : this.late[i] && this.leisure > 1 ? LATE_EVEN : 0;
+      const a = even
+        ? 1 - u * (even + (1 - even) * u * (3 - 2 * u))
         : 1 - u3 * (10 - 15 * u + 6 * u * u);
       const c = seconds * (u - u3 * (6 - 8 * u + 3 * u * u));
       const b = bones[i]!;

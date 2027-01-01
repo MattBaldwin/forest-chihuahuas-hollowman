@@ -16,7 +16,9 @@ import {
   type WelcomeMessage,
 } from '@fch/protocol';
 import { createSim, FLAT_GROUND, initSim, Predictor } from '@fch/sim';
-import { PerspectiveCamera } from 'three';
+import { Group, Object3D, PerspectiveCamera, Vector3 } from 'three';
+import { FlashlightHold } from '../../src/characters/flashlight-hold';
+import { gripFrame } from '../../src/characters/grip';
 import { PlayerView } from '../../src/characters/player-view';
 import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
@@ -24,6 +26,7 @@ import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
 import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
 import { seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
+import { createFlashlightModel } from '../../src/engine/lighting/flashlight-model';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
 import { touchMeleeAssist } from '../../src/input/touch/assist-source';
@@ -62,6 +65,11 @@ export interface Stage {
   light?: boolean;
   /** Both as the game draws them in the look trial: their own sculpts on the same bones. */
   trial?: boolean;
+  /**
+   * The flashlight in the left hand and what is held in the right, as the game puts them there: what lets an
+   * arm hang goes by them. Without them a bare left wrist turned by half a circle, which nobody ever saw.
+   */
+  hands?: boolean;
   /** How high the ground is as drawn (m; the rules' own is level). */
   ground?: (x: number, z: number) => number;
 }
@@ -77,6 +85,23 @@ const LATENCY_MS = 8;
 /** How far what is held reaches past the fist, where that is not a stick's (m). */
 const LENGTHS: Readonly<Record<string, number>> = { 'item.rock': 0.1 };
 
+/** What is held, in the fist as `HeldItem` puts it there: a line from the middle of the grip to its end. */
+function inFist(view: PlayerView, weapon: string): Object3D {
+  const grip = gripFrame(view.character!.body)!;
+  const held = new Group();
+  held.name = 'held-item';
+  held.position.copy(grip.point);
+  held.quaternion.setFromUnitVectors(new Vector3(0, 1, 0), grip.axis);
+  const hand = view.character!.body.getObjectByName('HandR')!;
+  hand.updateWorldMatrix(true, false);
+  held.scale.setScalar(1 / hand.getWorldScale(new Vector3()).y);
+  const end = new Object3D();
+  end.name = 'held-end';
+  end.position.y = LENGTHS[weapon] ?? 0.61;
+  held.add(end);
+  return held;
+}
+
 export async function fightStage(stage: Stage) {
   const {
     foes,
@@ -88,6 +113,7 @@ export async function fightStage(stage: Stage) {
     simContent = playedContent(),
     light = true,
     trial = false,
+    hands = false,
     ground = () => 0,
     health = 1000,
   } = stage;
@@ -223,6 +249,8 @@ export async function fightStage(stage: Stage) {
       ];
     });
   };
+  const torches = new Map<EntityId, { torch: FlashlightHold; view: PlayerView }>();
+  const [aim, lens, beam] = [new Vector3(), new Vector3(), new Vector3()];
   const sync = () => {
     for (const id of session.mirror.ids()) {
       const e = session.mirror.get(id)!;
@@ -247,6 +275,12 @@ export async function fightStage(stage: Stage) {
       if (e.kind !== 'PLAYER') view.character?.useClaws();
       if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(LENGTHS[weapon] ?? 0.61);
       drawer.add(id, view);
+      if (hands && e.kind === 'PLAYER') {
+        const torch = new FlashlightHold(createFlashlightModel(8));
+        torch.bind(view.character!.body, 'L');
+        torches.set(id, { torch, view });
+        if (weapon) view.character!.body.getObjectByName('HandR')!.add(inFist(view, weapon));
+      }
       fighters.set(id, new DrawnFighter(id, view, (i) => session.mirror.get(i), gores));
     }
   };
@@ -301,6 +335,13 @@ export async function fightStage(stage: Stage) {
     }
     session.prediction?.press(input.pending, input.pendingYaw);
     drawer.draw(session, clock.alpha, dt);
+    for (const [id, { torch, view }] of torches) {
+      const { player } = session.mirror.get(id) ?? {};
+      const yaw = view.root.rotation.y;
+      aim.set(-Math.sin(yaw), 0, -Math.cos(yaw));
+      const loose = view.character?.freesLightArm ?? 0;
+      torch.update(aim, yaw, player?.light?.on === true, dt, lens, beam, loose);
+    }
     presenter.update(dt, camera);
     for (const f of fighters.values()) f.root.updateMatrixWorld(true);
     frame++;
