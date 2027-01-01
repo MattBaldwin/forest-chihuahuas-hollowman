@@ -162,6 +162,7 @@ import {
   type TargetMarker,
   type TargetOval,
 } from './gathering/target-marker';
+import { groundRingOverPlayer, projectGroundRing } from './gathering/ring-on-screen';
 import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
@@ -412,10 +413,7 @@ export function createGameScene({
   };
   const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
-  const ringScratch = new Vector3();
   const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
-  const ringNear = new Vector3();
-  const ringSide = new Vector3();
   const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
   // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
   // the clear spot right above a pile beside the player).
@@ -426,34 +424,7 @@ export function createGameScene({
     b: { x: number; y: number; z: number; radius: number },
     width: number,
     height: number,
-  ) => {
-    ringScratch.set(b.x, b.y, b.z).project(camera.camera);
-    if (ringScratch.z > 1) return null; // behind the camera
-    ringAt.x = ((ringScratch.x + 1) / 2) * width;
-    ringAt.y = ((1 - ringScratch.y) / 2) * height;
-    // Half its drawn width: its line, the camera's right of the centre (#296 round 7).
-    const r = b.radius + RING_OUT;
-    ringSide.setFromMatrixColumn(camera.camera.matrixWorld, 0);
-    ringSide.y = 0;
-    ringSide
-      .normalize()
-      .multiplyScalar(r)
-      .add(ringScratch.set(b.x, b.y, b.z));
-    ringSide.project(camera.camera);
-    ringAt.rx = Math.abs(((ringSide.x + 1) / 2) * width - ringAt.x);
-    // Half its drawn height: its front edge, toward the camera on the ground (#296 round 10: the
-    // tag stays above the ring, never over its front edge).
-    ringNear.setFromMatrixColumn(camera.camera.matrixWorld, 2);
-    ringNear.y = 0;
-    if (ringNear.lengthSq() < 1e-6) ringNear.set(0, 0, 1);
-    ringNear
-      .normalize()
-      .multiplyScalar(r)
-      .add(ringScratch.set(b.x, b.y, b.z));
-    ringNear.project(camera.camera);
-    ringAt.ry = Math.abs(((1 - ringNear.y) / 2) * height - ringAt.y);
-    return ringAt;
-  };
+  ) => projectGroundRing(b, camera.camera, width, height, ringAt);
   /**
    * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
    * choice), just over its head, not at the screen's centre. None while down or off screen.
@@ -707,8 +678,15 @@ export function createGameScene({
     setPlayerBox(player);
     // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
     // names it), while the object is on screen.
-    marker?.update(ringDrawn ? (ringBounds ?? bounds) : null, performance.now(), ringOverPlayer);
-    useRingAt = ringDrawn && bounds ? { x: bounds.x, z: bounds.z } : null;
+    // A downed teammate has one mark, the pink ring under the body (or its outline): never Use's
+    // own ring as well (#397 review of the e9d2993c set: orange inside pink, or drawn across).
+    marker?.update(
+      ringDrawn && target?.kind !== 'DOWNED_PLAYER' ? (ringBounds ?? bounds) : null,
+      performance.now(),
+      ringOverPlayer,
+    );
+    useRingAt =
+      ringDrawn && bounds && target?.kind !== 'DOWNED_PLAYER' ? { x: bounds.x, z: bounds.z } : null;
     // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
     useBoxes = [];
     const r = layout.ring;
@@ -1813,7 +1791,18 @@ export function createGameScene({
           : pings?.marked.find(
               (m) => !useRingAt || Math.hypot(m.x - useRingAt.x, m.z - useRingAt.z) > MARKED_SAME_M,
             );
-        markedRing.update(thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null);
+        // Its copy drawn through everything is left out while it meets the player on screen, as
+        // Use's own ring's is (#397: a pack's ring drew a pale band across the player's neck).
+        const overPlayer =
+          thing !== undefined &&
+          local !== null &&
+          local !== undefined &&
+          groundRingOverPlayer(thing, local, camera.camera, window.innerWidth, window.innerHeight);
+        markedRing.update(
+          thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null,
+          performance.now(),
+          overPlayer,
+        );
       }
       if (pings && downedRings) {
         const { grounds, outlines } = pings.downed;
@@ -1927,7 +1916,13 @@ export function createGameScene({
       vegetation?.sway(dt, atmosphere?.look.sky.daylight);
       if (!trial) vegetation?.update(viewWedge());
       if (!trial) scenery?.update(eye);
-      gathering?.update(eye, local, input.state.look.yaw);
+      // The guide's marks, out of a fight (#397): a marked node in reach takes Use when nothing is faced.
+      gathering?.update(
+        eye,
+        local,
+        input.state.look.yaw,
+        pings && !selectThreat(gameStore.getState()) ? pings.marked : undefined,
+      );
       placeInteractPrompt(local);
       placeFoeMark(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);

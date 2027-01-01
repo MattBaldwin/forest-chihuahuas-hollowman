@@ -95,7 +95,9 @@ export function createResourceNodes(deps: ResourceNodeDeps): ResourceNodes {
     locate(id): TargetPlace | null {
       const s = site(id);
       if (!s || !defs[id]) return null;
-      return { x: s.x, y: s.y, z: s.z, radius: s.size / 2 };
+      // Worked facing any way within reach (#397: reeds at the heels gave nothing to press); the
+      // channel turns the body to it. The client still offers what is faced first.
+      return { x: s.x, y: s.y, z: s.z, radius: s.size / 2, anyFacing: true };
     },
 
     begin(eid, id): BeginResult {

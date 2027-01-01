@@ -2,6 +2,15 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The supervisor's 02:31Z and 02:35Z points: the ring across the player, one downed mark, reeds behind, 12-left
+
+**Frames shot again** (DPR 3, held clock, opened at full size): `11-pack-take-approach-*`, `11-pack-take-*`, `15-fight-by-fire-*`, `25-fight-fire-dying-*` and `25-fight-fire-dying-revive-wins-*` (all both ways) and `12-edge-marker-left-upright-day`, on a build of this branch before the node rule below; `17-guide-fiber-upright-day` and `17-guide-fiber-arrived-*` (both ways; sideways is new) on the final build. The node rule cannot change the first group: a pack comes before a node not faced, a fight holds nodes back, and in `12-edge-marker-left` no node stands within reach. A reshoot of `12` on the final build was not used: the sidestep ended on the camp fire.
+
+1. **The marked ring never draws across the player.** The guide's or pack's ground ring left out its see-through copy while the ring meets the player on screen, as Use's own ring already did (`ring-on-screen.ts`, tested with a real camera upright and sideways in `marked-ring-over-player.test.ts`). `11-pack-take-approach-*`: no pale band across the neck or the hand.
+2. **One mark for a downed teammate.** The pink ring under the body only: no orange Use ring is ever drawn for a downed player, and nothing is drawn over the body. `downed-marker.spec.ts` now checks that Use's ring is off in every frame by the body. `15-fight-by-fire-*`, `25-fight-fire-dying-revive-wins-*`.
+3. **Reeds behind, in reach: STRIP** (the owner's fiber step). **Sim change:** a resource node within reach can be worked facing any way (`anyFacing`, as a pack, a downed teammate and the camp fire already are), and starting any channel turns the body (never the camera) to its target. Tests in `gathering-sim.test.ts`. **Client:** what is faced always wins; with nothing faced, the guide's marked node in reach comes next, then the other things taken whatever the look, then any other node in reach. In a fight no node is offered (the 3 m / 6 m rule, unchanged), and the scene passes no marks. The ring and name stand on the node Use takes. Tests in `guide-thing-in-reach.test.ts`: stones faced at 1.5 m beat reeds behind at 0.8 m, even with the reeds marked; nothing faced, the marked reeds behind beat nearer stones. `17-guide-fiber-arrived-*`: STRIP lit, the ring and "Dry reeds" on the reeds.
+4. **12-edge-marker-left**, shot again from further left. The sidestep carried the player about 9 m, not 1 m; the frame is clear of the lamp post.
+
 ## The full set again, from `e9d2993c` (supervisor, p13)
 
 **Frames:** every picture at the top of this folder was shot anew from `e9d2993c` (`3f6339c4` after it changes only a test and formatting; its build is byte for byte the same). DPR 3, held clock, no counter. Each was opened at full size before it was added. The `fixes/`, `markers/` and `ring/` folders are older and were not shot again.
@@ -15,9 +24,7 @@
 - `32-needs-a-tool-upright-day` and `-sideways-day`: beside the fallen hardwood with no hatchet. CHOP is not gold, the guide line is not about Chop, and "Needs a tool" has its own line below the name, broken between whole words. Shot where the player starts beside it: a timed walk away and back did not reliably end beside it again.
 - `16-guide-equip-fist-*` replaces `16-guide-equip-*` (the same step, unarmed).
 
-**Removed:** `17-guide-fiber-upright-day` was not shot again from this head. `17-guide-fiber-arrived-upright-day` shows the step.
-
-**Found while checking, not fixed in this head:** in `11-pack-take-approach` (both ways) the pack's ground ring is drawn through the player as a pale band (across the neck upright, across the hand sideways). That ring is the guide's or pack's marked-thing ring (#397 rule 7). Its copy drawn over everything was not left out while it met the player on screen, as Use's own ring's copy is. A cure is written (the same test against the player's drawn box, about twenty lines in `game-scene.ts`), waiting for the supervisor's word.
+**Found while checking:** the pack's ground ring drawn through the player in `11-pack-take-approach`. Cured in the round above.
 
 ## The four cures (supervisor, p13): one head, `01343410`
 

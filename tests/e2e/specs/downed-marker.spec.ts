@@ -30,6 +30,8 @@ interface Frame {
   ground: boolean;
   /** Which of the two the marker chose (`ring` or `outline`; empty off the ground form). */
   look: string;
+  /** Use's own ring drawn (#397: never for a downed teammate; the pink mark is their one mark). */
+  useRing: boolean;
   /** The disc's box, when the disc is drawn (not in the ground form). */
   disc: Rect | null;
   edge: boolean;
@@ -68,7 +70,11 @@ async function frames(page: Page, count = 60) {
           // body's outline is lit instead (#296 round 12 review).
           const combat = (
             window as unknown as {
-              __FCH_COMBAT__: { downedRings(): number[]; downedOutlines(): number[] };
+              __FCH_COMBAT__: {
+                downedRings(): number[];
+                downedOutlines(): number[];
+                useRing(): boolean;
+              };
             }
           ).__FCH_COMBAT__;
           const drawn = combat.downedRings().length + combat.downedOutlines().length;
@@ -78,6 +84,7 @@ async function frames(page: Page, count = 60) {
             mode: marker?.dataset.mode ?? '',
             ground: drawn > 0,
             look: marker?.dataset.ground ?? '',
+            useRing: combat.useRing(),
             disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
             edge: marker?.dataset.edge === 'true',
             stem: stem ? stem.getBoundingClientRect().height : 0,
@@ -183,6 +190,9 @@ for (const [name, device] of [
             if (f.look === 'outline') outlines++;
             expect(f.ground, `turn ${turn}, frame ${i}: the ground ring or outline`).toBe(true);
             expect(f.disc, `turn ${turn}, frame ${i}: no disc`).toBeNull();
+            // One mark for a downed teammate (#397 review of the e9d2993c set): the pink ring or
+            // outline, never Use's own ring as well (orange inside pink, or drawn across the body).
+            expect(f.useRing, `turn ${turn}, frame ${i}: no Use ring round the body`).toBe(false);
             continue;
           }
           expect(f.ground, `turn ${turn}, frame ${i}: no ground ring off it`).toBe(false);
