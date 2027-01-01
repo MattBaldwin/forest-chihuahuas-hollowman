@@ -151,6 +151,7 @@ const query = new URLSearchParams({
   phase: env.PHASE ?? 'day',
   ...(env.STATS ? { stats: '1' } : {}),
   ...(env.SPAWN ? { spawn: env.SPAWN } : {}),
+  ...(env.FIGHTCAM ? { fightcam: env.FIGHTCAM } : {}),
   ...(env.LOOK ? { look: env.LOOK } : {}),
 });
 await page.goto(`${base}/?${query}`);
@@ -326,12 +327,13 @@ for (let i = -settle; i < total; i++) {
     }
   }, 1000 / FPS);
   if (i < 0) continue;
-  await page.screenshot({
-    path: join(out, `${String(i).padStart(4, '0')}.jpg`),
-    type: 'jpeg',
-    quality: 92,
-    timeout: 120_000,
-  });
+  if (!env.BLIND)
+    await page.screenshot({
+      path: join(out, `${String(i).padStart(4, '0')}.jpg`),
+      type: 'jpeg',
+      quality: 92,
+      timeout: 120_000,
+    });
   log.push(
     await page.evaluate(() => {
       const w = window as unknown as {
@@ -353,6 +355,8 @@ for (let i = -settle; i < total; i++) {
         fighters: [...w.__FCH_SESSION__.mirror.all()]
           .filter(([, e]) => e.combat)
           .map(([id, e]) => ({ id, kind: e.kind, at: e.transform, combat: e.combat })),
+        mark: { ...document.querySelector<HTMLElement>('[data-testid="foe-mark"]')?.dataset },
+        cam: (window as unknown as { __FCH_CAM__?: object }).__FCH_CAM__,
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };
     }),

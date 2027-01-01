@@ -482,6 +482,12 @@ const AS_GOOD_AS = 0.004;
 const SLOWEST = 0.5;
 /** ... and when it is behind, this share of it is made good in a second. */
 const CATCHES_UP = 16;
+/** ... and at one who runs in, while it is still drawn back, where hardly anybody sees it (1/s). */
+const LOADS_UP = 32;
+/** From this fast on somebody runs in on it (m/s); it reaches out for them this long before it lands (s). */
+const RUNS = 3;
+const REACHES_IN = 0.05;
+const REACHES = [ARM_OUT, LEAN];
 /** Struck in a blow of its own, the body gives under it, and hand and stick are back on their way in so long (s). */
 const STEADIES = 0.12;
 /** ... and give with the bent body again over so long: at once, they hopped 0.7 m to where it had them (s). */
@@ -502,7 +508,16 @@ export interface BlowClock {
   /** Drawn from the press alone: the sim has yet to begin it, and may not (the press may be held). */
   readonly early?: boolean;
   /** Whom it is at, and how far off that is drawn (m); null: nothing. */
-  readonly at: { distance: number; bearing: number; height?: number; onward?: number } | null;
+  readonly at: {
+    distance: number;
+    bearing: number;
+    height?: number;
+    onward?: number;
+    /** How fast they come nearer by themselves (m/s). */
+    runs?: number;
+    /** They are drawn after the body: as it is posed they still stand where the last picture had them. */
+    behind?: boolean;
+  } | null;
   /** Somebody else it hits stands this far round to the left (rad), and has yet to be touched. */
   readonly due?: number | undefined;
   /** The body has yet to turn by so much to face it (rad). */
@@ -822,6 +837,7 @@ export class BlowBody {
     const coming = this.since < 0;
     if (this.fresh) for (let i = 0; i < 2; i++) this.x[TURNED[i]!]! -= turns * LAGS[i]!;
     else if (coming) this.staysBehind(turns);
+    this.picture = real;
     if (clock && this.row) this.goTo(clock, dt, pace);
     else if (this.since < 0) this.since = this.through;
     const landsNow = coming && this.since >= 0;
@@ -891,6 +907,10 @@ export class BlowBody {
   /** What the pause adds to each channel in the end, and how much of it there is (0..1). */
   private readonly given = new Float64Array(N);
   private pressed = 0;
+  /** So much nearer than they are drawn they will be as it lands (m). */
+  private runs = 0;
+  /** How long this picture is (s). */
+  private picture = 0;
   /** Once more in the same picture. */
   private looking = false;
   /** While the blow is reckoned for a body that has pressed on. */
@@ -989,9 +1009,12 @@ export class BlowBody {
     if (left > AS_GOOD_AS && this.left < Infinity) {
       const behind = Math.max(0, this.left - dt - clock.left);
       const evenly = (behind * dt) / (clock.left + dt);
+      const loads = this.left > -row!.times[0]! && (clock.at?.runs ?? 0) >= RUNS;
       left = Math.max(
         left,
-        this.left - dt - Math.max(evenly, behind * (1 - Math.exp(-CATCHES_UP * dt))),
+        this.left -
+          dt -
+          Math.max(evenly, behind * (1 - Math.exp(-(loads ? LOADS_UP : CATCHES_UP) * dt))),
       );
     }
     // (A press that is held on may be another blow yet: it stays drawn back until this one begins.)
@@ -1013,6 +1036,11 @@ export class BlowBody {
     const after = this.fresh ? 1 : 1 - Math.exp(-30 * dt - closer);
     this.fresh = false;
     for (let i = 0; i < N; i++) led[i]! += (lands[i]! - row!.lands[i]! - led[i]!) * after;
+    // (One who runs in comes to the stick: arm and back reach out for them only as they get there. The
+    // arm went round at full length, and the hand went as much faster.)
+    const waitsFor = Math.min(1, (clock.at?.runs ?? 0) / RUNS) * Math.min(1, left / REACHES_IN);
+    if (!this.isBare && waitsFor > 0)
+      for (const c of REACHES) if (led[c]! > 0) led[c]! *= 1 - waitsFor;
     this.goOn(-left, dt - over);
     // (Backing off, they stay behind for it evenly, and only slow down. All at once they went back.)
     if (this.backs && this.isBare) {
@@ -1383,7 +1411,14 @@ export class BlowBody {
     const flat = Math.hypot(aim.x, aim.z);
     const walks = pace * clock.left;
     const closes = this.backs ? -walks : Math.max(0, Math.min(flat - 0.7, walks));
-    const d = Math.max(0.35, flat - closes);
+    // (So do they: at one who runs in it is aimed where they will be, not where they are.)
+    // (Walking away from them it stays where they are: aimed nearer, the hips went 15 cm back to them.)
+    const until = clock.left + (clock.at?.behind ? this.picture : 0);
+    const runs = this.backs
+      ? 0
+      : Math.max(0, Math.min(flat - closes - 0.7, (clock.at?.runs ?? 0) * until));
+    const d = Math.max(0.35, flat - closes - runs);
+    this.runs = runs;
     const round = Math.max(-0.9, Math.min(0.9, Math.atan2(-aim.x, -aim.z)));
     this.faces = round;
     lands[CHEST]! += round * 0.75;
@@ -1626,7 +1661,9 @@ export class BlowBody {
     points(this.lands[STICK]!, this.lands[STICK_UP]!, q, way);
     const across = Math.cos(round);
     const along = -Math.sin(round);
-    v.set(along * near + across * flank, aim.y, -across * near + along * flank);
+    // (Their skin is still where they are drawn.)
+    const there = near + this.runs;
+    v.set(along * there + across * flank, aim.y, -across * there + along * flank);
     v.applyQuaternion(rootTurn).add(here);
     outward.set(across * comes, 0, along * comes).applyQuaternion(rootTurn);
     // Out from point to point until none of them has to go any further.
@@ -2216,7 +2253,7 @@ export class BlowBody {
       // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
       bones.hips.updateWorldMatrix(false, false);
       if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
-      if (all) this.givesWay(this.since - GIVES_AFTER[this.isBare ? 'fists' : 'stick']);
+      if (all) this.givesWay();
       if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
     }
     // The spine turns by thirds from the hips to the chest, whoever has the hips.
@@ -2344,18 +2381,21 @@ export class BlowBody {
 
   /**
    * On guard it is the hips that give way to a foot, and not the foot to them: standing as tall as
-   * a leg is long, one stepped on the spot with every sway.
+   * a leg is long, one stepped on the spot with every sway. As the stick goes home it is so at once for
+   * the foot he stands on: coming up over it, the hips dragged it 5 cm a picture along the ground.
    */
-  private givesWay(since: number): void {
-    if (since <= 0) return;
-    const { rig, bones } = this;
+  private givesWay(): void {
+    const { rig, bones, since } = this;
+    const guard = since - GIVES_AFTER[this.isBare ? 'fists' : 'stick'];
     let short = 0;
     for (let i = 0; i < 2; i++) {
+      const gives = !this.isBare && i === this.front && this.stepping[i]! < 0 ? since : guard;
+      if (gives <= 0) continue;
       v.copy(this.feet[i]!);
       v.y += this.ankle[i]! + this.rises(v.x, v.z);
-      short = Math.max(short, rig.beyond(rig.legs[i]!, v));
+      short = Math.max(short, Math.min(rig.beyond(rig.legs[i]!, v), gives * GIVES_AT));
     }
-    short = Math.min(short, GIVES_WAY, since * GIVES_AT);
+    short = Math.min(short, GIVES_WAY);
     if (short <= 0) return;
     rig.moveHips(v.set(0, -short * this.legs, 0), 0);
     bones.hips.updateWorldMatrix(false, false);
