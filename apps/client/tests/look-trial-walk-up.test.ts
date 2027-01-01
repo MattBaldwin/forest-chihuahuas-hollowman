@@ -2,10 +2,11 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FLAT_GROUND, initPhysics, PhysicsWorld, type StaticPrimitive } from '@fch/sim';
 import type { WorldStamp } from '@fch/worldgen';
-import { Texture } from 'three';
+import { Box3, Mesh, Texture } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { readBody } from '../src/scenes/look-trial/body';
+import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { bodies, type Standing } from '../src/scenes/look-trial/solids';
 import { drawnPart } from './drawn-part';
 import written from '../src/scenes/look-trial/stamp.json';
@@ -98,6 +99,8 @@ const solidsOf = (model: number, size: number): StaticPrimitive[] =>
   }));
 
 describe('walking up to what stands in the trial’s wood', () => {
+  /** How high over the ground the meshes at a spot reach, as they lie there. */
+  const reaches = new Map<string, number>();
   /** What is drawn at a spot, and how big. */
   const drawn: { s: Standing; x: number; z: number }[] = [];
   const at = (x: number, z: number) =>
@@ -119,6 +122,16 @@ describe('walking up to what stands in the trial’s wood', () => {
     };
     const player = { dispose: () => undefined } as never;
     const trial = new LookTrial(QUALITY_PRESETS.MEDIUM, player, figures);
+    const root = (trial as unknown as { root: Mesh }).root;
+    root.updateMatrixWorld(true);
+    for (const o of root.children) {
+      if (!(o instanceof Mesh) || (o.position.x === 0 && o.position.z === 0)) continue;
+      const top = new Box3().setFromBufferAttribute(
+        (o as Mesh).geometry.clone().applyMatrix4(o.matrixWorld).getAttribute('position') as never,
+      ).max.y;
+      const [x, z] = [o.position.x, o.position.z];
+      reaches.set(`${x}, ${z}`, top - drawnHeight(x, z));
+    }
     for (const s of trial.asDrawn()) for (const o of s.at) drawn.push({ s, x: o.x, z: o.z });
     for (const { parts } of (written as unknown as WorldStamp).sites)
       for (const o of parts) {
@@ -163,6 +176,19 @@ describe('walking up to what stands in the trial’s wood', () => {
     if (process.env['REPORT']) console.log(report.join('\n'));
     expect(off).toEqual([]);
   }, 120_000);
+
+  it('reaches no higher than it is drawn, also what has fallen over', () => {
+    const seen: string[] = [];
+    for (const [m, x, z, , size] of placed) {
+      const high = reaches.get(`${x}, ${z}`);
+      if (high === undefined) continue;
+      seen.push(`${x}, ${z}`);
+      const top = Math.max(...models[m]!.flat().filter((_, i) => i % 3 === 1)) * size;
+      expect(top - high, `${x}, ${z}: ${top} for ${high}`).toBeLessThan(0.06);
+    }
+    // The lost boot among them, which lies on its side.
+    expect(seen).toContain('2.45, -4.3');
+  });
 
   it('takes them over a log, a stone, a stump and a pack at any slant, not along it', () => {
     const at = (x: number, z: number) =>
