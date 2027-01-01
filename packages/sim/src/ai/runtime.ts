@@ -44,7 +44,9 @@ import { takeTurns, type TurnRules } from './turns';
 import { CHEST_HEIGHT, glance, perceive, type Candidate, type Senses } from './perception';
 import { AI_STATE_TABLE } from './states';
 import { hostile, isTargetable } from './targets';
-import { createRushStage, outOfLight, rushOutOfTheLight } from './rush';
+import { lightBetween } from './firelight';
+import { huntOutOfTheLight } from './hunt';
+import { createRushStage, lightReach, outOfLight, rushOutOfTheLight } from './rush';
 import { createRushVoices } from './rush-voice';
 
 /** Light queries the AI needs (#32). */
@@ -338,6 +340,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       return Combat.state[eid] !== undefined && action !== 'STAGGER' && action !== 'DEFEATED';
     },
     position: (eid) => view.position(eid),
+    running: (eid, target) => {
+      const b = brains.get(eid);
+      if (!b || target === null || b.rushing !== target) return false;
+      // Striking, or its turn to; else with a metre or more still to run before it would stop to
+      // press round them.
+      return (
+        b.state === 'ATTACK' ||
+        b.turn === target ||
+        view.toBody(eid, target) > pressAt(b, view) + 0.35 + 1
+      );
+    },
     scream: (eid, position, answer, targetId) =>
       deps.events.emit({
         type: 'RUSH_STARTED',
@@ -1263,7 +1276,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         Combat.faction[a] !== undefined && Combat.faction[a] === Combat.faction[b],
     };
 
-    // Out of the fire's light, they come at once (#482).
+    // Out in the dark anywhere, tonight's wave hunts them (#482) ...
+    huntOutOfTheLight(
+      brains.values(),
+      view,
+      fighters,
+      (b, eid) => view.isThreat(b, eid),
+      config.alertAwareness,
+      rush,
+      (b) => enter(b, 'PATROL'),
+    );
+    // ... and out of the fire's light, they come at once (#482).
     rushOutOfTheLight(
       brains.values(),
       view,
@@ -1389,7 +1412,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
 
     // Who has set off to rush someone screams (#482): after them, able to reach them (out of the
     // light of a fire it fears), and running at them now (or already striking), never one that
-    // is about to wait. The one that leads a step-out's rush always does.
+    // is about to wait. The one that leads a step-out's rush always does. One hunting them from
+    // far off screams at the rush, within its `rushOutOfLight` of them, not along the way.
     for (const b of brains.values()) {
       const there =
         b.def.sounds?.rush !== undefined &&
@@ -1397,8 +1421,17 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         (b.state === 'ATTACK' || (b.state === 'CHASE' && b.pace === 'RUN' && b.goal !== null))
           ? view.position(b.target)
           : null;
+      const from = there && view.position(b.eid);
+      const reach = b.def.ai.rushOutOfLight;
+      // ... with a clear run at them: no fire's light it keeps from between (it goes round that).
+      const near =
+        reach <= 0 ||
+        (!!from &&
+          !!there &&
+          Math.hypot(there.x - from.x, there.z - from.z) <= reach &&
+          !(b.def.fearsFire && lightBetween(b, view, from, there, lightReach(b))));
       const rushing =
-        there !== null && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
+        there !== null && near && !b.rushWaits && (!b.def.fearsFire || outOfLight(b, view, there));
       if (rushing && b.rushing !== b.target) {
         const lead = b.rushOn?.eid === b.target && rushStage.leads(b.target!, b.eid);
         voices.started(b.eid, b.target, tick, lead);
@@ -2014,6 +2047,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       // One sent away for good is not called back.
       if (!b || b.leaving) return;
       b.home = { x, z };
+      b.campHome = { x, z };
+      b.hunting = null;
       b.summoned = true;
       b.returning = true;
       enter(b, 'PATROL');
@@ -2022,6 +2057,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const b = brains.get(eid);
       if (!b) return;
       b.target = null;
+      // Off for good (#400): no hunt or rush out of the dark goes on (#482).
+      b.hunting = null;
+      b.rushOn = null;
       b.lastKnown = null;
       b.awareness.clear();
       b.leaving = true;

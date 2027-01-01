@@ -8,19 +8,22 @@ const TPS = 20;
 function voices() {
   const heard: { eid: number; tick: number; answer: boolean }[] = [];
   const down = new Set<number>();
+  /** Those that have come up to him and wait their turn (no longer running at him). */
+  const waiting = new Set<number>();
   let now = 0;
   const v = createRushVoices({
     rng: createRng('voices'),
     ticks: (s) => Math.round(s * TPS),
     able: (eid) => !down.has(eid),
     position: () => ({ x: 0, z: 0 }),
+    running: (eid) => !waiting.has(eid),
     scream: (eid, _at, answer) => heard.push({ eid, tick: now, answer }),
   });
   const run = (seconds: number) => {
     for (let i = 0; i < seconds * TPS; i++) v.tick(++now);
   };
   const start = (eid: number, lead = false) => v.started(eid, 1, now, lead);
-  return { heard, down, run, start };
+  return { heard, down, waiting, run, start };
 }
 
 describe('the Hollowed scream as they rush (#482)', () => {
@@ -50,6 +53,16 @@ describe('the Hollowed scream as they rush (#482)', () => {
       expect(a.tick / TPS).toBeGreaterThanOrEqual(ANSWER_SECONDS[0] - 1e-9);
       expect(a.tick / TPS).toBeLessThanOrEqual(ANSWER_SECONDS[1] + 1e-9);
     }
+  });
+
+  it('an answer not yet given is dropped if it no longer runs at him when it is due: it came up and waits', () => {
+    const { heard, waiting, run, start } = voices();
+    start(10);
+    start(11);
+    start(12);
+    waiting.add(11);
+    run(2);
+    expect(heard.map((h) => h.eid)).toEqual([10, 12]);
   });
 
   it('an answer not yet given is dropped if it goes down or is staggered first', () => {

@@ -9,6 +9,7 @@ import {
   goesRound,
   inSight,
   placeInRow,
+  roundTheLight,
   turnedBack,
 } from '../firelight';
 import { press, pressAt } from '../press';
@@ -156,7 +157,10 @@ export const chase: AiState = {
     if (lost && gone && Math.hypot(gone.x - me.x, gone.z - me.z) <= THERE) return 'INVESTIGATE';
     if (aim && besideFire(b, v, me, aim)) return undefined;
     if (aim && goesRound(b, v, me, aim)) return undefined;
-    goTo(b, aim, 'RUN');
+    // The fire's light between it and them: round it, not into it (#482).
+    const reach = b.def.light.kind === 'AVOID' ? LIGHT_REACHES : FIRE_EDGE;
+    const round = aim && b.def.fearsFire ? roundTheLight(b, v, me, aim, reach) : null;
+    goTo(b, round ?? aim, 'RUN');
     b.face = null;
     return undefined;
   },

@@ -5,7 +5,8 @@ import type { Rng } from '@fch/shared';
  * chase screams, but not again within `AGAIN_SECONDS` (it only went round a tree, or lost sight of
  * him a moment). One that starts within `PACK_SECONDS` of another's scream answers it,
  * `ANSWER_SECONDS` later, and no more than `VOICES` scream at once. An answer not yet given is
- * dropped if the creature goes down or is staggered first. The one that leads a rush out of the
+ * dropped if the creature goes down or is staggered first, or no longer runs at them (it came up
+ * to them and waits its turn). The one that leads a rush out of the
  * light at someone who stepped out always screams as it sets off: neither `AGAIN_SECONDS` nor
  * `VOICES` holds it back.
  */
@@ -27,6 +28,11 @@ export interface RushVoiceDeps {
   /** Whether it can still scream: up, and not staggered. */
   readonly able: (eid: number) => boolean;
   readonly position: (eid: number) => { x: number; z: number } | null;
+  /**
+   * Whether it still runs at `target` (or strikes them) now (#482): an answer due is given only
+   * then, never by one that has come up to them and waits its turn.
+   */
+  readonly running?: (eid: number, target: number | null) => boolean;
   readonly scream: (
     eid: number,
     at: { x: number; z: number },
@@ -89,6 +95,7 @@ export function createRushVoices(deps: RushVoiceDeps): RushVoices {
         if (p.at > tick) continue;
         pending.splice(i, 1);
         if (!deps.able(p.eid) || loud(tick) >= VOICES) continue;
+        if (deps.running && !deps.running(p.eid, p.target)) continue;
         voice(p.eid, p.target, tick, true);
       }
     },

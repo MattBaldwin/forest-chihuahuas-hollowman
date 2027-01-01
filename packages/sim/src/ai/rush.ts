@@ -1,5 +1,5 @@
 import { FIRE_EDGE, besieges } from './firelight';
-import type { AiView, Brain } from './brain';
+import { withinLeash, type AiView, type Brain } from './brain';
 import type { Candidate } from './perception';
 import { LIGHT_REACHES } from './states/chase';
 
@@ -92,7 +92,10 @@ export function createRushStage(
   hush: (target: number, seconds: number) => void,
 ): RushStage {
   /** Each step-out under way: when its rush may start, and when it was last wanted. */
-  const out = new Map<number, { from: number; wanted: number; staged: boolean; opener?: number; lead?: number }>();
+  const out = new Map<
+    number,
+    { from: number; wanted: number; staged: boolean; opener?: number; lead?: number }
+  >();
   const hushed = new Map<number, number>();
   return {
     holds(target, tick) {
@@ -134,8 +137,12 @@ export function createRushStage(
 export function outOfLight(b: Brain, v: AiView, at: { x: number; z: number }): boolean {
   const out = v.keepOut(b);
   if (!out) return true;
-  const reach = b.def.light.kind === 'AVOID' ? LIGHT_REACHES : FIRE_EDGE;
-  return Math.hypot(at.x - out.x, at.z - out.z) >= out.r + reach;
+  return Math.hypot(at.x - out.x, at.z - out.z) >= out.r + lightReach(b);
+}
+
+/** How far past the camp fire's keep-out its light keeps `b`, metres. */
+export function lightReach(b: Brain): number {
+  return b.def.light.kind === 'AVOID' ? LIGHT_REACHES : FIRE_EDGE;
 }
 
 /**
@@ -167,8 +174,11 @@ function holdsOn(
   // Others already strike at him in every place there is: it lets go, and the usual rules say
   // where it waits (it would only stand about, held on someone it may not reach).
   const crowded = on.home === null && !on.struck && !b.attacking && !mayStrike(b, on.eid);
+  // Beyond its leash, the chase would only be called off and sent again each tick, frozen where it
+  // stands (#482: the wave spawned beyond its leash from camp). A hunter's home goes with its quarry.
   const over =
     !there ||
+    !withinLeash(b, there) ||
     crowded ||
     (on.home === null && on.ended) ||
     (on.home !== null && v.tick - on.home >= v.ticks(FOLLOWS_HOME));
@@ -217,7 +227,9 @@ export function rushOutOfTheLight(
     }
     const me0 = v.position(b.eid);
     if (b.rushOn && me0 && holdsOn(b, v, all, me0, alert, chase, mayStrike, stage)) continue;
-    if (!b.def.fearsFire || !besieges(b, v)) {
+    // One hunting a player out in the dark (#482, `hunt.ts`) rushes them like a besieger.
+    const hunts = (b.hunting ?? null) !== null && !b.leaving;
+    if (!hunts && (!b.def.fearsFire || !besieges(b, v))) {
       b.siegeNear = null;
       continue;
     }
@@ -245,6 +257,9 @@ export function rushOutOfTheLight(
       v.looks(b.target) !== null
     ) {
       const there = v.position(b.target);
+      // Hunting them from further off (`hunt.ts`): on its way; the rush begins within its reach.
+      if (there && outOfLight(b, v, there) && Math.hypot(there.x - me.x, there.z - me.z) > reach)
+        continue;
       if (there && outOfLight(b, v, there)) {
         const held = stage?.holds(b.target, v.tick) ?? false;
         b.rushWaits =

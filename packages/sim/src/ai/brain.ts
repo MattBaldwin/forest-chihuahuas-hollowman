@@ -200,6 +200,11 @@ export interface Brain {
   } | null;
   /** The player its rush is spent on (its first blow over): no new one at them till they are back in the light. */
   rushSpent?: number | null;
+  /** Called to a camp (#51): where, so a hunt out into the dark can go back to it (#482, `hunt.ts`). */
+  campHome?: { x: number; z: number } | null;
+  /** The player out of the light it hunts (#482), and when it next looks where they are now. */
+  hunting?: number | null;
+  huntLook?: number;
   siegeSlot?: number;
   /** Barred on its way to that place, it prowls as it will until this tick. */
   slotAgain?: number;
@@ -453,6 +458,8 @@ export function withinLeash(b: Brain, at: { x: number; z: number } | null | unde
 
 /** How far from home it goes after anything: a crew member's role says (#465), else its own. */
 export function leashOf(b: Brain): number {
+  // Hunting a player out in the dark (#482, `hunt.ts`): no leash; the hunt says when it is over.
+  if ((b.hunting ?? null) !== null && !b.leaving) return Infinity;
   return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
 }
 

@@ -469,7 +469,12 @@ describe('the step out of the light (#482)', () => {
         /** Each creature's distance to him, tick by tick from the step-out. */
         const gaps = new Map(members.map((eid) => [eid, [gap(eid)]]));
         const start = n.sim.tick;
-        /** The first tick any of them went for him (after him, and closing or on him), and who. */
+        /**
+         * The first tick any of them went for him (after him, within its reach of him, and closing
+         * or on him), and who. (One further off hunts him in silence, `hunt.ts`: it sets off at
+         * the rush once within its reach.)
+         */
+        const reach = HOLLOWED.ai.rushOutOfLight;
         let wentAt: number | null = null;
         const went = new Set<number>();
         n.run(4, () => {
@@ -482,6 +487,7 @@ describe('the step out of the light (#482)', () => {
             if (
               (ai.state === 'CHASE' || ai.state === 'ATTACK') &&
               ai.target === n.ann &&
+              g.at(-1)! <= reach &&
               (closing || g.at(-1)! <= 2.5)
             )
               went.add(eid);
@@ -493,11 +499,12 @@ describe('the step out of the light (#482)', () => {
           (e): e is Extract<SimEvent, { type: 'RUSH_STARTED' }> =>
             e.type === 'RUSH_STARTED' && gaps.has(e.entityId),
         );
-        // Who set off first: the first of them to close 1 m on him within half a second.
+        // Who set off first: the first of them to close 1 m on him within half a second, from
+        // within its reach of him.
         let first: { eid: number; t: number } | null = null;
         for (const [eid, g] of gaps)
           for (let t = 0; t + TPS / 2 < g.length; t++)
-            if (g[t]! - g[t + TPS / 2]! >= 1) {
+            if (g[t]! <= reach && g[t]! - g[t + TPS / 2]! >= 1) {
               if (!first || t < first.t) first = { eid, t };
               break;
             }
@@ -513,11 +520,14 @@ describe('the step out of the light (#482)', () => {
           went.has(lead!.entityId),
           `${seed} step-out ${k}: led by ${lead!.entityId}, first went ${[...went]} at ${wentAt}`,
         ).toBe(true);
-        // A scream is always followed at once by running at him (or it is on him already).
+        // A scream is always followed at once by running at him (or it is on him already). Judged
+        // where half a second after it is seen here: one hunting him from far off (`hunt.ts`) may
+        // come within its reach at the very end of these 4 s (night-hunt.test.ts judges those).
         for (const e of screams) {
-          screamsSeen++;
           const g = gaps.get(e.entityId)!;
-          const t = Math.min(at(e), g.length - 1);
+          if (at(e) + TPS / 2 >= g.length) continue;
+          screamsSeen++;
+          const t = at(e);
           const then = g[t]!;
           const soon = g[Math.min(t + TPS / 2, g.length - 1)]!;
           expect(

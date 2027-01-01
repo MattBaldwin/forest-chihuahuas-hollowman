@@ -167,6 +167,68 @@ export function goesRound(b: Brain, v: AiView, me: PathPoint, to: PathPoint): bo
   return false;
 }
 
+/**
+ * The camp fire's light is in its way when its straight way passes nearer it than this past its
+ * body, metres: the fire's steering turns it aside that far out already, and it slides along the
+ * edge (#482).
+ */
+const WAY_CLEAR = 0.5;
+/** Going round the camp fire's light to someone beyond it, it keeps this much further out, metres. */
+const ROUND_CLEAR = 1;
+
+/**
+ * Whether the straight way from `from` to `to` crosses the camp fire's light (#482): `reach` past
+ * its keep-out, as far as the one going keeps from it, with its body and `WAY_CLEAR`. False with
+ * no fire, or when either end lies that near it already (the campfire rule decides there).
+ */
+export function lightBetween(
+  b: Brain,
+  v: AiView,
+  from: PathPoint,
+  to: PathPoint,
+  reach: number,
+): boolean {
+  const out = v.keepOut(b);
+  if (!out) return false;
+  const r = out.r + reach + b.def.body.radius + WAY_CLEAR;
+  if (Math.hypot(from.x - out.x, from.z - out.z) < r) return false;
+  if (Math.hypot(to.x - out.x, to.z - out.z) < r) return false;
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const len2 = dx * dx + dz * dz;
+  const k = len2 > 0 ? ((out.x - from.x) * dx + (out.z - from.z) * dz) / len2 : 0;
+  const s = Math.min(1, Math.max(0, k));
+  return Math.hypot(from.x + dx * s - out.x, from.z + dz * s - out.z) < r;
+}
+
+/**
+ * The way round the camp fire's light to `to` beyond it (#482: a hunter that came up on the far
+ * side of the fire ran into its light and stopped there): a spot where its way touches the light,
+ * `ROUND_CLEAR` outside it, on the side that is the shorter way round. Null when the light is not
+ * in the way.
+ */
+export function roundTheLight(
+  b: Brain,
+  v: AiView,
+  me: PathPoint,
+  to: PathPoint,
+  reach: number,
+): PathPoint | null {
+  const out = v.keepOut(b);
+  if (!out || !lightBetween(b, v, me, to, reach)) return null;
+  const r = out.r + reach + b.def.body.radius + WAY_CLEAR + ROUND_CLEAR;
+  const d = Math.hypot(me.x - out.x, me.z - out.z);
+  const mine = Math.atan2(me.z - out.z, me.x - out.x);
+  const theirs = Math.atan2(to.z - out.z, to.x - out.x);
+  const turn = Math.atan2(Math.sin(theirs - mine), Math.cos(theirs - mine));
+  const side = turn >= 0 ? 1 : -1;
+  // Where its way touches the circle; once on it, a little further round.
+  const along = d > r + 0.5 ? Math.acos(r / d) : Math.min(Math.abs(turn), 0.6);
+  const a = mine + side * along;
+  const spot = { x: out.x + Math.cos(a) * r, z: out.z + Math.sin(a) * r };
+  return v.walkable(b, spot) ? spot : null;
+}
+
 /** Whether the place it keeps to lies where the camp fire keeps it from: it lays siege to it. */
 export function besieges(b: Brain, v: AiView): boolean {
   return !b.def.flight && barred(b, v, b.home);
