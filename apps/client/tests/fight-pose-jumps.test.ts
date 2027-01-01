@@ -35,6 +35,13 @@ const REELS = 0.6;
 const STRUCK = { head: 0.21, feet: 0.2 };
 /** Hands off a strike (drawing back, coming round, reeling) go no faster than this share of one. */
 const OFF_STRIKE = 0.75;
+/**
+ * An enemy whose claws have landed is no longer striking: hand and head come off in their own time. Counted
+ * as a strike until its follow-through was done, one went from bent double to upright in one picture,
+ * right before the stick reached it, and passed (#440: 0.49 and 0.17).
+ */
+const COMES_OFF = { hands: 0.3, trunk: 0.165 };
+const LOOSE = 1.01;
 /** From fully drawn back until the follow-through is done (phases of a swing). */
 const inStrike = (phase: number | undefined) =>
   phase !== undefined && phase >= 0.45 && phase < 2.05;
@@ -160,12 +167,20 @@ async function jumpsIn(fight: Fight) {
     feetBack: none(),
     headStruck: none(),
     feetStruck: none(),
+    handsOff: none(),
+    trunkOff: none(),
   };
+  /** In which blow of theirs each enemy last hit somebody (frame). */
+  const hits = new Map<EntityId, number>();
   /** When each was last struck (frame). */
   const struck = new Map<EntityId, number>();
   let frame = 0;
   stage.session.onEvents((events) => {
-    for (const e of events) if (e.type === 'ENTITY_DAMAGED') struck.set(e.entityId, frame);
+    for (const e of events) {
+      if (e.type !== 'ENTITY_DAMAGED') continue;
+      struck.set(e.entityId, frame);
+      if (e.sourceId !== null) hits.set(e.sourceId, frame);
+    }
   });
   const last = new Map<
     EntityId,
@@ -207,6 +222,22 @@ async function jumpsIn(fight: Fight) {
           worst[kind] = {
             metres,
             what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, ${s.action} ${swing?.motion} ${swing?.phase.toFixed(2)}`,
+          };
+        // (Struck themselves since, they go as that blow sends them.)
+        const landed = hits.get(s.id) ?? -FPS;
+        const off = kind === 'trunk' ? 'trunkOff' : 'handsOff';
+        if (
+          s.kind === 'ENEMY' &&
+          swing &&
+          swing.phase > LOOSE &&
+          swing.phase < 2.05 &&
+          f - landed < FPS / 2 &&
+          (struck.get(s.id) ?? -FPS) < landed &&
+          metres > worst[off].metres
+        )
+          worst[off] = {
+            metres,
+            what: `${s.kind} ${s.id} ${j}, frame ${f - 1} to ${f}, off them, ${swing.motion} ${swing.phase.toFixed(2)}`,
           };
       }
       // The root goes with the blow: one thrown along catches itself with quick steps.
@@ -346,6 +377,8 @@ describe('a fight, frame by frame', () => {
     expect.soft(worst.feetBack.metres, worst.feetBack.what).toBeLessThan(WINDS_UP.feet);
     expect.soft(worst.headStruck.metres, worst.headStruck.what).toBeLessThan(STRUCK.head);
     expect.soft(worst.feetStruck.metres, worst.feetStruck.what).toBeLessThan(STRUCK.feet);
+    expect.soft(worst.handsOff.metres, worst.handsOff.what).toBeLessThan(COMES_OFF.hands);
+    expect.soft(worst.trunkOff.metres, worst.trunkOff.what).toBeLessThan(COMES_OFF.trunk);
     for (const part of ['hips', 'head', 'feet'] as const)
       expect.soft(worst[part].metres, worst[part].what).toBeLessThan(CALM[part]);
   });

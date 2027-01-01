@@ -44,6 +44,8 @@ const CLOSES = 9;
 const OFF_MOST = 0.32;
 /** With it on, the palm goes no faster than in the fastest blow (m/s, at a person's size). */
 const FASTEST = 18;
+/** ... nor than this pushed out of a body as well: the fastest hand of the recorded blows. */
+const PUSHED_FASTEST = 21;
 /** ... and once it has torn loose from them, no faster than this. */
 const LOOSE_FASTEST = 6;
 /** From this phase it is loose: it follows nobody's skin any more. */
@@ -69,7 +71,7 @@ const GAIN = 1.6;
 const LEAN_RATE = 1.6;
 const STANDS_RATE = 0.8;
 /** With it the head goes no faster than in the fastest blow (m/s, at a person's size); and what of that the shoulder has. */
-const HEAD_FASTEST = 10;
+const HEAD_FASTEST = 9.8;
 const HEAD_SHARE = 0.8;
 /** …and once the blow has landed it goes back up: the phase it does at. */
 const STANDS_UP = 1.02;
@@ -228,11 +230,11 @@ export class ClawReach {
       this.keepBack(trunk.skin, dt);
       this.stayOut(trunk.skin);
       if (this.keepBack(trunk.skin, dt)) this.stayOut(trunk.skin);
-      // (Out of a body that turned into it meanwhile it goes no faster than home.)
-      if (this.landed && phase >= LOOSE) {
-        to.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
-        if (this.goesNoFaster(LOOSE_FASTEST * dt)) this.bringPalm();
-      }
+      // (Out of a body that turned into it meanwhile it goes no faster than in its blow, or home: it was on
+      // the other side of a leg in one picture.)
+      to.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
+      const fastest = this.landed && phase >= LOOSE ? LOOSE_FASTEST : PUSHED_FASTEST;
+      if (on[0]! > 0 && this.goesNoFaster(fastest * dt)) this.bringPalm();
     }
     this.seen();
   }
@@ -247,11 +249,13 @@ export class ClawReach {
     const was = lean[0]!;
     lean[0] = Math.max(was - step, Math.min(was + step, lean[1]!));
     this.tip(was);
-    if (lean[0] === was) return;
+    if (lean[0] === was && was <= 0) return;
     // The blow itself throws the head forward: the back leans on only as far as that leaves room.
     const room = this.head && dt > 0 ? HEAD_FASTEST * this.size() * dt - this.headGoes() : Infinity;
     const most = Math.max(0, room) * HEAD_SHARE;
     lean[0] = Math.max(was - most, Math.min(was + most, lean[0]));
+    // (Or back, where that alone is too fast: its lean goes round with whom it leans to.)
+    if (room < 0 && lean[0] > 0) lean[0] = Math.max(0, lean[0] + room * HEAD_SHARE);
     this.tip(lean[0] - was);
   }
 
