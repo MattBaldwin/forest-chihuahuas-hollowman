@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import {
+  CONTACT_FLOOR,
   CONTACT_SHADOW,
   contactBlobMaterial,
   CONTACT_SHADOW_ORDER,
@@ -22,6 +23,11 @@ import {
   contactShadowStrength,
   type Footprint,
 } from '../src/engine/contact-shadows';
+import {
+  contactFloor,
+  contactShade,
+  dropContactShade,
+} from '../src/scenes/look-trial/contact-shade';
 import { loadRealRig } from './fixtures/real-rig';
 
 const foot = (over: Partial<Footprint> = {}): Footprint => ({
@@ -31,6 +37,44 @@ const foot = (over: Partial<Footprint> = {}): Footprint => ({
   radius: 0.25,
   height: 0,
   ...over,
+});
+
+/** The tone a blob's material darkens toward, as its shader gets it. */
+function floorOf(material: MeshBasicMaterial): { value: { r: number; g: number; b: number } } {
+  const { vertexShader, fragmentShader } = ShaderLib.basic;
+  const shader = { uniforms: {} as Record<string, never>, vertexShader, fragmentShader };
+  material.onBeforeCompile(shader as never, null as never);
+  expect(shader.fragmentShader).toContain('vec4( blobFloor, diffuseColor.r )');
+  return shader.uniforms.blobFloor!;
+}
+
+describe('the floor of the shade (#326)', () => {
+  it('stops at a tone by day under the characters, is black by night, and never touches the trees', () => {
+    const pool = new ContactShadows(1);
+    const [body, boots, tree] = [
+      pool.mesh.material as MeshBasicMaterial,
+      contactShade(),
+      contactBlobMaterial(),
+    ].map(floorOf);
+    expect(body).toBe(CONTACT_FLOOR);
+    expect(boots).toBe(CONTACT_FLOOR);
+    contactFloor(1);
+    expect(body!.value.r).toBeGreaterThan(0.01);
+    // (Still a shade: earth in the sun is ten times as light.)
+    expect(body!.value.r).toBeLessThan(0.04);
+    expect(tree!.value.r).toBe(0);
+    contactFloor(0);
+    expect(body!.value.r).toBe(0);
+    contactFloor(1);
+    dropContactShade();
+    expect(CONTACT_FLOOR.value.r, 'the next game may have no such look').toBe(0);
+    // One program for all of them.
+    expect(boots).toBe(body);
+    expect(contactBlobMaterial().customProgramCacheKey()).toBe(
+      (pool.mesh.material as MeshBasicMaterial).customProgramCacheKey(),
+    );
+    pool.dispose();
+  });
 });
 
 describe('contact shadow strength', () => {
@@ -90,6 +134,19 @@ describe('ContactShadows pool', () => {
     });
     expect(b!.width).toBeGreaterThan(a!.width);
     expect(b!.dark).toBeLessThan(a!.dark);
+    pool.dispose();
+  });
+
+  it('gives way where the feet stand wide apart, as in a lunge (#326)', () => {
+    const pool = new ContactShadows(3);
+    pool.begin(new Vector3());
+    for (const apart of [0, 0.7, 1.1]) pool.add(foot({ apart }));
+    pool.end();
+    const dark = (i: number) =>
+      pool.mesh.geometry.getAttribute('instanceColor')?.getX(i) ?? pool.mesh.instanceColor!.getX(i);
+    expect(dark(1)).toBeCloseTo(dark(0), 5); // a stride keeps all of it
+    expect(dark(2)).toBeLessThan(dark(0) * 0.4);
+    expect(dark(2)).toBeGreaterThan(0);
     pool.dispose();
   });
 
@@ -188,7 +245,7 @@ describe('the blob in fog (#259)', () => {
     );
     const shader = { fragmentShader, vertexShader: '', uniforms: {} };
     m.onBeforeCompile(shader as never, null as never);
-    expect(shader.fragmentShader).toContain('diffuseColor = vec4( vec3( 0.0 ), diffuseColor.r );');
+    expect(shader.fragmentShader).toContain('diffuseColor = vec4( blobFloor, diffuseColor.r );');
     // The scene target's alpha is its coverage: left alone.
     expect([m.blendSrcAlpha, m.blendDstAlpha]).toEqual([ZeroFactor, OneFactor]);
     m.map?.dispose();

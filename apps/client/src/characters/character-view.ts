@@ -1,4 +1,5 @@
-import type { Vector3 } from 'three';
+import { Vector3 } from 'three';
+import type { PosesBody } from './flashlight-hold';
 import {
   type AnimationAction,
   AnimationMixer,
@@ -151,6 +152,8 @@ const UPPER_BODY_WEIGHT_MAX = 49;
 
 /** Scale a severed bone collapses to (not 0: a singular matrix breaks skinning normals). */
 const SEVERED_SCALE = 1e-4;
+/** Where its root stands, for its shade (scratch). */
+const footing = new Vector3();
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 export class CharacterView {
@@ -172,7 +175,7 @@ export class CharacterView {
   private readonly looping: boolean[] = [];
   private readonly clipRates = new Float64Array(STATE_COUNT);
   /** Per state: where its cycle starts over a pose that is not a gait (`ClipSource.enterAt`). */
-  private readonly enterAt: (number | undefined)[] = [];
+  private readonly enterAt: ClipSource['enterAt'][] = [];
   /** Per state: 1 when it stands with both feet down (`ClipSource.plantFeet`). */
   private readonly plants = new Float64Array(STATE_COUNT);
   /** Ground speed each clip was authored for (0: plays at its own rate; see `playbackRate`). */
@@ -225,7 +228,6 @@ export class CharacterView {
    */
   private readonly bones: Object3D[] = [];
   private readonly animated: Float64Array;
-  private posed = false;
   /** The terrain height under a point; null treats the ground as flat at the root's height. */
   groundAt: GroundAt = null;
 
@@ -246,8 +248,11 @@ export class CharacterView {
     model.traverse((o) => {
       if ((o as Bone).isBone) this.bones.push(o);
     });
-    this.drawAfterGround(true);
+    // Before anything draws it: a layer that poses the body as it is drawn (the look trial's) would
+    // else be saved as having done so at the first update, and put back like that ever after (#326).
     this.animated = new Float64Array(this.bones.length * 7);
+    this.saveAnimatedPose();
+    this.drawAfterGround(true);
     this.directional = OPTIONAL_STATES.some((s) => rig.clips[s] !== undefined);
     this.mixer = new AnimationMixer(model);
     this.actions = {} as Record<LocomotionState, AnimationAction>;
@@ -361,6 +366,18 @@ export class CharacterView {
     return this.severed.some((b) => b.name === name || b.name === boneName);
   }
 
+  /**
+   * Where its chest is, or, for a body struck down whose fall is worked out only as it is drawn
+   * (#326), was last drawn: its bones still have the clip's fall now, which may go another way.
+   */
+  liesAt(out: Vector3, chest: string): Vector3 | null {
+    let own: Vector3 | null = null;
+    this.model.traverse((o) => {
+      own ??= (o as Partial<PosesBody>).lies ?? null;
+    });
+    return own ? out.copy(own) : this.boneWorldPosition(chest, out);
+  }
+
   /** A bone's world position now (for wounds and where blood comes from), or null. */
   boneWorldPosition(boneName: string, out: Vector3): Vector3 | null {
     const name = PropertyBinding.sanitizeNodeName(boneName);
@@ -378,6 +395,7 @@ export class CharacterView {
     const crossed = o < 1 !== this.opacityNow < 1;
     this.opacityNow = o;
     this.model.visible = o > 0.001;
+    this.model.userData.opacity = o; // for the shades of its own under its feet
     if (crossed) {
       this.showDepthTwins(o < 1);
       this.drawAfterGround(o >= 1);
@@ -554,7 +572,8 @@ export class CharacterView {
         action.enabled = true;
         if (this.looping[i] && lead >= 0 && lead !== i) {
           const from = this.actionList[lead]!;
-          const enter = this.authoredSpeed[lead]! > 0 ? undefined : this.enterAt[i];
+          const own = this.authoredSpeed[lead]! > 0 ? undefined : this.enterAt[i];
+          const enter = typeof own === 'object' ? own[LOCOMOTION_STATES[lead]!] : own;
           action.time = (enter ?? from.time / from.getClip().duration) * action.getClip().duration;
         }
       }
@@ -584,7 +603,7 @@ export class CharacterView {
       }
       if (action.timeScale !== rate) action.setEffectiveTimeScale(rate);
     }
-    if (this.posed) this.restoreAnimatedPose();
+    this.restoreAnimatedPose();
     this.mixer.update(dt);
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
@@ -617,7 +636,6 @@ export class CharacterView {
       a[k + 5] = q.z;
       a[k + 6] = q.w;
     }
-    this.posed = true;
   }
 
   private restoreAnimatedPose(): void {
@@ -635,7 +653,29 @@ export class CharacterView {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    return this.contact.footprint(this.model, this.groundAt, out);
+    this.contact.footprint(this.model, this.groundAt, out);
+    const {
+      stance = 0,
+      tread = 0,
+      low = 0,
+      feetX,
+      feetZ,
+    } = this.model.userData as Partial<
+      Record<'stance' | 'tread' | 'low' | 'feetX' | 'feetZ', number>
+    >;
+    // (Feet drawn elsewhere than this pose has them: the shade goes there.)
+    if (feetX !== undefined && feetZ !== undefined) {
+      const [x, z] = [out.x, out.z];
+      this.root.getWorldPosition(footing);
+      out.x = footing.x + feetX;
+      out.z = footing.z + feetZ;
+      if (this.groundAt)
+        out.ground += (this.groundAt(out.x, out.z) ?? 0) - (this.groundAt(x, z) ?? 0);
+    }
+    out.apart = stance;
+    // In a sneak it keeps the size it says itself.
+    out.radius += (tread - out.radius) * low;
+    return out;
   }
 
   /** The model's ground-contact offset this frame (metres; for tests and debugging). */

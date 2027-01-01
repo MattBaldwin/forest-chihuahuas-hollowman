@@ -38,8 +38,6 @@ export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
 /** Where the standing Hollowed waits at the bend. Nothing left behind may hide it from the way. */
 export const STANDING = { x: -1.75, z: -19.4 } as const;
-/** And where by day: far down the way, half behind a trunk. */
-export const LURKING = { x: -3.13, z: -28.3 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [

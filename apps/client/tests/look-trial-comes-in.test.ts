@@ -1,5 +1,5 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { BoxGeometry, type Vector3 } from 'three';
+import type { Vector3 } from 'three';
 import { expect, it, vi } from 'vitest';
 import type { CameraCollider } from '../src/camera/camera-collider';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
@@ -10,6 +10,7 @@ import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { GIRTH, grove } from '../src/scenes/look-trial/grove';
 import type { LastResort } from '../src/scenes/look-trial/last-resort';
 import { T } from '../src/scenes/look-trial/uniforms';
+import { trialFigures } from './fixtures/trial-figures';
 
 /**
  * Without `&shoulder=over` the camera and what goes before it are as they were before #412: it
@@ -44,11 +45,10 @@ const round = (at: Spot, off: number): Frame[] =>
   Array.from({ length: 121 }, (_, i) => [at.x + off, at.z + 0.3, (i * 2 * Math.PI) / 120] as const);
 
 const make = () => {
-  const box = () => new BoxGeometry();
   const trial = new LookTrial(
     QUALITY_PRESETS.MEDIUM,
     { dispose() {} } as never,
-    { standing: box(), sitting: box(), guardian: box() } as never,
+    trialFigures() as never,
   );
   trial.stamped = true;
   return trial;

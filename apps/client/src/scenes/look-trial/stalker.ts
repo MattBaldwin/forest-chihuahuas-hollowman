@@ -10,16 +10,16 @@ const SHY = 11;
 const UNSEEN = 0.1;
 
 /**
- * The one who waits: by day far down the way, half behind a trunk, and gone when you get there; by
- * night at the bend. It never moves in sight: only while you look the other way.
+ * The one who waits: by night at the bend; by day where it is given a place, gone when you get there,
+ * or nowhere. It never moves in sight: only while you look the other way.
  */
 export class Stalker {
   private readonly body: Object3D;
   private readonly night: Spot;
-  private readonly day: Spot;
+  private readonly day: Spot | null;
   private last = -1;
 
-  constructor(body: Object3D, night: Spot, day: Spot) {
+  constructor(body: Object3D, night: Spot, day: Spot | null) {
     this.body = body;
     this.night = night;
     this.day = day;
@@ -30,8 +30,9 @@ export class Stalker {
     // Unless the time of day was set, not reached.
     const set = Math.abs(daylight - this.last) > 0.3;
     this.last = daylight;
-    const spot = daylight > 0.5 ? this.day : this.night;
-    const here = !(daylight > 0.5 && Math.hypot(spot.x - eye.x, spot.z - eye.z) < SHY);
+    const day = daylight > 0.5;
+    const spot = (day && this.day) || this.night;
+    const here = !day || (!!this.day && Math.hypot(spot.x - eye.x, spot.z - eye.z) >= SHY);
     const { position, visible } = this.body;
     if (!set && here === visible && (!here || position.x === spot.x)) return;
     if (!set && ((visible && seen(position, eye, ahead)) || (here && seen(spot, eye, ahead))))

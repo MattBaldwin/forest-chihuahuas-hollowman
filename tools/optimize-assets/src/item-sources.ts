@@ -157,7 +157,7 @@ export function desaturate(img: DecodedImage): DecodedImage {
   return { data, width: img.width, height: img.height };
 }
 
-function encodePng(img: DecodedImage): Uint8Array {
+export function encodePng(img: DecodedImage): Uint8Array {
   const png = new PNG({ width: img.width, height: img.height });
   png.data.set(img.data);
   return PNG.sync.write(png);

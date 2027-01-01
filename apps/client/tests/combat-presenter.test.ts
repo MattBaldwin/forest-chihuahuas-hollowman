@@ -196,6 +196,24 @@ describe('CombatPresenter', () => {
     ).toBe(false);
   });
 
+  it('has the pool come out from under the chest, wherever that comes down (#326)', async () => {
+    const { presenter, target, run } = await setup(fleshGore);
+    const chest = new Vector3(0.7, 1.2, -0.4);
+    target.character!.boneWorldPosition = (_: string, out: Vector3) => out.copy(chest);
+    presenter.handle([defeated]);
+    run(0.3);
+    chest.set(1.1, 0.2, -0.9);
+    run(2);
+    const mesh = presenter.root.getObjectByName('blood-decals') as InstancedMesh;
+    const at = () => [mesh.instanceMatrix.array[12], mesh.instanceMatrix.array[14]];
+    expect(at()[0]).toBeCloseTo(1.1);
+    expect(at()[1]).toBeCloseTo(-0.9);
+    // Once it is to be seen it lies still, whatever becomes of the body.
+    chest.set(3, 0.2, 3);
+    run(1);
+    expect(at()[0]).toBeCloseTo(1.1);
+  });
+
   describe('phone readability (#251)', () => {
     const feedback = combatFeedbackFor(content);
     /** The widest drawn quad of a pool (its instance matrix's side axis). */

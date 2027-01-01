@@ -27,7 +27,9 @@ import {
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
 import type { QualityPreset } from '../../engine/quality';
+import { setDetailDistance } from './body';
 import { type Figures, FigureSet, loadFigures } from './figures';
+import { amongst } from './footing';
 import { Stalker } from './stalker';
 import { lampMap } from './lamp-map';
 import { airReach, landBeam, LitAir, lowestLook } from './beam';
@@ -40,7 +42,6 @@ import {
   clearing,
   closing,
   STAIRS,
-  LURKING,
   STANDING,
   DARK_PLACES,
   darkness,
@@ -240,6 +241,7 @@ export class LookTrial {
     later = false,
   ) {
     const { drawDistance, shadows, moonShadowExtent } = quality;
+    amongst(this.posts, this.slabs);
     // On Low the far treelines (`sky.ts`) stand in for trees past about 63 m.
     this.detail = quality.level === 'LOW' ? LOW_DETAIL : 1;
     this.sight = quality.level === 'LOW' ? 60 : 90;
@@ -409,6 +411,7 @@ export class LookTrial {
     this.materials.push(props, this.lurker);
     const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
     this.materials.push(seat);
+    setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
     this.figures = new FigureSet(figures);
     this.materials.push(...this.figures.materials);
     this.rest = this.raise(
@@ -502,8 +505,8 @@ export class LookTrial {
     }
     // One more stands where the trail bends, facing whoever comes; and one guardian keeps watch.
     this.figures.place('standing', STANDING.x, 0, STANDING.z, 0.24, 1.1);
-    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, LURKING);
-    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 2.85, 1.12);
+    this.stalker = new Stalker(this.figures.root.children.at(-1)!, STANDING, null);
+    this.figures.place('guardian', 0.62, groundHeight(0.62, -2.15) - 0.005, -2.15, 0.45);
     // By the fire, where the picture opens on bare earth.
     for (const [geometry, x, z, yaw, fallen, r] of [
       [campLeavings(), 4.25, -2.3, 2.5, 0, 0.45],
@@ -1343,7 +1346,11 @@ export class LookTrial {
       );
     });
     yield;
-    split(outside(ferns, 0.8), 2).forEach((at, i) =>
+    // None through the legs of the one who waits at the bend.
+    const clearOfHim = outside(ferns, 0.8).filter(
+      (p) => Math.hypot(p.x - STANDING.x, p.z - STANDING.z) > 0.3 + 0.95 * p.size,
+    );
+    split(clearOfHim, 2).forEach((at, i) =>
       this.scatter(
         leaves,
         this.levels((d) => fern(`fern${i}`, 0.95, FERN, d), [9, 16, 60]),
@@ -1930,6 +1937,7 @@ export class LookTrial {
   }
 
   dispose(): void {
+    amongst();
     this.root.traverse((o) => (o as Mesh).geometry?.dispose());
     for (const t of this.textures) t.dispose();
     for (const m of this.materials) m.dispose();

@@ -1,6 +1,5 @@
 import { createRng } from '@fch/shared';
 import {
-  BoxGeometry,
   type InstancedMesh,
   type Material,
   type Mesh,
@@ -12,12 +11,13 @@ import {
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import type { Crop } from '../src/scenes/look-trial/scatter';
-import { CAMPSITE, CHAIRS, STAIRS, TOWER } from '../src/scenes/look-trial/layout';
+import { CAMPSITE, CHAIRS, STAIRS, STANDING, TOWER } from '../src/scenes/look-trial/layout';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import { airReach, glowSeen, landBeam, lowestLook } from '../src/scenes/look-trial/beam';
 import { crosshairPoint, pitchTo } from '../src/camera/crosshair';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { type Lamp, lampMap, reachOf } from '../src/scenes/look-trial/lamp-map';
+import { trialFigures } from './fixtures/trial-figures';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -39,12 +39,11 @@ const reads = (m: Material) => {
 
 const build = async (level: 'MEDIUM' | 'LOW') => {
   const trialModule = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
-  return new trialModule.LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-    standing: still(),
-    sitting: still(),
-    guardian: still(),
-  });
+  return new trialModule.LookTrial(
+    QUALITY_PRESETS[level],
+    { dispose: () => undefined } as never,
+    trialFigures(),
+  );
 };
 let trial: LookTrial;
 let low: LookTrial;
@@ -81,6 +80,25 @@ it('lets nothing people left be cut open near the camera but what has to be', ()
   expect([...cut].sort()).toEqual(['boots at the stairs', 'taken chair', 'tower']);
   expect(whole).toBeGreaterThan(60);
 });
+
+it.each(['MEDIUM', 'LOW'])(
+  'has no fern or hosta through the one who waits at the bend: %s',
+  (level) => {
+    const { plants } = (level === 'LOW' ? low : trial) as unknown as {
+      plants: { rows: { crop: Crop }[] };
+    };
+    const leafy = plants.rows.map((r) => r.crop).filter((c) => c.stays);
+    let [all, nearest] = [0, Infinity];
+    for (const { matrices: m } of leafy)
+      for (let i = 0; i < m.length; i += 16, all++) {
+        const size = Math.hypot(m[i]!, m[i + 1]!, m[i + 2]!);
+        const away = Math.hypot(m[i + 12]! - STANDING.x, m[i + 14]! - STANDING.z);
+        nearest = Math.min(nearest, away - 0.95 * size);
+      }
+    expect(all).toBeGreaterThan(100);
+    expect(nearest).toBeGreaterThan(0.2);
+  },
+);
 
 it('lights the ground round every lantern, however far off the camera is', () => {
   const lanterns = (trial as unknown as { lanterns: Lamp[] }).lanterns;

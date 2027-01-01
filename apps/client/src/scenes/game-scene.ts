@@ -29,6 +29,7 @@ import { OccluderFade } from '../engine/look/occluder-fade';
 import { isCharacter, lampCeilingGaps } from '../engine/look/lamp-ceiling';
 import { nearBlackObjects } from '../engine/look/shade-walk';
 import { sceneColorForScreen } from '../engine/look/screen-color';
+import { aimLight, lightAhead } from '../characters/flashlight-aim';
 import { FlashlightHold } from '../characters/flashlight-hold';
 import { aimFromYawPitch, PlayerFlashlight } from '../characters/player-flashlight';
 import { PlayerView } from '../characters/player-view';
@@ -115,6 +116,7 @@ import { ScenePings } from '../comms/scene-pings';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
+import type { NewPeople } from './look-trial/people';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
@@ -184,6 +186,9 @@ export function createGameScene({
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
+  /** The new people (#326, `?people=new` in review builds, and with the trial). */
+  let people: NewPeople | null = null;
+  let followPeople: ((view: PlayerView) => void) | null = null;
   let canopyShade: CanopyShade | null = null;
   let shafts: SunShafts | null = null;
   let forestMapsHeld = false;
@@ -387,7 +392,8 @@ export function createGameScene({
       // Players, and any other fighter (drawn as a stand-in until creatures have models, #44).
       const isPlayer = entity.kind === 'PLAYER';
       if (!isPlayer && !entity.combat) continue;
-      const view = new PlayerView(rigs);
+      const view = new PlayerView(isPlayer ? rigs : (people?.hollowed ?? rigs));
+      followPeople?.(view);
       view.groundAt = groundAt;
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
@@ -752,6 +758,24 @@ export function createGameScene({
         for (const o of [terrain.root, vegetation.root, lantern.scene]) o.removeFromParent();
         shafts?.mesh.removeFromParent();
       }
+      if (
+        import.meta.env.DEV ||
+        import.meta.env.VITE_DEBUG_HANDLES === 'true' ||
+        import.meta.env.VITE_TEST_KIT === 'on'
+      ) {
+        const { NewPeople, newPeople } = await import('./look-trial/people');
+        const asked = trial ? 'new' : newPeople(location.search);
+        if (asked) {
+          people = await NewPeople.load(
+            loadedRigs,
+            trial ? null : groundAt,
+            trial ? rigs : undefined,
+          );
+          rigs = people.players;
+          if (asked === 'player') people.hollowed = loadedRigs;
+          followPeople = NewPeople.follow;
+        }
+      }
       syncViews({ added: [...session.mirror.ids()], removed: [] });
 
       // Size the camera and the post targets before the warm-up (`onResize` applies the current
@@ -799,7 +823,7 @@ export function createGameScene({
         location.search,
       );
       const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
-        const view = new PlayerView(loadedRigs);
+        const view = new PlayerView(rigs ?? loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
           o.castShadow = true;
@@ -1124,8 +1148,12 @@ export function createGameScene({
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
-          if (trial && local) trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
-          aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
+          if (trial && local) {
+            trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
+            lightAhead(aimPoint, camera.camera.position, local, input.state.look.pitch);
+          }
+          const lies = session.mirror.get(h.id)?.combat?.action === 'DEFEATED';
+          aimLight(aimPoint, h.flashlight.lensPosition, view.root.position, yaw, lies, aim);
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
         } else {
@@ -1218,6 +1246,7 @@ export function createGameScene({
         atmosphere.update(dt, focus ?? ORIGIN, camera.camera.position);
         trial?.light(atmosphere.moon.key, atmosphere.moon.sky, atmosphere.look.sky.daylight, dt);
         trial?.cull(camera.camera, walkedTo);
+        people?.shine(atmosphere.look.sky.daylight);
         shafts?.update(atmosphere.look, camera.camera.position);
         // `?debug=gl&nopost` skips the post stack to bisect a broken frame (#191).
         if (glDebugFlags().nopost) renderer.render(scene, camera.camera);
@@ -1307,6 +1336,8 @@ export function createGameScene({
       vegetation = null;
       shafts?.dispose();
       shafts = null;
+      people?.dispose();
+      people = followPeople = null;
       trial?.dispose();
       trial = null;
       views.lift = null;

@@ -165,11 +165,16 @@ const SURFACE_DEPTH: Readonly<Record<HitLocation, number>> = {
   LEGS: 0.07,
 };
 
+/** A pool comes out from under a body once it has fallen (s). */
+const POOL_AFTER = 0.9;
+
 interface BodyState {
   treatment: BodyTreatment;
   t: number;
   /** Taken from its state, over already: no blow was seen to put it down. */
   found?: boolean;
+  /** Its pool, until that shows; -1 or none without one. */
+  pool?: number;
 }
 
 interface Piece {
@@ -458,6 +463,8 @@ export class CombatPresenter {
     const t = resolveGoreTreatment(target.gore.rules, settings, event);
     const at = this.hitPoint(target, event.hitLocation, attacker);
     this.blowDirection(target, attacker, dir);
+    // (Whoever is struck down falls that way, #326.)
+    if (!event.blocked) target.root.userData.blow = { x: dir.x, z: dir.z };
     const severity = hitSeverity(e.amount, target.healthMax);
     const fb = this.options.feedback;
     if (t.sparks > 0) {
@@ -617,11 +624,13 @@ export class CombatPresenter {
     // (The word of it comes after all: they lie there already.)
     if (this.bodies.get(id)?.found && fighter.defeated) return;
     const t = resolveGoreTreatment(fighter.gore.rules, this.options.settings(), event);
-    this.bodies.set(id, { treatment: t.body, t: 0 });
+    const body: BodyState = { treatment: t.body, t: 0, pool: -1 };
+    this.bodies.set(id, body);
     if (t.pool > 0) {
       const p = fighter.root.position;
       // The pool spreads from under the body once it has fallen.
-      this.decals.add(p.x, p.z, t.pool, this.groundColor(fighter.gore.bloodColor), 0, 2.4, 0.9);
+      const color = this.groundColor(fighter.gore.bloodColor);
+      body.pool = this.decals.add(p.x, p.z, t.pool, color, 0, 2.4, POOL_AFTER);
     }
     if (t.body === 'CUT_AWAY' && id === this.options.localId() && this.overlay) this.overlayT = 0;
   }
@@ -1137,6 +1146,13 @@ export class CombatPresenter {
         continue;
       }
       body.t += dt;
+      // Where its chest comes down, not where it stood: a tall body falls more than a metre.
+      if (body.pool !== undefined && body.pool >= 0) {
+        const chest = fighter.rig?.hitBones?.TORSO;
+        if (body.t >= POOL_AFTER) body.pool = -1;
+        else if (chest && fighter.character.liesAt(scratch, chest))
+          this.decals.moveUnseen(body.pool, scratch.x, scratch.z);
+      }
       if (body.t > 0.5 && !fighter.defeated) {
         this.revive(id);
         continue;

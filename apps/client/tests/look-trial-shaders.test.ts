@@ -1,13 +1,7 @@
-import {
-  BoxGeometry,
-  type Material,
-  type Mesh,
-  ShaderChunk,
-  ShaderLib,
-  type ShaderMaterial,
-} from 'three';
+import { type Material, type Mesh, ShaderChunk, ShaderLib, type ShaderMaterial } from 'three';
 import { expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
+import { trialFigures } from './fixtures/trial-figures';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -113,14 +107,13 @@ it('sees a name declared twice, and only where both would be there', () => {
 
 it('declares no name twice in any shader of the forest', async () => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
   const checked = new Set<string>();
   for (const level of ['MEDIUM', 'LOW'] as const) {
-    const trial = new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
-      standing: still(),
-      sitting: still(),
-      guardian: still(),
-    });
+    const trial = new LookTrial(
+      QUALITY_PRESETS[level],
+      { dispose: () => undefined } as never,
+      trialFigures(),
+    );
     trial.root.traverse((o) => {
       const { material, customDepthMaterial } = o as Mesh;
       for (const m of [material, customDepthMaterial].flat()) {

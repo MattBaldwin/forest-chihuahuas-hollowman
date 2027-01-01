@@ -9,7 +9,6 @@ import {
   type WorldStamp,
 } from '@fch/worldgen';
 import { containerSites } from '@fch/sim/loot-sites';
-import { BoxGeometry } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { gameContent } from '../src/content';
 import { QUALITY_PRESETS } from '../src/engine/quality';
@@ -18,6 +17,7 @@ import { drawnHeight } from '../src/scenes/look-trial/ground';
 import written from '../src/scenes/look-trial/stamp.json';
 import { WOOD } from '../src/scenes/look-trial/steer';
 import { worldForSeed } from '../src/world';
+import { trialFigures } from './fixtures/trial-figures';
 
 /** Only where things stand matters here, and painting the textures takes most of the time. */
 vi.mock('../src/scenes/look-trial/textures', async (original) => {
@@ -33,8 +33,7 @@ vi.mock('../src/scenes/look-trial/textures', async (original) => {
 const place = written as unknown as WorldStamp;
 const made = async (level: 'MEDIUM' | 'LOW', pause?: () => Promise<void>): Promise<WorldStamp> => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
-  const figures = { standing: still(), sitting: still(), guardian: still() };
+  const figures = trialFigures();
   const player = { dispose: () => undefined } as never;
   if (!pause) return new LookTrial(QUALITY_PRESETS[level], player, figures).stamp();
   return (await LookTrial.build(QUALITY_PRESETS[level], player, figures, pause)).stamp();

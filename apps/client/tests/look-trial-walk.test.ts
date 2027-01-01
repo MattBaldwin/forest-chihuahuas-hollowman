@@ -1,8 +1,9 @@
-import { BoxGeometry, PerspectiveCamera, Sphere, Vector3 } from 'three';
+import { PerspectiveCamera, Sphere, Vector3 } from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import type { LookTrial } from '../src/scenes/look-trial/look-trial';
 import type { Scatter } from '../src/scenes/look-trial/scatter';
+import { trialFigures } from './fixtures/trial-figures';
 import walk from './look-trial-walk.json';
 
 /** What the textures show is no matter here, and painting them takes most of the time. */
@@ -28,11 +29,10 @@ interface Plants extends Omit<Scatter, 'rows' | 'near' | 'sun' | 'goal'> {
 let plants: Plants;
 beforeAll(async () => {
   const { LookTrial: Trial } = await import('../src/scenes/look-trial/look-trial');
-  const still = () => new BoxGeometry();
   const trial: LookTrial = new Trial(
     QUALITY_PRESETS.MEDIUM,
     { dispose: () => undefined } as never,
-    { standing: still(), sitting: still(), guardian: still() },
+    trialFigures(),
   );
   ({ plants } = trial as unknown as { plants: Plants });
 }, 60_000);

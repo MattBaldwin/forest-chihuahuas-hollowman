@@ -1,6 +1,5 @@
 import { writeFileSync } from 'node:fs';
 import {
-  BoxGeometry,
   type BufferGeometry,
   DoubleSide,
   Mesh,
@@ -15,6 +14,7 @@ import { GroundCollider, type Mound, Rise } from '../src/scenes/look-trial/boom'
 import { type Openings, OPENINGS } from '../src/scenes/look-trial/openings';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
 import { WOOD } from '../src/scenes/look-trial/steer';
+import { trialFigures } from './fixtures/trial-figures';
 
 /**
  * What the follow camera does round the things too big to see past (#315): tents, tarps, huts. It
@@ -60,11 +60,10 @@ interface Insides {
   plants: { rows: { crop: { matrices: Float32Array; levels: { geometry: BufferGeometry }[] } }[] };
 }
 
-const box = () => new BoxGeometry();
 const trial = new LookTrial(
   QUALITY_PRESETS.MEDIUM,
   { dispose() {} } as never,
-  { standing: box(), sitting: box(), guardian: box() } as never,
+  trialFigures(),
 ) as unknown as Insides;
 trial.stamped = true;
 

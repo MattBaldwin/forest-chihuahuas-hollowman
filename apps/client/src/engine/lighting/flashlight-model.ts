@@ -288,6 +288,10 @@ const GLOW_VERT = /* glsl */ `
     // Camera-facing quad, larger when looking into the lens. Its depth is the lens's, so the
     // head of the flashlight (and the hand, the body) hides it from behind except for a halo.
     float s = uSize * (0.55 + 0.9 * facing);
+    // Seen from in front, it stands clear of the rim: a flat card through a tilted ring drew the
+    // ring's one half before the glow and the other behind it, cut off straight (#326).
+    float tilted = sqrt(max(1.0 - facing * facing, 0.0));
+    centre.xyz += normalize(-centre.xyz) * ${(0.03 * FLASHLIGHT_SCALE).toFixed(4)} * tilted * smoothstep(0.0, 0.2, facing);
     gl_Position = projectionMatrix * (centre + vec4(position.xy * s, 0.0, 0.0));
   }
 `;

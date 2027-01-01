@@ -60,6 +60,8 @@ export interface LocomotionTuning {
    * of a metre, or the feet change places, and at `blendRate` the body jumps (#262).
    */
   crouchOutRate: number;
+  /** And while going down into one from standing: at `blendRate` that is a drop of four pictures (#326). */
+  crouchInRate: number;
 }
 
 /**
@@ -77,6 +79,7 @@ export const DEFAULT_LOCOMOTION_TUNING: LocomotionTuning = {
   jumpRiseSpeed: 0.5,
   blendRate: 12,
   crouchOutRate: 8,
+  crouchInRate: 9,
 };
 
 export function zeroWeights(): LocomotionWeights {
@@ -116,7 +119,7 @@ const BACKPEDAL = 10;
  */
 export type WeightArray = Float64Array;
 
-/** How fast `current` blends towards `input`'s weights (1/s): slower on the way out of a crouch. */
+/** How fast `current` blends towards `input`'s weights (1/s): slower into a crouch and out of one. */
 export function blendRateFor(
   input: LocomotionInput,
   current: WeightArray,
@@ -127,7 +130,9 @@ export function blendRateFor(
     input.mode === 'CROUCH'
       ? sneaking && input.speed <= t.idleSpeed
       : sneaking || current[CROUCH_IDLE]! > 0;
-  return out ? t.crouchOutRate : t.blendRate;
+  if (out) return t.crouchOutRate;
+  const down = current[CROUCH_WALK]! + current[CROUCH_IDLE]!;
+  return input.mode === 'CROUCH' && down < 0.98 ? t.crouchInRate : t.blendRate;
 }
 
 /** A record view of a weight array (for tests and debugging; allocates). */

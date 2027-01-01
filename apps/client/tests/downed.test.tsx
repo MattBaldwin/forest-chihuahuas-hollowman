@@ -10,6 +10,7 @@ import { refusalText, setPromptTarget } from '../src/state/interaction-store';
 import { selectDowned } from '../src/ui/touch/touch-context';
 import { DownedCard } from '../src/ui/screens/downed/DownedOverlay';
 import { downedText, respawnText } from '../src/ui/screens/downed/downed-text';
+import { CLOSES, GIVES_UP, OPENS, SHUT, wakeDark } from '../src/ui/screens/downed/WakeFade';
 
 /*
  * The client side of downed, revive and death (#42): what the downed screen says, the markers
@@ -77,6 +78,18 @@ describe('the downed screen (#42)', () => {
     const all = renderToStaticMarkup(<DownedCard down={down} everyoneDown tick={200} />);
     expect(all).toContain('Everyone is down');
     expect(all).not.toContain('downed-countdown');
+  });
+
+  it('closes over the cut to camp, and always opens again', () => {
+    expect(wakeDark(0, false)).toBe(0);
+    expect(wakeDark(CLOSES, false)).toBe(1);
+    // Shut from the moment it wakes until the camera has come to rest.
+    for (const t of [0, 0.2, SHUT]) expect(wakeDark(t, true)).toBe(1);
+    expect(wakeDark(SHUT + OPENS / 2, true)).toBeCloseTo(0.5);
+    expect(wakeDark(SHUT + OPENS, true)).toBe(0);
+    // Nor does it stay shut if no word of the waking ever comes.
+    expect(wakeDark(GIVES_UP + OPENS, false)).toBe(0);
+    expect(wakeDark(60, false)).toBe(0);
   });
 
   it('after waking at camp, says where the gear is', () => {

@@ -68,6 +68,12 @@ export const HOLD_TUNING = {
    */
   barrelTilt: 0.7,
   /**
+   * How far the barrel's head leaves the palm (radians): the tail then rests on the heel of the hand
+   * and the index finger is the most open. The back of the hand turns towards whoever is behind;
+   * without it they look along the hand's edge, and it reads as a hook (#326).
+   */
+  offPalm: 0,
+  /**
    * Where the barrel's axis sits in the fist, in hand lengths (wrist to middle knuckle) from the
    * knuckles: into the palm, and back towards the wrist.
    */
@@ -97,12 +103,27 @@ const Y = new Vector3(0, 1, 0);
 const UP = Y;
 const ZERO = new Vector3();
 
+/** A part of a body that poses the rest of it over its clips (the look trial's, #326). */
+export interface PosesBody {
+  /** Does so now, unless it has already since the clips last posed it. */
+  poseBody(): void;
+  /** How much of the arm it leaves to the hold (0 to 1, all by default): none on the ground. */
+  readonly lets?: number;
+  /** How bright its light may be (0 to 1, all by default): out for one struck down. */
+  readonly shines?: number;
+  /** Whether it is struck down: its light goes out where it was, not round with the hand. */
+  readonly goesDown?: boolean;
+  /** Where in the world its chest was last drawn, for one struck down; null for all others. */
+  readonly lies?: Vector3 | null;
+}
+
 /** The flashlight hold for one character. Re-binds itself when the body (frame) changes. */
 export class FlashlightHold {
   readonly model: FlashlightModel;
   /** 0 = arm swinging free, 1 = fully raised and aiming. */
   weight = 0;
   private body: Object3D | null = null;
+  private poses: PosesBody | null = null;
   private upper: Object3D | null = null;
   private fore: Object3D | null = null;
   private hand: Object3D | null = null;
@@ -150,6 +171,16 @@ export class FlashlightHold {
     this.model = model;
   }
 
+  /** How much of its light the body lets shine (0 to 1). */
+  get shines(): number {
+    return this.poses?.shines ?? 1;
+  }
+
+  /** Whether the body is struck down, or lies there. */
+  get goesDown(): boolean {
+    return this.poses?.goesDown === true;
+  }
+
   /** Whether a skeleton with the hold bones was found. */
   get bound(): boolean {
     return this.hand !== null;
@@ -162,6 +193,10 @@ export class FlashlightHold {
   bind(body: Object3D): void {
     if (body === this.body) return;
     this.body = body;
+    this.poses = null;
+    body.traverse((o) => {
+      if ('poseBody' in o) this.poses = o as Object3D & PosesBody;
+    });
     // GLTFLoader sanitises node names ('Hand.R' → 'HandR'), so look for either spelling.
     const find = (name: string) =>
       body.getObjectByName(name) ??
@@ -206,6 +241,8 @@ export class FlashlightHold {
       .copy(across)
       .multiplyScalar(Math.cos(t))
       .addScaledVector(f, Math.sin(t))
+      .multiplyScalar(Math.cos(HOLD_TUNING.offPalm))
+      .addScaledVector(palm, Math.sin(HOLD_TUNING.offPalm))
       .normalize();
     // The axis runs under the proximal segments' centre, into the palm and back to the wrist.
     const handLen = middleAt.length();
@@ -223,6 +260,8 @@ export class FlashlightHold {
 
     this.hand.add(this.model.root);
     this.model.root.quaternion.setFromUnitVectors(Y, this.barrel);
+    // How it lies in the fist, for whoever hangs the arm: `quaternion` is where it was turned last.
+    this.model.root.userData.lies = this.barrel;
   }
 
   /**
@@ -317,7 +356,11 @@ export class FlashlightHold {
     this.aim.lerp(want, 1 - Math.exp(-HOLD_TUNING.aimRate * dt)).normalize();
     const { upper, fore, hand, body } = this;
     if (!upper || !fore || !hand || !body) return;
-    body.updateMatrixWorld(true);
+    // The hand's place in the world, through its own chain (#412: the whole body and every bone
+    // of it was worked out here each frame, and again by the renderer).
+    // (What poses the body over its clips goes first: after the arm, it would move that too.)
+    this.poses?.poseBody();
+    hand.updateWorldMatrix(true, false);
     // Keep the flashlight life-size whatever the bone's world scale (rig units and appearance).
     const handScale = this.v1.setFromMatrixScale(hand.matrixWorld);
     const inv = 3 / (handScale.x + handScale.y + handScale.z);
@@ -327,7 +370,8 @@ export class FlashlightHold {
 
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
-    const w = this.weight;
+    const lets = this.poses?.lets ?? 1;
+    const w = this.weight * lets;
     if (w > 1e-3) {
       this.pose(upper, fore, hand, facingYaw, w);
       // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
@@ -348,6 +392,10 @@ export class FlashlightHold {
     this.grip(hand);
     this.model.lens.getWorldPosition(lens);
     beam.setFromMatrixColumn(root.matrixWorld, 1).normalize();
+    // Lit, it is on its mark from the first moment, though the arm is still on its way up or gives
+    // with a swing: with the barrel, the light came on beside the way ahead and slid there (#326).
+    // (Let go of, it lies there and shines where it lies.)
+    if (on) beam.lerp(this.aim, lets).normalize();
   }
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
