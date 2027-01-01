@@ -50,6 +50,8 @@ export interface Trace {
   lies?: number;
   /** Where its lantern hangs, if it has one. */
   lamp?: readonly [number, number, number];
+  /** It may face any way, so its lamp can be swung clear of what is behind it. */
+  swings?: boolean;
   /** A window: lit at night. */
   glass?: BufferGeometry;
   /** A lantern's light: not there at all by day. */
@@ -208,6 +210,7 @@ function hungPost(close: boolean): Trace {
     clear: 1.5,
     solid: 0.2,
     lamp,
+    swings: true,
     flame: flame(lamp),
     spark: spark(lamp),
   };
@@ -1401,7 +1404,7 @@ function cairn(plain = false): Trace {
 /** The same tent in other colours, long pitched. */
 const pitched = (deep: string, lit: string, liner: string) => (): Trace => {
   const { wood, cloth: sheet } = tent(deep, lit, liner);
-  const plain = tent(deep, lit, liner, true);
+  const plain = tent(deep, lit, liner, 2);
   return {
     shape: mergeGeometries([wood, sheet!])!,
     far: mergeGeometries([plain.wood, plain.cloth!])!,
@@ -1558,6 +1561,44 @@ const AGAIN = 30;
 
 /** Two of these in one view, and neither is a find (m). */
 const APART: Partial<Record<TraceKind, number>> = { pack: 28, sign: 32, notices: 58, effigy: 30 };
+
+/**
+ * How a lantern post should stand so that nobody on the trail sees its light in the black of an
+ * opened trunk: there it reads as a lit window in the tree. As placed if it can, else its arm
+ * goes round until it is clear, the smallest turn first.
+ */
+export function clearOfHoles(
+  post: Left,
+  [a, , b]: readonly [number, number, number],
+  holes: readonly { x: number; z: number }[],
+  trail: readonly { x: number; z: number }[],
+): number {
+  const meets = (yaw: number) => {
+    const x = post.x + a * Math.cos(yaw) + b * Math.sin(yaw);
+    const z = post.z - a * Math.sin(yaw) + b * Math.cos(yaw);
+    let n = 0;
+    for (const p of trail) {
+      const [lx, lz] = [x - p.x, z - p.z];
+      const near = Math.hypot(lx, lz);
+      if (near < 2 || near > 16) continue;
+      for (const h of holes) {
+        const [hx, hz] = [h.x - p.x, h.z - p.z];
+        const far = Math.hypot(hx, hz);
+        if (far < near || far > 30) continue;
+        const off = Math.abs(Math.atan2(lx * hz - lz * hx, lx * hx + lz * hz));
+        if (off < 0.18 / near + 0.4 / far) n++;
+      }
+    }
+    return n;
+  };
+  let best = { yaw: post.yaw, n: meets(post.yaw) };
+  for (const turn of [0.6, -0.6, 1.2, -1.2, 2.2, -2.2, Math.PI]) {
+    if (!best.n) break;
+    const n = meets(post.yaw + turn);
+    if (n < best.n) best = { yaw: post.yaw + turn, n };
+  }
+  return best.yaw;
+}
 
 /** Everything in this forest there is to walk towards. */
 export const lures = (left: readonly Left[]): Lure[] => [

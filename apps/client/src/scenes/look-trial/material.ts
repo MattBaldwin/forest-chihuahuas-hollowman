@@ -16,6 +16,7 @@ import {
 import { plainNear } from './flag';
 import { BOUGH_STEPS, STALK } from './builder';
 import { DARK_PLACES } from './layout';
+import { EVE, LAG } from './script';
 import { LEAF_CELL } from './textures';
 import { GLANCES } from './glances';
 import { OPENINGS, TRUNK_REACH } from './openings';
@@ -74,6 +75,8 @@ export interface SurfaceOptions {
   /** By day barely there: a soft-edged shade that comes and goes. Whole and black at night. */
   lurks?: boolean;
   color?: ColorRepresentation;
+  /** How much of its light it keeps at night: pale bark would glow. A uniform, no program. */
+  nightly?: number;
   /** For leaf cards whose texture does not keep its cover when it shrinks: over 1 fills them out. */
   thin?: number;
 }
@@ -84,6 +87,10 @@ const TORCH = { most: 17, half: 16, narrow: 5 } as const;
 export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
 uniform float ltDay;
+// Everything that burns is lit before the light goes: from then on only the sky gets darker.
+#define ltEve ( ltDay > ${LAG.at.toFixed(3)} ? 1.0 - smoothstep( ${EVE.all.toFixed(2)}, ${EVE.none.toFixed(2)}, ltDay ) : mix( 1.0, ${LAG.lit.toFixed(4)}, 1.0 - pow( 1.0 - ltDay / ${LAG.at.toFixed(3)}, ${LAG.bend.toFixed(2)} ) ) )
+// How far the night's own cool light has come: none of it while the sun is still warm.
+#define ltCold ( 1.0 - smoothstep( 0.06, 0.5, ltDay ) )
 uniform vec3 ltSunDir;
 uniform vec3 ltHazeNear;
 uniform vec3 ltHazeFar;
@@ -102,7 +109,7 @@ float ltDarkness( vec3 p ) {
   return k * ( 1.0 - smoothstep( 5.0, 12.0, p.y ) );
 }
 /* Clear up close; further off, things cool and pale in steps, and warm towards the light. */
-vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
+vec3 ltThroughAir( vec3 color, vec3 world, float dark, float misty ) {
   vec3 ray = world - cameraPosition;
   float d = length( ray );
   float away = max( d - 9.0, 0.0 ) / ltAir.x;
@@ -117,6 +124,8 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark ) {
   // In hollows between the trees it gathers, knee-deep: pale floors that set off what stands there.
   float pool = smoothstep( 0.1, 1.0, sin( world.x * 0.23 + 1.4 * sin( world.z * 0.13 + 0.6 ) + ltTime * 0.02 ) * sin( world.z * 0.27 + 1.1 * sin( world.x * 0.11 ) ) );
   low = max( low, 1.05 * pool * ( 1.0 - ltDay ) * exp( - max( world.y - 0.25, 0.0 ) * 1.8 ) * smoothstep( 7.0, 18.0, d ) );
+  // Mist is round what stands in it: close by it stays behind a tent or a person, not on them.
+  low *= mix( misty, 1.0, smoothstep( 24.0, 60.0, d ) );
   return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) );
 }
 `;
@@ -528,10 +537,10 @@ float ltPatch( vec3 p ) {
     mix( mix( ltP3( i + vec3( 0, 0, 1 ) ), ltP3( i + vec3( 1, 0, 1 ) ), f.x ), mix( ltP3( i + vec3( 0, 1, 1 ) ), ltP3( i + vec3( 1, 1, 1 ) ), f.x ), f.y ), f.z );
   return clamp( ( n - 0.2 ) / 0.6, 0.0, 0.999 );
 }`;
-const TURN = /* glsl */ `
+const turn = (once: boolean) => /* glsl */ `
   if ( vLtSwap != 0.0 ) {
     float t = abs( vLtSwap ) > 1.0 ? abs( vLtSwap ) - 1.0 : abs( vLtSwap );
-    float n = ltPatch( vLtWorld * 6.0 );
+    float n = ${once ? '0.5' : 'ltPatch( vLtWorld * 6.0 )'};
     if ( vLtSwap > 0.0 ? n >= t : n < t ) discard;
   }`;
 /** How much of a leaf there is while its crown changes; `h` (0..1) is the leaf's own number. */
@@ -560,7 +569,7 @@ function fragmentPars(o: SurfaceOptions, struct: string, direct: string): string
 // Lamps and fires are warm, and what grows has almost no red to give back: lit by them it would
 // turn acid. The eye takes the light's own colour for granted there: part of the green goes amber.
 vec3 ltAmber( vec3 c, float warm ) {
-  float green = max( 0.0, c.g - c.r ) * warm * ( 1.0 - ltDay );
+  float green = max( 0.0, c.g - c.r ) * warm * ltEve;
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
 float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
@@ -601,7 +610,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   vec3 leaf = material.diffuseColor * vec3( 1.12, 1.12, 0.62 );
   // In a warm beam the dark feet of the grass catch what the blades round them scatter, as the
   // soil does: without it every blade is cut in two, lit above and moonlit blue below.
-  vec3 fill = max( mix( vec3( 0.12, 0.112, 0.028 ), vec3( 0.09, 0.092, 0.05 ), ltTorch ) - material.diffuseColor, 0.0 ) * ( 1.0 - ltDay )${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
+  vec3 fill = max( mix( vec3( 0.12, 0.112, 0.028 ), vec3( 0.09, 0.092, 0.05 ), ltTorch ) - material.diffuseColor, 0.0 ) * ltEve${o.leaves ? ' * step( abs( vLtCrown ), 0.1 )' : ''}
     * smoothstep( 0.1, 0.4, ( light.color.r - light.color.b ) / max( most, 1e-3 ) );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * fill * max( 0.0, ( nl + 0.45 ) / 1.45 );
   reflected.directDiffuse += lamp.color * RECIPROCAL_PI * ( material.diffuseColor * wrapped * 0.55
@@ -613,7 +622,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
       ? /* glsl */ `
   // A low lamp only grazes the ground, and blades lit on black soil look like cut paper. What the
   // grass scatters down between its blades lights the soil too.
-  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * ${o.soft.toFixed(3)} * ( 1.0 - ltDay ) * ( max( 0.0, ( nl + 0.45 ) / 1.45 ) - max( 0.0, nl ) );`
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * ${o.soft.toFixed(3)} * ltEve * ( max( 0.0, ( nl + 0.45 ) / 1.45 ) - max( 0.0, nl ) );`
       : ''
   }
   ${
@@ -631,7 +640,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
       : /* glsl */ `
   // The lit ground throws a fire's light up at the side that is turned away from it: without that a
   // log lies on glowing sand with a back as blue as the forest.
-  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ( 1.0 - ltDay ) * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
+  reflected.directDiffuse += lamp.color * RECIPROCAL_PI * material.diffuseColor * vec3( 0.42, 0.33, 0.22 ) * ${o.lay === 'bind' ? '0.4' : '1.0'} * ltEve * ( 1.0 - ltTorch ) * ( 1.0 - max( 0.0, nl ) );
   ltFireside += ${o.lay === 'bind' ? '0.0' : '1.0'} * max( 0.0, lamp.color.r - lamp.color.b ) * ( 1.0 - ltTorch );`
   }
   ltTorch = 0.0;
@@ -654,7 +663,7 @@ const EDGE = /* glsl */ `
 const NIGHT_LEAVES = /* glsl */ `
   outgoingLight += diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.26, 0.12 ), ltDay ) * ( 0.65 - 0.35 * ltN.y );
   // What faces the moon goes silver: every crown and bush has a bright side.
-  outgoingLight += ( 1.0 - ltDay ) * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
+  outgoingLight += ltCold * ( 1.0 - ltDk ) * ( diffuseColor.rgb * 0.5 + 0.02 ) * vec3( 0.24, 0.42, 0.52 ) * pow( max( dot( ltN, ltSunDir ), 0.0 ), 3.0 );`;
 /**
  * The same for trunks, and a pale moonlit edge that sets them apart from the dark behind. What
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
@@ -667,7 +676,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -876,7 +885,7 @@ function surface(o: SurfaceOptions, tint?: string): string {
         })();
   return /* glsl */ `
   ${o.leaves && !o.solid ? OPEN_VIEW : ''}
-${o.leaves || o.opens || o.lurks ? '' : TURN}
+${o.leaves || o.opens || o.lurks ? '' : turn(!!o.melts && o.cloth !== 'marked')}
 ${o.melts && !o.opens ? melt(o.cloth === 'marked') : ''}
   ${o.lurks ? 'diffuseColor.rgb = vec3( 0.0 );' : ''}
   float ltDk = ltDarkness( vLtWorld );
@@ -923,26 +932,34 @@ const LURKING = /* glsl */ `
 const FINISH = /* glsl */ `
   // Lanterns someone keeps lit, without shadows. Their glass is the light itself.
   float ltLit = ltLampLight( vLtWorld, LEANS );
+  // The eye takes the brightest of a pool as given: right under a lamp plants keep their shading.
+  ltLit /= 1.0 + 0.3 * ltLit;
   // By moonlight the eye loses colour before it loses shape; firelight keeps its warmth. Near a
   // lantern what little colour is left is the flame's: uncovered, grass would be plain green there.
   float ltL = dot( outgoingLight, vec3( 0.2126, 0.7152, 0.0722 ) );
   float ltCool = 1.0 - smoothstep( - 0.1, 0.45, ( outgoingLight.r - outgoingLight.b ) / max( ltL, 1e-3 ) * 0.5 );
   // Shadows go to ink blue, and what the moon strikes to silver.
   vec3 ltVeil = mix( vec3( 0.42, 0.86, 1.62 ), vec3( 0.86, 1.02, 1.16 ), smoothstep( 0.03, 0.22, ltL ) );
+  // But only once the sun is gone: while its light is still warm, shade is dusty, not blue, or pale
+  // bark would be striped in two colours by the leaves' shadows.
+  ltVeil = mix( ltVeil, vec3( 1.06, 0.99, 0.94 ), smoothstep( 0.1, 0.4, ltDay ) );
   // It takes over by its share of the light and no sooner, or a lamp would leave the grass darker.
   vec3 ltFire = LIT * vec3( 1.0, 0.5, 0.17 ) * ltLit;
+  // A little less yellow. Apart, for painted figures hook in at the line above.
+  ltFire *= vec3( 1.0, 1.08, 1.41 );
   float ltFlame = dot( ltFire, vec3( 0.2126, 0.7152, 0.0722 ) );
   // Nor where it hardly arrives: by its share alone, half the ground round a lamp nobody sees went
   // brown, for in the shade the last of a flame is still more than the moon. So shade counts for as
   // much as thin moonlight, or its edge would part green grass from rust.
-  float ltOurs = ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.05, ltFlame );
-  ltVeil = mix( ltVeil, vec3( 1.5, 0.92, 0.36 ), ltOurs );
+  float ltOurs = ltFlame / ( ltFlame + max( ltL, 0.025 ) ) * smoothstep( 0.004, 0.11, ltFlame );
+  ltVeil = mix( ltVeil, vec3( 1.38, 0.94, 0.5 ), ltOurs );
   // What is well lit keeps its own colour, by a lamp too, or a green leaf under one is paper; and
   // leaves keep some of it by the moon alone.
   outgoingLight = mix( outgoingLight, ltL * ltVeil, VEIL * ( 1.0 - 0.4 * smoothstep( 0.12, 0.4, ltL ) ) * ( 1.0 - 0.6 * ltOurs ) * ( 1.0 - ltDay ) * ltCool );
   outgoingLight = mix( outgoingLight, outgoingLight * mix( 0.48, 0.62, ltDay ) + ltDark, ltDk );
+  outgoingLight *= mix( ltPale, 1.0, smoothstep( 0.05, 0.6, ltDay ) );
   outgoingLight += ltFire;
-  outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk );
+  outgoingLight = ltThroughAir( outgoingLight, vLtWorld, ltDk, MISTY );
 `;
 /** All of a prop goes at one pace: a pale candle or a moonlit rim would outlast the rest. */
 const GOING = /* glsl */ `if ( vLtKeep >= 0.0 ) outgoingLight *= 0.2 + 0.8 * vLtKeep;
@@ -1032,6 +1049,7 @@ export function trialMaterial(
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
       ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
+      ltPale: { value: o.nightly ?? 1 },
     });
     const [vp, vm] = vertex(o);
     shader.vertexShader = shader.vertexShader
@@ -1059,7 +1077,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
-uniform sampler2D ltDetail; uniform vec3 ltMoss;${o.leaves ? ' uniform float ltThin; uniform vec3 ltWho;' : ''}
+uniform sampler2D ltDetail; uniform vec3 ltMoss; uniform float ltPale;${o.leaves ? ' uniform float ltThin; uniform vec3 ltWho;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
@@ -1085,10 +1103,12 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             // A leaf lets the light through: seen from behind it glows too.
             o.leaves ? 'normalize( ltN * 0.4 + vec3( 0.0, 1.0, 0.0 ) )' : 'ltN',
           )
+            .replace('MISTY', o.cloth || o.melts || o.rim ? '0.08' : '1.0')
             .replace('VEIL', o.leaves ? '0.56' : '0.66')
             .replace(
               'LIT *',
-              `ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.095, 0.086, 0.02 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.45' : '1.0'} ) *`,
+              // A lamp's own post stands in light from all sides: off the ground, off the glass.
+              `${o.melts ? '1.7 * ' : ''}ltAmber( ${o.leaves ? 'max( diffuseColor.rgb, vec3( 0.05, 0.05, 0.014 ) )' : o.melts ? 'max( diffuseColor.rgb, vec3( 0.085, 0.06, 0.04 ) )' : 'diffuseColor.rgb'}, ${o.leaves ? '0.25' : '1.0'} ) *`,
             ) +
           (o.melts && !o.opens && !o.lurks ? GOING : '') +
           '#include <opaque_fragment>' +

@@ -17,7 +17,7 @@ void main() {
 }`,
     fragmentShader: /* glsl */ `
 varying vec3 vDir;
-uniform float ltTime; uniform float ltDay; uniform vec3 ltSunDir;
+uniform float ltTime; uniform float ltDay; uniform float ltMoon; uniform vec3 ltSunDir;
 uniform vec3 ltZenith; uniform vec3 ltHorizon; uniform vec3 ltCloudLit; uniform vec3 ltCloudShade; uniform vec3 ltGlow; uniform vec4 ltAir; uniform vec3 ltHazeFar;
 float h2( vec2 p ) { vec3 q = fract( vec3( p.xyx ) * 0.1031 ); q += dot( q, q.yzx + 33.33 ); return fract( ( q.x + q.y ) * q.z ); }
 float n2( vec2 p ) {
@@ -120,10 +120,10 @@ void main() {
     float mag = h2( id + 17.3 );
     mag = 0.25 + 0.75 * mag * mag * mag;
     float star = step( 0.965, h2( id ) ) * smoothstep( 0.13 + 0.2 * mag, 0.0, length( fract( s ) - 0.5 ) ) * ( 0.35 + 1.1 * mag );
-    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * night * 0.9 * smoothstep( 0.05, 0.4, up );
+    c += vec3( 0.75, 0.88, 1.0 ) * star * ( 1.0 - cover ) * ( 1.0 - smoothstep( 0.12, 0.34, ltDay ) ) * 0.9 * smoothstep( 0.05, 0.4, up );
     float disc = smoothstep( 0.99875, 0.99905, toward );
     float face = 0.8 + 0.3 * n2( d.xy * 90.0 );
-    c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * night );
+    c = mix( c, vec3( 0.93, 0.97, 0.88 ) * 1.15 * face, disc * ltMoon );
   }
   vec3 wood = ltTrees( c, d, az );
   if ( wrap > 0.0 ) wood = mix( wood, ltTrees( c, d, other ), wrap );

@@ -53,6 +53,10 @@ export function lookTrial(
   return allowed && (chosen || new URLSearchParams(search).get('look') === 'trial');
 }
 
+/** `&dusk=1`: the trial's light passes through a real dusk and dawn (#344), until it is approved. */
+export const goldenDusk = (search = globalThis.location?.search ?? ''): boolean =>
+  new URLSearchParams(search).get('dusk') === '1';
+
 /**
  * The trial's place as data (`stamp.json`, written by `tests/look-trial-stamp.test.ts`), for the
  * workers to lay into single player's world: then its ground and everything solid on it are part

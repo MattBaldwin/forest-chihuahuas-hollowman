@@ -305,8 +305,11 @@ export function tent(
   deep = '#8a3a26',
   lit = '#cf6a42',
   liner = '#7a3a28',
-  coarse = false,
+  /** 1: the same to the eye from 14 m on, in a sixth of the triangles. 2: for its shadow and far off. */
+  less: 0 | 1 | 2 = 0,
 ): SetPiece {
+  const coarse = less > 0;
+  const bare = less > 1;
   const cloth = new Builder();
   const wood = new Builder();
   const [low, high] = [c(deep), c(lit)];
@@ -330,8 +333,8 @@ export function tent(
     sheetOf(
       cloth,
       // Enough across for the curve of the hem between two pegs.
-      coarse ? 16 : 32,
-      coarse ? 4 : 12,
+      bare ? 16 : coarse ? 24 : 32,
+      bare ? 4 : coarse ? 5 : 12,
       (u, v) => sheet(s, s > 0 ? u : 1 - u, 1 - v),
       (_, v) => shade(1 - v),
       (u, v) => [PEG_UV + (s > 0 ? u : 1 - u) * PEGS, 1 - v],
@@ -355,12 +358,12 @@ export function tent(
   const [pu, pv] = [rng.float(0.3, 0.62), rng.float(0.45, 0.6)];
   const patch = (u: number, v: number, lift = 0.006) =>
     sheet(mended, pu + 0.075 * u + 0.008 * v, pv + 0.2 * v - 0.015 * u, lift);
-  if (!coarse) {
+  if (!bare) {
     const other = low.clone().lerp(c('#8d8468'), 0.6);
     sheetOf(
       cloth,
-      4,
-      4,
+      coarse ? 2 : 4,
+      coarse ? 2 : 4,
       (u, v) => patch(mended > 0 ? u : 1 - u, 1 - v),
       () => other,
       flat,
@@ -372,7 +375,7 @@ export function tent(
       (t: number, d: number) => patch(1 - d, t, 0.009),
     ];
     for (const at of sides)
-      for (let i = 0; i < 7; i++)
+      for (let i = 0; i < 7 && !coarse; i++)
         tube(
           wood,
           [-0.06, 0.1].map((d) => ({
@@ -402,8 +405,8 @@ export function tent(
   for (const [s, tie] of TIES)
     sheetOf(
       cloth,
-      coarse ? 2 : 10,
-      coarse ? 7 : 26,
+      bare ? 2 : coarse ? 5 : 10,
+      bare ? 7 : coarse ? 15 : 26,
       (u, v) => flap(s, s > 0 ? 1 - u : u, 1 - v, tie),
       (_, v) => shade(1 - 0.6 * v),
       flat,
@@ -412,18 +415,18 @@ export function tent(
   const line = (n: number, at: (t: number) => Vector3) =>
     Array.from({ length: n + 1 }, (_, i) => at(i / n));
   const roll = (points: Vector3[], radius: number, k: Color, sides = 5) => {
-    if (coarse) return;
+    if (bare) return;
     const from = cloth.count;
     tube(
       cloth,
       points.map((at) => ({ at, radius, color: k })),
-      sides,
+      coarse ? 3 : sides,
     );
     for (let i = from; i < cloth.count; i++) cloth.uv[i * 2] = cloth.uv[i * 2 + 1] = CLOTH_UV;
   };
   const hem = low.clone().multiplyScalar(0.78);
   roll(
-    line(12, (t) =>
+    line(coarse ? 8 : 12, (t) =>
       sheet(1, t, 0)
         .setX(0)
         .add(V(0, 0.004, 0)),
@@ -434,31 +437,31 @@ export function tent(
   );
   for (const [s, tie] of TIES) {
     roll(
-      line(32, (t) => sheet(s, t, 1)),
+      line(coarse ? 24 : 32, (t) => sheet(s, t, 1)),
       0.013,
       hem,
     );
     for (const u of [0, 1])
       roll(
-        line(20, (t) => sheet(s, u, t)),
+        line(coarse ? 5 : 20, (t) => sheet(s, u, t)),
         0.015,
         hem,
       );
     // Double seams, raised.
     for (const u of [0.25, 0.5, 0.75])
-      for (const d of [-0.0035, 0.0035])
+      for (const d of coarse ? [0] : [-0.0035, 0.0035])
         roll(
-          line(10, (t) => sheet(s, u + d, t, 0.003)),
-          0.0075,
+          line(coarse ? 5 : 10, (t) => sheet(s, u + d, t, 0.003)),
+          coarse ? 0.011 : 0.0075,
           low.clone().lerp(high, 0.3),
           4,
         );
     roll(
-      line(coarse ? 1 : 40, (t) => flap(s, 1, t, tie)),
+      line(coarse ? 15 : 40, (t) => flap(s, 1, t, tie)),
       0.012,
       hem,
     );
-    if (coarse) continue;
+    if (bare) continue;
     // The tie goes round the gathered flap, twice, and hangs down from its knot.
     const [a, z] = [flap(s, 0, tie, tie), flap(s, 1, tie, tie)];
     const mid = a.clone().add(z).multiplyScalar(0.5);
@@ -471,10 +474,10 @@ export function tent(
           radius: i === 0 || i > points.length ? 0.0004 : radius,
           color: c('#c9b58c'),
         })),
-        6,
+        coarse ? 3 : 6,
       );
     cord(
-      line(40, (t) =>
+      line(coarse ? 14 : 28, (t) =>
         V(
           mid.x + Math.cos(t * 12.566) * 0.074,
           mid.y + 0.018 * (t - 0.5) + 0.008 * Math.sin(t * 12.566),
@@ -485,7 +488,7 @@ export function tent(
     const knot = V(mid.x + 0.02 * s, mid.y, mid.z + 0.078);
     for (const d of [-1, 1]) {
       cord(
-        line(6, (t) =>
+        line(coarse ? 2 : 6, (t) =>
           V(
             knot.x + d * (0.008 + 0.03 * Math.sin(t * 2)),
             knot.y - t * (0.13 + 0.03 * d),
@@ -496,7 +499,7 @@ export function tent(
       );
       // One loop of the bow each side.
       cord(
-        line(12, (t) =>
+        line(coarse ? 5 : 12, (t) =>
           V(
             knot.x + d * 0.055 * Math.sin(Math.PI * t),
             knot.y + 0.022 * Math.sin(2 * Math.PI * t) - 0.02 * Math.sin(Math.PI * t),
@@ -573,7 +576,7 @@ export function tent(
     return 0.34 + 0.66 * Math.min(1, d);
   };
   // The ground sheet turns up at its edges, like a tray.
-  const [nx, nz] = coarse ? [6, 6] : [26, 30];
+  const [nx, nz] = coarse ? [6, 6] : [20, 20];
   const floor = c('#86603f');
   const lay = (u: number, v: number) => {
     const x = 2 * u - 1;
@@ -616,9 +619,9 @@ export function tent(
     },
     indoors,
   );
-  if (!coarse)
-    for (const o of BAGS)
-      sleepingBag(wood, V(o.x, 0.04, o.z), o.turn, c(o.k), o.open, (z) => 1.25 - 0.55 * deepAt(z));
+  const cosy = (z: number) => 1.25 - 0.55 * deepAt(z);
+  for (const o of bare ? [] : BAGS)
+    sleepingBag(wood, V(o.x, 0.04, o.z), o.turn, c(o.k), o.open, cosy, coarse);
   const pole = c('#a5835a');
   const rope = c('#c9b58c');
   for (const z of [L + 0.05, -L - 0.05]) {
@@ -633,8 +636,7 @@ export function tent(
       })),
       coarse ? 5 : 9,
     );
-    if (coarse) continue;
-    for (let i = 0; i < 4; i++)
+    for (let i = 0; i < 4 && !coarse; i++)
       tube(
         wood,
         line(8, (t) =>
@@ -646,16 +648,18 @@ export function tent(
         ).map((at) => ({ at, radius: 0.009, color: rope })),
         4,
       );
-    mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
-    // Off to the side, out of the way of anyone coming in.
+    if (!coarse) mound(wood, V(0, 0, z), 0.13, c('#5e4a30'), c('#77603d'), 4);
+    if (bare) continue;
+    // Off to the side, out of the way of anyone coming in, and nowhere further out than people can
+    // walk (`STAND_OFF`): a rope went right through them.
     tube(
       wood,
-      [V(0, H + 0.05, z), V(1.25, 0.02, z + sign * 1.35)].map((at) => ({
+      [V(0, H + 0.05, z), V(1.72, 0.02, z + sign * 0.3)].map((at) => ({
         at,
         radius: 0.0065,
         color: rope,
       })),
-      4,
+      coarse ? 3 : 4,
     );
   }
   for (const s of [-1, 1])
@@ -685,6 +689,7 @@ function sleepingBag(
   dye: Color,
   open: boolean,
   light: (z: number) => number,
+  coarse = false,
 ): void {
   const LONG = 1.8;
   const lining = dye.clone().lerp(c('#d8b98c'), 0.55);
@@ -715,8 +720,8 @@ function sleepingBag(
   ) =>
     sheetOf(
       b,
-      12,
-      rows,
+      coarse ? 4 : 12,
+      coarse ? Math.ceil(rows / 5) : rows,
       (u, v) => spot(2 * u - 1, v),
       (u, v) => k(2 * u - 1, v),
       room,
