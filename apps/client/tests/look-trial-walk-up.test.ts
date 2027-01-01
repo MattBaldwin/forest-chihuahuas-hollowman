@@ -2,11 +2,12 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { FLAT_GROUND, initPhysics, PhysicsWorld, type StaticPrimitive } from '@fch/sim';
 import type { WorldStamp } from '@fch/worldgen';
-import { Box3, Mesh, Texture } from 'three';
+import { type BufferGeometry, Box3, Matrix4, Mesh, Quaternion, Texture, Vector3 } from 'three';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { readBody } from '../src/scenes/look-trial/body';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
+import { Scatter } from '../src/scenes/look-trial/scatter';
 import { bodies, type Standing } from '../src/scenes/look-trial/solids';
 import { drawnPart } from './drawn-part';
 import written from '../src/scenes/look-trial/stamp.json';
@@ -90,13 +91,20 @@ const side = (p: readonly number[], a: number, b: number) =>
 
 const { models, placed } = written as unknown as {
   models: number[][][];
-  placed: [number, number, number, number, number][];
+  placed: [number, number, number, number, number, number?, number?][];
 };
 const solidsOf = (model: number, size: number): StaticPrimitive[] =>
   models[model]!.map((piece) => ({
     shape: { type: 'HULL', points: piece.map((v) => v * size) },
     position: { x: 0, y: 0, z: 0 },
   }));
+
+/** What is handed over to be drawn many times over. */
+interface Drawn {
+  levels: { geometry: BufferGeometry; until: number }[];
+  matrices: Float32Array;
+  cover?: boolean;
+}
 
 describe('walking up to what stands in the trial’s wood', () => {
   /** How high over the ground the meshes at a spot reach, as they lie there. */
@@ -105,7 +113,10 @@ describe('walking up to what stands in the trial’s wood', () => {
   const drawn: { s: Standing; x: number; z: number }[] = [];
   const at = (x: number, z: number) =>
     drawn.reduce((a, b) => (Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a));
+  /** Every corner of a stone as it is drawn, by where it lies. */
+  const stones: { x: number; z: number; corners: Vector3[] }[] = [];
   beforeAll(async () => {
+    const add = vi.spyOn(Scatter.prototype, 'add');
     await initPhysics();
     const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
     const still = (name: string) => ({
@@ -131,6 +142,21 @@ describe('walking up to what stands in the trial’s wood', () => {
       ).max.y;
       const [x, z] = [o.position.x, o.position.z];
       reaches.set(`${x}, ${z}`, top - drawnHeight(x, z));
+    }
+    const rocks = new Set<number>();
+    for (const s of trial.asDrawn())
+      if (s.sink) for (const g of s.shapes) rocks.add(g.getAttribute('position').count);
+    const m = new Matrix4();
+    for (const [{ levels, matrices, cover }] of add.mock.calls as unknown as [Drawn][]) {
+      const drawn = levels[1]?.geometry.getAttribute('position');
+      if (!drawn || cover || !rocks.has(drawn.count) || levels[0]!.until !== 15) continue;
+      for (let i = 0; i < matrices.length; i += 16) {
+        m.fromArray(matrices, i);
+        const corners = Array.from({ length: drawn.count }, (_, k) =>
+          new Vector3().fromBufferAttribute(drawn as never, k).applyMatrix4(m),
+        );
+        stones.push({ x: matrices[i + 12]!, z: matrices[i + 14]!, corners });
+      }
     }
     for (const s of trial.asDrawn()) for (const o of s.at) drawn.push({ s, x: o.x, z: o.z });
     for (const { parts } of (written as unknown as WorldStamp).sites)
@@ -179,15 +205,47 @@ describe('walking up to what stands in the trial’s wood', () => {
 
   it('reaches no higher than it is drawn, also what has fallen over', () => {
     const seen: string[] = [];
+    let most = -1;
     for (const [m, x, z, , size] of placed) {
       const high = reaches.get(`${x}, ${z}`);
       if (high === undefined) continue;
       seen.push(`${x}, ${z}`);
       const top = Math.max(...models[m]!.flat().filter((_, i) => i % 3 === 1)) * size;
-      expect(top - high, `${x}, ${z}: ${top} for ${high}`).toBeLessThan(0.06);
+      most = Math.max(most, top - high);
+      expect(top - high, `${x}, ${z}: ${top} for ${high}`).toBeLessThan(0.02);
     }
+    if (process.env['REPORT']) console.log(`${most.toFixed(3)} m higher at most`);
     // The lost boot among them, which lies on its side.
     expect(seen).toContain('2.45, -4.3');
+  });
+
+  it('leans as the stone does that is drawn there', () => {
+    const turn = new Quaternion();
+    const [at, up, v] = [new Vector3(), new Vector3(0, 1, 0), new Vector3()];
+    let leaning = 0;
+    let worst = 0;
+    for (const [m, x, z, yaw, size, u = 0, w = 0] of placed) {
+      if (!u && !w) continue;
+      leaning++;
+      const near = stones.reduce((a, b) =>
+        Math.hypot(b.x - x, b.z - z) < Math.hypot(a.x - x, a.z - z) ? b : a,
+      );
+      turn
+        .setFromUnitVectors(up, v.set(u, Math.sqrt(1 - u * u - w * w), w))
+        .multiply(new Quaternion().setFromAxisAngle(up, yaw));
+      for (const piece of models[m]!)
+        for (let i = 0; i < piece.length; i += 3) {
+          // Under the ground a body goes straight down, whatever lies there.
+          if (piece[i + 1]! < 0) continue;
+          at.fromArray(piece, i).multiplyScalar(size).applyQuaternion(turn);
+          at.add(v.set(x, drawnHeight(x, z), z));
+          const gap = Math.min(...near.corners.map((c) => c.distanceTo(at)));
+          worst = Math.max(worst, gap);
+        }
+    }
+    if (process.env['REPORT']) console.log(`${leaning} lean, ${worst.toFixed(3)} m off at most`);
+    expect(leaning).toBeGreaterThan(30);
+    expect(worst).toBeLessThan(0.02);
   });
 
   it('takes them over a log, a stone, a stump and a pack at any slant, not along it', () => {

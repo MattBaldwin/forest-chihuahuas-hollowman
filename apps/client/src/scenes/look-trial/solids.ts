@@ -6,7 +6,14 @@ import { PEG_UV } from './material';
 /** What stands somewhere, as it is drawn: its shapes, each place, and how deep it is set in (× size). */
 export interface Standing {
   shapes: readonly BufferGeometry[];
-  at: readonly { x: number; z: number; yaw: number; size: number }[];
+  /** `lean`: where its top points when it lies with the slope, as x and z of a unit direction. */
+  at: readonly {
+    x: number;
+    z: number;
+    yaw: number;
+    size: number;
+    lean?: { x: number; z: number };
+  }[];
   sink?: number;
 }
 
@@ -295,7 +302,7 @@ export function modelsOf(
   near: (p: { x: number; z: number }) => boolean,
 ): Required<Pick<WorldStamp, 'models' | 'placed'>> {
   const models: number[][][] = [];
-  const placed: [number, number, number, number, number][] = [];
+  const placed: NonNullable<WorldStamp['placed']>[number][] = [];
   const mm = (v: number) => Math.round(v * 1000) / 1000 + 0;
   for (const { shapes, at, sink } of standing) {
     const here = at.filter(near);
@@ -303,9 +310,15 @@ export function modelsOf(
     const model = solidsOf(shapes, sink, Math.max(...here.map((o) => o.size)));
     if (!model.length) continue;
     const top = Math.max(...model.flat().filter((_, i) => i % 3 === 1));
-    for (const o of here)
-      if (top * o.size > FLAT)
-        placed.push([models.length, mm(o.x), mm(o.z), mm(o.yaw), mm(o.size)]);
+    for (const o of here) {
+      if (top * o.size <= FLAT) continue;
+      const [u, v] = [mm(o.lean?.x ?? 0), mm(o.lean?.z ?? 0)];
+      // It tips about its own foot, which is `sink` under the ground: on top that moves it aside.
+      const deep = (sink ?? 0) * o.size;
+      const [x, z] = [mm(o.x + u * deep), mm(o.z + v * deep)];
+      const stood = [models.length, x, z, mm(o.yaw), mm(o.size)] as const;
+      placed.push(u || v ? [...stood, u, v] : stood);
+    }
     models.push(model);
   }
   return { models, placed };
