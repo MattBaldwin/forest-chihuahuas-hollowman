@@ -4,6 +4,7 @@ import type { AiConfig } from './config';
 import type { LookoutRules } from './lookout';
 import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
+import type { CrewFight } from './crew-fight';
 
 /** The states an enemy can be in (#44). */
 export const AI_STATES = [
@@ -213,7 +214,7 @@ export interface Brain {
   /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
   struckBy: Set<number>;
   /** A crew member's place in a fight (#481: crew-fight.ts). */
-  crewFight?: import('./crew-fight').CrewFight;
+  crewFight?: CrewFight;
   /** The crew member that last bit it, and when (#481): it turns on it now and then. */
   bitten?: { by: number; at: number } | null;
   /** The crew member its blow now under way is aimed at, instead of its target (#481). */

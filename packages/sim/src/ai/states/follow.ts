@@ -78,10 +78,11 @@ export const follow: AiState = {
     const leadSpeed = lv ? Math.hypot(lv.x, lv.z) : 0;
     if (leadSpeed >= LEADER_MOVING) {
       // Alongside a moving leader: aim a little ahead of its place, at their speed and a catch-up.
-      // Its trot keeps to their pace and a little more (#481: at most a fifth more), unless it has
-      // fallen behind further than it runs from.
+      // Its trot keeps to their pace and a little more (#481: at most a fifth more) while it is by
+      // its place; off it (they turned, or it must make way) it hurries there as before.
       b.speedCap = leadSpeed + CATCH_UP * toPlace;
-      if (gap <= f.runBeyond) b.speedCap = Math.min(b.speedCap, leadSpeed * PACE_OVER);
+      if (gap <= f.runBeyond && toPlace <= PACE_NEAR)
+        b.speedCap = Math.min(b.speedCap, leadSpeed * PACE_OVER);
       const ahead = offFire(
         { x: place.x + lv!.x * LEAD_SECONDS, z: place.z + lv!.z * LEAD_SECONDS },
         b,
@@ -192,6 +193,8 @@ const BEHIND_SLACK = 0.3;
 const STANDS_NO_NEARER = 1.5;
 /** Walking beside its leader it goes at most this much faster than them (#481). */
 const PACE_OVER = 1.2;
+/** ...while no further than this from its place, metres. */
+const PACE_NEAR = 1;
 /** A leader slower than this, m/s, counts as standing. */
 const LEADER_MOVING = 0.3;
 /** How much faster than its leader a member goes for each metre it is off its place, per second. */

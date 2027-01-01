@@ -202,6 +202,7 @@ describe('fighting beside its owner (#465)', () => {
 
   it('a foe after a member goes for its owner instead while the owner is near it; a taunt still wins (above)', () => {
     // A striker (no taunt), and the foe beside it, on the far side from its owner.
+    const NEAR_OWNER = 9;
     const fight = (within: number) => {
       const content = loadGameContent();
       for (const p of content.all(SessionPresetType))
@@ -222,7 +223,10 @@ describe('fighting beside its owner (#465)', () => {
       );
       const went = { owner: 0, member: 0 };
       r.run(ticks(4), () => {
-        if (r.apart(h, owner) > within + 1) return;
+        // Counted while the owner is near (as near as the preference reaches in the first case):
+        // the member springs back and circles (#481), so a foe after it does not stay at the
+        // owner's side.
+        if (r.apart(h, owner) > NEAR_OWNER) return;
         if (r.after(h) === owner) went.owner++;
         if (r.after(h) === m!.eid) went.member++;
       });
