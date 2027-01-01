@@ -564,6 +564,7 @@ vec3 ltAmber( vec3 c, float warm ) {
   return c + green * vec3( 1.05, - 0.42, 0.0 );
 }
 float ltFireside = 0.0; // how much of a fire's or lamp's light arrives
+float ltYellow = 0.0; // how yellow a cloth is dyed
 float ltBroad = 1.0; // 0 where a surface is too thin on the screen for a lit edge
 #undef RE_Direct
 #define RE_Direct LtDirect
@@ -580,7 +581,7 @@ void LtDirect( const in IncidentLight light, const in vec3 gp, const in vec3 n, 
   if ( ltTorch > 0.5 ) {
     // A torch is whiter than a flame, and what it lights so near the middle pales.
     float grey = dot( given.diffuseColor, vec3( 0.2126, 0.7152, 0.0722 ) );
-    material.diffuseColor = mix( ltAmber( given.diffuseColor, 0.3 ), grey * vec3( 1.2, 1.0, 0.72 ), ${o.leaves ? '0.18' : '0.35'} );
+    material.diffuseColor = mix( ltAmber( given.diffuseColor, 0.3 ), grey * vec3( 1.2, 1.0, 0.72 ), ${o.leaves ? '0.18' : '0.35 * ( 1.0 - 0.8 * ltYellow )'} );
   }
   float over = max( most - ${knee}, 0.0 );
   // A torch has its level already. People take less of it than what grows, and take it evenly: it
@@ -667,7 +668,7 @@ const nightWood = (edge: number, lift = 1, rooms = false) => /* glsl */ `
   // By day the wall the sun is on glows; at night a little of the fire's light finds its way in.
   outgoingLight += ltRoom * diffuseColor.rgb * mix( vec3( 0.06, 0.032, 0.018 ), vec3( 0.62, 0.34, 0.16 ) * smoothstep( 0.05, 0.7, dot( - ltN, ltSunDir ) ), ltDay );
   float ltE = pow( 1.0 - abs( dot( normalize( ( viewMatrix * vec4( ltN, 0.0 ) ).xyz ), normalize( vViewPosition ) ) ), 2.5 );
-  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
+  outgoingLight += ( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) ) * ( diffuseColor.rgb * mix( vec3( 0.1, 0.17, 0.23 ), vec3( 0.2, 0.17, 0.1 ), ltYellow ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * mix( vec3( 0.012, 0.034, 0.055 ), vec3( 0.05, 0.04, 0.014 ), ltYellow ) * ${edge.toFixed(1)} * ( 1.0 + 3.0 * ltDk ) ) * ( 1.0 - ltDay );
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -770,8 +771,12 @@ float ltDrape( vec2 q ) {
 const CLOTH = /* glsl */ `
   // Pale canvas would be the brightest thing under the moon, brighter than whoever sits in it.
   diffuseColor.rgb *= 1.0 - 0.55 * ( 1.0 - ltDay ) * smoothstep( 0.05, 0.16, min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) );
-  // Strong colours go by moonlight: dyed canvas that kept them looked lit from inside.
-  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.45, 0.5 ) * mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, 0.7 ), ( 1.0 - ltDay ) * smoothstep( 0.1, 0.3, max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) ) - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) ) );
+  // Strong colours go by moonlight: dyed canvas that kept them looked lit from inside. Yellow keeps
+  // its own and turns a little towards orange: blue light would make it olive, and its folds grey.
+  float ltMost = max( diffuseColor.r, max( diffuseColor.g, diffuseColor.b ) );
+  ltYellow = smoothstep( 0.42, 0.5, ( min( diffuseColor.r, diffuseColor.g ) - diffuseColor.b ) / max( ltMost, 1e-3 ) );
+  diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.42, 0.45, 0.5 ) * mix( vec3( dot( diffuseColor.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ) ), diffuseColor.rgb, 0.7 ), ( 1.0 - ltDay ) * ( 1.0 - ltYellow ) * smoothstep( 0.1, 0.3, ltMost - min( diffuseColor.r, min( diffuseColor.g, diffuseColor.b ) ) ) );
+  diffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.04, 0.84, 0.6 ), ltYellow * ( 1.0 - ltDay ) );
   float ltPx = length( fwidth( vLtWorld ) );
   if ( vLtUv.y < 50.0 ) {
     vec2 q = vec2( vLtUv.x - ${PEG_UV.toFixed(1)}, vLtUv.y );
@@ -798,6 +803,15 @@ const CLOTH = /* glsl */ `
     // Splashed earth along the lowest hand's breadth.
     float mud = smoothstep( 0.86, 1.0, q.y + 0.07 * ( ltN3( vLtWorld * 5.0 ) - 0.5 ) );
     diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.115, 0.085, 0.05 ), 0.5 * mud );
+  }
+  // Uneven threads both ways, 1.5 cm thick and a hand long: from a few steps off, where single
+  // ones are too fine to show, cloth without them looks moulded. Along the seams on a tent.
+  float ltNear = 1.0 - smoothstep( 0.005, 0.011, ltPx );
+  if ( ltNear > 0.0 ) {
+    vec3 w = abs( vLtNormal );
+    vec2 m = vLtUv.y < 50.0 ? vec2( vLtUv.x * 0.6, vLtUv.y * 2.0 ) : w.y > max( w.x, w.z ) ? vLtWorld.xz : w.x > w.z ? vLtWorld.zy : vLtWorld.xy;
+    float along = ltN3( vec3( m.x * 66.0, m.y * 5.0, 3.5 ) ) + ltN3( vec3( m.x * 5.0, m.y * 66.0, 7.5 ) );
+    diffuseColor.rgb *= 1.0 + 0.16 * ltNear * ( along - 1.0 );
   }
   // The threads, 8 mm apart, only from close up: any finer on the screen and they turn to dots.
   vec3 ltW3 = abs( ltN );

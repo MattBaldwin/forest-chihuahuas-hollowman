@@ -17,7 +17,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { valueNoise } from '../gathering/node-geometry';
 import { MeshBuilder, shade } from './mesh-builder';
-import { buildOrganicShape } from './prop-shapes';
+import { buildOrganicShape, type Build, NEAR } from './prop-shapes';
 import { CARD } from './textures';
 
 type Cover = Pick<GroundCoverDef, 'id' | 'form' | 'color' | 'colorAlt'>;
@@ -223,7 +223,16 @@ const roundness = (across: number, least: number, most: number) =>
  * merged into one vertex-coloured, UV-mapped geometry (drawn with the stone material).
  */
 export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
-  const parts = shapes.map((s, i) => {
+  const parts = buildPlaceholderParts(shapes);
+  const merged = mergeGeometries(parts, false);
+  for (const p of parts) p.dispose();
+  merged.computeBoundingSphere();
+  return merged;
+}
+
+/** The same model primitive by primitive.  */
+export function buildPlaceholderParts(shapes: Placeholder, how: Build = NEAR): BufferGeometry[] {
+  return shapes.map((s, i) => {
     let g: BufferGeometry;
     // Built to size already, so their corners, folds and thickness are not stretched.
     let toSize = false;
@@ -258,7 +267,7 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
         break;
       default:
         toSize = true;
-        g = buildOrganicShape(s.shape, s.size, `${i}/${s.at.join()}`);
+        g = buildOrganicShape({ ...s, shape: s.shape }, `${i}/${s.at.join()}`, how);
     }
     g = g.index ? g.toNonIndexed() : g;
     const c = new Color(s.color);
@@ -281,12 +290,26 @@ export function buildPlaceholderGeometry(shapes: Placeholder): BufferGeometry {
     );
     g.applyMatrix4(m);
     const tone = g.attributes.color?.array;
+    if (s.stain) {
+      const at = g.attributes.position!;
+      const soot = new Color(s.stain.color);
+      const ashen = new Color();
+      for (let v = 0; v < n; v++) {
+        // Tongues round the shape, each of its own height.
+        const th = Math.atan2(at.getZ(v) - s.at[2], at.getX(v) - s.at[0]);
+        const lick = 0.5 * Math.sin(th * 3 + i) + 0.5 * Math.sin(th * 7 + i * 2.3);
+        const edge = s.stain.height + s.stain.ragged * lick;
+        const k = Math.min(1, Math.max(0, 0.5 + (edge - at.getY(v)) / 0.16));
+        // Streaked: burnt through here, ash or bare wood there.
+        const streak = 1 + 0.28 * Math.sin(th * 5 + at.getY(v) * 2.6 + i);
+        here
+          .fromArray(colors, v * 3)
+          .lerp(ashen.copy(soot).multiplyScalar(streak), k)
+          .toArray(colors, v * 3);
+      }
+    }
     if (tone) for (let i = 0; i < colors.length; i++) colors[i]! *= tone[i]!;
     g.setAttribute('color', new Float32BufferAttribute(colors, 3));
     return g;
   });
-  const merged = mergeGeometries(parts, false);
-  for (const p of parts) p.dispose();
-  merged.computeBoundingSphere();
-  return merged;
 }

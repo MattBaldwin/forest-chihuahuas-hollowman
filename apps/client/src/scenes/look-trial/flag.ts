@@ -46,6 +46,13 @@ export const farTrees = (search = pageSearch()): boolean =>
 export const overShoulder = (search = pageSearch()): boolean =>
   new URLSearchParams(search).get('shoulder') === 'over';
 
+/**
+ * `&finds=on`: the tall finds of the generated world (#450) stand by this place's trail, drawn as
+ * they will be there. Its own world stays as it is until a generated one takes its place (#441).
+ */
+export const showFinds = (search = pageSearch()): boolean =>
+  new URLSearchParams(search).get('finds') === 'on';
+
 export function lookTrial(
   search: string,
   allowed = DEBUG_HANDLES || import.meta.env.VITE_TEST_KIT === 'on',

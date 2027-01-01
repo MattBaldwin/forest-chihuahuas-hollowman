@@ -160,6 +160,28 @@ describe('points of interest and landmarks', () => {
     }
   });
 
+  it('gives everything beside a trail a part that reads from the path: 1.2 m tall, always (#450)', () => {
+    /** How high the primitives reach above the ground, each turned as it is drawn (Euler XYZ). */
+    const height = (p: (typeof parts)[number]) =>
+      Math.max(
+        ...p.placeholder.map(({ size: [w, h, d], at, rotation: [x, y, z] = [0, 0, 0] }) => {
+          const across = Math.cos(x) * Math.sin(z) + Math.sin(x) * Math.sin(y) * Math.cos(z);
+          const up = Math.cos(x) * Math.cos(z) - Math.sin(x) * Math.sin(y) * Math.sin(z);
+          const deep = Math.sin(x) * Math.cos(y);
+          return at[1] + (Math.abs(across) * w + Math.abs(up) * h + Math.abs(deep) * d) / 2;
+        }),
+      );
+    const finds = pois.filter((p) => p.placement === 'TRAILSIDE');
+    expect(finds.length).toBeGreaterThanOrEqual(3);
+    for (const poi of finds) {
+      const always = poi.parts.slots.filter(({ slot, count }) => {
+        const pool = parts.filter((p) => p.slot === slot && p.groups.includes(poi.parts.group));
+        return count[0] > 0 && pool.every((p) => height(p) >= 1.2);
+      });
+      expect(always.length, poi.id).toBeGreaterThan(0);
+    }
+  });
+
   it('offers enough kinds per ring for the anti-repetition rules', () => {
     for (const zone of zones) {
       const kinds = pois.filter((p) => p.zones.includes(zone.id));

@@ -1,4 +1,5 @@
 import { createRng, type Rng } from '@fch/shared';
+import { PoiPartType } from '@fch/content';
 import type { WorldStamp } from '@fch/worldgen';
 import {
   Box3,
@@ -37,6 +38,7 @@ import {
   CAMP,
   CAMPSITE,
   CHAIRS,
+  FINDS,
   clearing,
   closing,
   STAIRS,
@@ -68,6 +70,8 @@ import {
   STAND_OFF,
 } from './boom';
 import { BlockCollider, type Held, rowOf } from './boom-in';
+import { dressed, screens } from './finds';
+import { gameContent } from '../../content';
 import { LastResort } from './last-resort';
 import { type Hold, Openings, UPRIGHT } from './openings';
 import { type Seen, Through } from './through';
@@ -91,7 +95,7 @@ import {
   type TreeModel,
   twigs,
 } from './plants';
-import { farTrees, nearFirst, opaqueGrass, overShoulder, plainNear } from './flag';
+import { farTrees, nearFirst, showFinds, opaqueGrass, overShoulder, plainNear } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
 import { grove, type Tree, GIRTH, HIDES, YOUNG } from './grove';
 import { Spots } from './near';
@@ -196,6 +200,8 @@ export class LookTrial {
   private readonly farthest: number;
   private readonly air: LitAir | null = null;
   private barks: Block[] | null = null;
+  /** Hung cloth, which the beam's lit air ends at as it does at a trunk. */
+  private readonly screens: Block[] = [];
   private readonly lurker: Material;
 
   /** The sculpted player's shapes, to hand to the constructor. */
@@ -547,6 +553,7 @@ export class LookTrial {
     }
     yield;
     yield* this.leave(props);
+    if (showFinds()) yield* this.finds(props, FINDS);
     yield;
     this.hang(props);
     yield;
@@ -942,6 +949,47 @@ export class LookTrial {
     const waiting = watchers(TRAIL_LINE, this.trunks).map((o) => ({ ...o, size: 1 }));
     const far = { cell: 1, reach: 3, from: GONE, takes: 0.7 };
     this.scatter(this.lurker, [{ geometry: watcher(), until: 80 }], waiting, far);
+  }
+
+  /** Parts of the generated world's finds, each where it was placed, in this look's own surfaces. */
+  private *finds(
+    props: Material,
+    spots: readonly { part: string; x: number; z: number; yaw: number }[],
+  ): Parts {
+    const content = gameContent();
+    for (const { part, ...at } of spots) {
+      yield;
+      const def = content.get(PoiPartType, part);
+      if (!def) throw new Error(`No such part: ${part}`);
+      const [geometry, far] = [true, false].map((fine) => dressed(def.placeholder, fine)) as [
+        BufferGeometry,
+        BufferGeometry,
+      ];
+      const spot = { ...at, size: 1 };
+      this.hold(spot, whole([geometry, far]));
+      const reach = geometry.boundingSphere!.radius + geometry.boundingSphere!.center.length();
+      this.scatter(
+        props,
+        [
+          { geometry, until: 12 },
+          { geometry: far, until: this.gone(48) },
+        ],
+        [spot],
+        {
+          cell: 1,
+          reach,
+          keep: this.keep,
+          casters: [{ geometry: far, material: props, depth: this.gaps }],
+        },
+      );
+      // Grass grows up under what hangs clear of the ground, and through a hem that lies on it.
+      this.footprints.add(footprint([geometry], 0.12, 0.02), at.x, at.z, at.yaw);
+      this.standing.add(footprint([geometry], TALL), at.x, at.z, at.yaw);
+      this.left.push({ x: at.x, z: at.z, clear: def.blocker?.radius ?? 0.3 });
+      const [c, s] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+      for (const o of screens(def.placeholder))
+        this.screens.push({ x: at.x + o.x * c + o.z * s, z: at.z - o.x * s + o.z * c, r: o.r });
+    }
   }
 
   /**
@@ -1740,7 +1788,7 @@ export class LookTrial {
 
   /** The viewer's own flashlight, once aimed: from its lens along `aim` to `point`. */
   shine(lens: Vector3, aim: Vector3, point: Vector3, level: number): void {
-    if (!this.barks?.length) this.barks = this.stems();
+    if (!this.barks?.length) this.barks = [...this.stems(), ...this.screens];
     const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
     this.air?.update(lens, aim, reach, level * AIR * (1 - T.ltDay.value));
   }

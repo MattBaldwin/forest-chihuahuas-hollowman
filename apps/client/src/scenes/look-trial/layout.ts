@@ -218,3 +218,11 @@ export function groundHeight(x: number, z: number): number {
   h += 5 * smooth(52, 110, Math.hypot(x, z + 25));
   return h;
 }
+
+/** Finds beside the trail, by content ID: what worldgen places in a generated world. */
+export const FINDS: readonly { part: string; x: number; z: number; yaw: number }[] = [
+  { part: 'poi-part.leaning-tarp-pole', x: 0, z: -24, yaw: 1.5 },
+  { part: 'poi-part.hung-coat', x: 3.5, z: -17, yaw: -1.63 },
+  { part: 'poi-part.collapsed-tent', x: 7.5, z: -31, yaw: -0.68 },
+  { part: 'poi-part.coat-out-of-reach', x: 2, z: -34, yaw: 1.75 },
+];
