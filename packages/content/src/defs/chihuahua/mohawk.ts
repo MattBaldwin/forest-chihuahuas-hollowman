@@ -9,7 +9,7 @@ export default ChihuahuaType.define({
   description: 'A crest of bristling hair down its spine and no patience at all. It bites first.',
   baseStats: {
     health: 45,
-    damage: 10,
+    damage: 11,
     attackSpeed: 1.8,
     moveSpeed: 7.5,
     armor: 0,

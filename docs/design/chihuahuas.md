@@ -43,7 +43,7 @@ jobs and recipes are content IDs that their own issues define (`ability` #67, `c
 | Type | Health | Damage | Bites/s | Speed (m/s) | Armor | Sense (m) |
 | --- | --- | --- | --- | --- | --- | --- |
 | Standard | 60 | 6 | 1.4 | 6.5 | 2 | 14 |
-| Mohawk | 45 | 10 | 1.8 | 7.5 | 0 | 12 |
+| Mohawk | 45 | 11 | 1.8 | 7.5 | 0 | 12 |
 | Wick | 45 | 5 | 1.3 | 6.5 | 1 | 14 |
 | Puddle | 40 | 5 | 1.6 | 8 | 0 | 18 |
 | Moss | 50 | 4 | 1.2 | 6 | 1 | 13 |
