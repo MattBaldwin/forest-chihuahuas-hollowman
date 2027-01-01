@@ -131,7 +131,7 @@ import { coveredLift, easeLift, type PlayerShape, playerShape } from '../camera/
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
-import { placeTag, type TagKind } from '../camera/tag-place';
+import { placeTag, tagKeepOff, tipToRing, type TagKind } from '../camera/tag-place';
 import { downedTagAim } from '../camera/downed-aim';
 import {
   setPlayerBox,
@@ -652,6 +652,7 @@ export function createGameScene({
       safe: safeInsets(),
       ring: rect && bounds ? projectRing(ringBounds ?? bounds, width, height) : null,
       drawn: rect ? drawnTops : null,
+      thumbsTop: stickTop(),
     };
     const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
     const spot = placeTag(rect, layout, tagSize(), tagKind);
@@ -713,7 +714,15 @@ export function createGameScene({
       });
     if (DEBUG_HANDLES) {
       promptTargetOnScreen = rect ? { ...rect } : null;
-      tagInput = { rect: rect && { ...rect }, layout, size: tagSize(), spot };
+      // With the box the tag keeps off the thing (the end-to-end tests check against it).
+      tagInput = {
+        rect: rect && { ...rect },
+        layout,
+        size: tagSize(),
+        spot,
+        keepOff: rect && tagKeepOff(rect, layout),
+        toRing: !!rect && tipToRing(rect, layout.ring),
+      };
     }
   };
   /**
@@ -748,6 +757,11 @@ export function createGameScene({
     Math.abs(a.top - b.top) < 0.5 &&
     Math.abs(a.right - b.right) < 0.5 &&
     Math.abs(a.bottom - b.bottom) < 0.5;
+  // The top of the thumbs' row: the stick's drawn top (upright, no tag goes below it).
+  const stickTop = (): number | null => {
+    const el = document.querySelector<HTMLElement>('[data-testid="touch-stick"]');
+    return el ? el.getBoundingClientRect().top : null;
+  };
   const touchButtonBoxes = (): readonly ScreenRect[] => {
     const now = performance.now();
     // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
@@ -1451,7 +1465,11 @@ export function createGameScene({
         launch?.mode === 'SINGLE_PLAYER',
         location.search,
       );
-      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
+      // And one more, faded as a body lying on the ground: its depth twins are solid, another
+      // program (#397 blind review 1), which a downed teammate otherwise compiled in the fight.
+      const grounded = BODY_FRAMES.length * 2;
+      const frames = others ? [...BODY_FRAMES, ...BODY_FRAMES, BODY_FRAMES[0]!] : [];
+      const standIns = frames.map((bodyFrame, i) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
@@ -1468,6 +1486,7 @@ export function createGameScene({
         }
         look.applyTo(view.root);
         if (faded) {
+          if (i === grounded) view.character?.setGroundDepth(true);
           view.character?.setOpacity(0.5);
           // A downed teammate's outline (#296 round 12): its one hull program compiles here.
           view.character?.setOutline(WARM_OUTLINE);
@@ -1555,12 +1574,17 @@ export function createGameScene({
             // The downed teammate's ring drawn or not (0 or 1), for the torso spec (#397 blind review
             // of 6b8eaa8b, point 1: the same frame with and without it, to see it never shows
             // through the body).
-            downedRingOpacity: (v: number) =>
-              scene.traverse((o) => {
-                if (o.name !== 'downed-ground-ring') return;
-                const m = (o as { material?: { opacity: number } }).material;
-                if (m) m.opacity = v;
-              }),
+            // Held until released with `null`: the rings' own update would set it back the next
+            // frame, and their arc keeps shrinking, so it is held still as well.
+            downedRingOpacity: (v: number | null) => {
+              if (downedRings) downedRings.hold = v;
+            },
+            // A body drawn or not, for the same spec: it counts only the pixels the body covers
+            // (a spot near the head took in the ground, and the ring there, past it).
+            bodyShown: (id: EntityId, on: boolean) => {
+              const view = views.get(id);
+              if (view) view.root.visible = on;
+            },
           },
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {

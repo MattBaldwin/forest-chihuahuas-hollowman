@@ -152,10 +152,12 @@ describe('placeUseName sideways, armed, by the fire', () => {
   /** The box the name gets for a place, as the CSS draws it. */
   const drawn = (
     use: NameBox,
-    at: { place: string; width: number },
+    at: { place: string; width: number; shift?: number },
     n: { width: number; height: number },
   ) => {
     const w = Math.min(at.width, n.width);
+    // Above, slid inward by `shift` where the next button stands over Use's corner (#397 gate).
+    const dx = at.shift ?? 0;
     if (at.place === 'BESIDE') {
       const mid = (use.top + use.bottom) / 2;
       return {
@@ -166,9 +168,9 @@ describe('placeUseName sideways, armed, by the fire', () => {
       };
     }
     return {
-      left: use.right - w,
+      left: use.right - w + dx,
       top: use.top - USE_NAME_GAP - n.height,
-      right: use.right,
+      right: use.right + dx,
       bottom: use.top - USE_NAME_GAP,
     };
   };

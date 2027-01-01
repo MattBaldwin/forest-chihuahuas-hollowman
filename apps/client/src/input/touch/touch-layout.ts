@@ -664,8 +664,20 @@ export const USE_NAME_TALL = 56;
  */
 export const USE_NAME_LINES_MAX = 2;
 
-/** Where the name beside Use is drawn: beside it, above it, or not at all. */
-export type UseNamePlace = { place: 'BESIDE' | 'ABOVE' | 'NONE'; width: number };
+/**
+ * Where the name beside Use is drawn: beside it, above it, or not at all. `shift`: above Use, how
+ * far it slid from flush with Use's outer side, px (negative: left).
+ */
+export type UseNamePlace = {
+  place: 'BESIDE' | 'ABOVE' | 'NONE';
+  width: number;
+  shift?: number;
+};
+
+/** The step the name above Use slides inward by, looking for a clear spot, px. */
+export const USE_NAME_SLIDE = 2;
+/** Slid, the room the name above Use keeps from the other buttons, px. */
+export const USE_NAME_SLIDE_GAP = 6;
 
 const crosses = (a: NameBox, b: NameBox): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -737,13 +749,20 @@ export function placeUseName(
   const w = Math.min(natural.width, USE_NAME_MAX);
   const h = natural.width > USE_NAME_MAX ? Math.max(natural.height, USE_NAME_TALL) : natural.height;
   const bottom = use.top - USE_NAME_GAP;
-  const left = mirror ? use.left : use.right - w;
-  if (
-    !(oneLine && natural.width > USE_NAME_MAX) &&
-    fits(USE_NAME_MAX) &&
-    clear({ left, top: bottom - h, right: left + w, bottom })
-  ) {
-    return { place: 'ABOVE', width: USE_NAME_MAX };
+  if (!(oneLine && natural.width > USE_NAME_MAX) && fits(USE_NAME_MAX)) {
+    // Over Use, flush with its outer side; else slid inward (#397 gate on 1f5dc754: at 667 by
+    // the fire, armed, the arc's next button stood over Use's inner corner and the ring beside
+    // it, so the fire went unnamed) while the name still covers Use's middle.
+    const centre = (use.left + use.right) / 2;
+    const start = mirror ? use.left : use.right - w;
+    const end = mirror ? centre : centre - w;
+    const step = mirror ? USE_NAME_SLIDE : -USE_NAME_SLIDE;
+    for (let left = start; mirror ? left <= end : left >= end; left += step) {
+      // Slid, it keeps `USE_NAME_SLIDE_GAP` off the button it slid away from.
+      const g = left === start ? 0 : USE_NAME_SLIDE_GAP;
+      if (clear({ left: left - g, top: bottom - h, right: left + w + g, bottom }))
+        return { place: 'ABOVE', width: USE_NAME_MAX, shift: left - start };
+    }
   }
   return { place: 'NONE', width: max };
 }

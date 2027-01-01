@@ -418,7 +418,8 @@
   bottom: calc(100% + 8px);
   right: 0;
   left: auto;
-  translate: none;
+  /* Slid inward where the arc's next button stands over Use's inner corner (#397). */
+  translate: var(--use-name-shift, 0) 0;
 }
 
 [data-mirror='true'] .button .useName[data-place='above'] {

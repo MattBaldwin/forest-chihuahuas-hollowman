@@ -832,6 +832,9 @@ function UseName({
           }
         }
         hug(el, at.width);
+        const shift = at.place === 'ABOVE' && at.shift ? `${at.shift}px` : '';
+        if (el.style.getPropertyValue('--use-name-shift') !== shift)
+          el.style.setProperty('--use-name-shift', shift);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');

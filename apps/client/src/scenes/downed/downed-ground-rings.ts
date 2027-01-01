@@ -141,6 +141,12 @@ export class DownedGroundRings {
     };
   }
 
+  /**
+   * Tests only (#397 gate on 1f5dc754): hold every ring at this opacity, and its arc where it is,
+   * until released with `null`, so two shots of one frame differ by the ring alone.
+   */
+  hold: number | null = null;
+
   /** The rings shown, by entity (tests and debug handles). */
   get shown(): readonly number[] {
     return [...this.rings.keys()];
@@ -164,9 +170,9 @@ export class DownedGroundRings {
         this.rings.set(spec.entityId, ring);
       }
       ring.mesh.visible = true;
-      ring.material.opacity = spec.opacity;
+      ring.material.opacity = this.hold ?? spec.opacity;
       this.place(ring, spec, camera);
-      this.paint(ring, spec.left, spec.urgent);
+      if (this.hold === null || !ring.shown) this.paint(ring, spec.left, spec.urgent);
     }
   }
 

@@ -316,6 +316,19 @@ for (const [name, device] of [
             [(cx + 3 * hx) / 4, (cy + 3 * hy) / 4],
           ];
         });
+        // The game held still while the shots are taken: no time passes (the camera settling
+        // after the turn, the body's breath) and the fire's flicker is pinned. Left running, the
+        // first shot differed from the three after it (a pixel's red 98, 93, 94, 95: on, off, on,
+        // off), which read as the ring (#397 gate on 1f5dc754).
+        await page.evaluate(() =>
+          Object.assign(window, { __FCH_HOLD__: true, __FCH_STEADY_LIGHTS__: true }),
+        );
+        // The first shot is of a held frame: on a software renderer a frame takes longer than
+        // the waits below, and a shot of the frame before the hold differed in most pixels.
+        const drawn = () =>
+          page.evaluate(() => (window as unknown as { __FCH_FRAMES__(): number }).__FCH_FRAMES__());
+        const from = await drawn();
+        await expect.poll(drawn, { timeout: 20_000 }).toBeGreaterThanOrEqual(from + 2);
         // The game alone: every page element hidden but the canvas.
         const hide = await page.addStyleTag({
           content:
@@ -324,10 +337,11 @@ for (const [name, device] of [
         await page.waitForTimeout(100);
         // Each spot with the ring drawn, then the same frame with it hidden: behind a body at
         // 0.88 it showed as a faint pink shift (red and blue up, green not), not as pure pink.
-        const ring = (v: number) =>
+        // The ring held at 0 or 1 (and its arc held still) until released with null.
+        const ring = (v: number | null) =>
           page.evaluate(async (o) => {
             (
-              window as unknown as { __FCH_TAGS__: { downedRingOpacity(v: number): void } }
+              window as unknown as { __FCH_TAGS__: { downedRingOpacity(v: number | null): void } }
             ).__FCH_TAGS__.downedRingOpacity(o);
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
           }, v);
@@ -348,6 +362,7 @@ for (const [name, device] of [
           );
         // Ring on, off, on, off: a pixel counts only where both "on" shots agree and both "off"
         // shots agree (a swinging arm over the spot between shots is not the ring).
+        await ring(1);
         const on = await clips();
         await ring(0);
         const off = await clips();
@@ -355,10 +370,33 @@ for (const [name, device] of [
         const again = await clips();
         await ring(0);
         const offAgain = await clips();
-        await ring(1);
+        // And with the body hidden: a pixel counts only where the body is drawn (a spot by the
+        // head took in the ground past it, where the ring rightly shows; #397 gate on 1f5dc754).
+        const bodyShown = (on: boolean) =>
+          page.evaluate(async (on) => {
+            const w = window as unknown as {
+              __FCH__: {
+                game: {
+                  getState(): {
+                    entities: Record<string, { kind?: string }>;
+                    localEntityId?: number | null;
+                  };
+                };
+              };
+              __FCH_TAGS__: { bodyShown(id: number, on: boolean): void };
+            };
+            const s = w.__FCH__.game.getState();
+            for (const [id, e] of Object.entries(s.entities))
+              if (+id !== s.localEntityId && e.kind === 'PLAYER') w.__FCH_TAGS__.bodyShown(+id, on);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          }, on);
+        await bodyShown(false);
+        const bare = await clips();
+        await bodyShown(true);
+        await ring(null);
         for (const [k, [sx, sy]] of shown.entries()) {
           const shift = await page.evaluate(
-            async ([a, b, c2, d2]) => {
+            async ([a, b, c2, d2, e2]) => {
               const read = async (b64: string) => {
                 const img = new Image();
                 img.src = `data:image/png;base64,${b64}`;
@@ -370,11 +408,12 @@ for (const [name, device] of [
                 g.drawImage(img, 0, 0);
                 return g.getImageData(0, 0, c.width, c.height).data;
               };
-              const [p, q, p2, q2] = [
+              const [p, q, p2, q2, bareGround] = [
                 await read(a!),
                 await read(b!),
                 await read(c2!),
                 await read(d2!),
+                await read(e2!),
               ];
               const same = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number) =>
                 Math.abs(x[i]! - y[i]!) < 5 &&
@@ -384,19 +423,26 @@ for (const [name, device] of [
               for (let i = 0; i < p.length; i += 4) {
                 // Both "on" shots alike and both "off" shots alike: nothing moved over it.
                 if (!same(p, p2, i) || !same(q, q2, i)) continue;
-                const dr = p[i]! - q[i]!;
-                const dg = p[i + 1]! - q[i + 1]!;
-                const db = p[i + 2]! - q[i + 2]!;
-                // Toward the ring's pink (240, 116, 111): red and blue up, well over green (a
-                // flicker of the fire's warm light lifts red and green together).
-                // Measured (#397 blind review of 6b8eaa8b, point 1): through the 0.88 body the
-                // ring lifted a torso pixel by up to (6, 2, 4); drawn after the body's depth,
-                // never more than (2, 1, 1).
-                if (dr >= 4 && db >= 2 && dr - dg >= 3) n++;
+                // The body is drawn here: hiding it changes the pixel.
+                if (same(q, bareGround, i)) continue;
+                const lifted = (x: Uint8ClampedArray, y: Uint8ClampedArray) => {
+                  const dr = x[i]! - y[i]!;
+                  const dg = x[i + 1]! - y[i + 1]!;
+                  const db = x[i + 2]! - y[i + 2]!;
+                  // Toward the ring's pink (240, 116, 111): red and blue up, well over green (a
+                  // flicker of the fire's warm light lifts red and green together).
+                  // Measured (#397 blind review of 6b8eaa8b, point 1): through the 0.88 body the
+                  // ring lifted a torso pixel by up to (6, 2, 4); drawn after the body's depth,
+                  // never more than (2, 1, 1).
+                  return dr >= 4 && db >= 2 && dr - dg >= 3;
+                };
+                // The ring shows steadily, in both pairs: one shot alone lifted a pixel by 4 once
+                // while the ring stayed on (#397 gate on 1f5dc754).
+                if (lifted(p, q) && lifted(p2, q2)) n++;
               }
               return n;
             },
-            [on[k], off[k], again[k], offAgain[k]] as const,
+            [on[k], off[k], again[k], offAgain[k], bare[k]] as const,
           );
           checked++;
           expect(
@@ -405,6 +451,9 @@ for (const [name, device] of [
           ).toBe(0);
         }
         await hide.evaluate((el) => (el as Element).remove());
+        await page.evaluate(() =>
+          Object.assign(window, { __FCH_HOLD__: false, __FCH_STEADY_LIGHTS__: false }),
+        );
       }
       note(`${name}: ${checked} torso spots checked`);
       expect(checked, 'the torso was checked with the ring drawn').toBeGreaterThan(2);

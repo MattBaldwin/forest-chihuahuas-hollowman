@@ -715,3 +715,42 @@ describe('a tip ends on what is drawn, never on the grass over it (#397 blind re
     }
   });
 });
+
+describe('#397 gate on 1f5dc754: upright, a tag never sinks into the thumbs row', () => {
+  // The use-name e2e frame, scaled: the battery at the feet, level with its ring the long name's
+  // tag ended 0.1 pt under the stick's top (the ring stood 1.6 pt lower once it lay on the ground).
+  const LONG = { width: 108, height: 46 };
+  const target = { left: 130.1, top: 606.3, right: 189.7, bottom: 669.9 };
+  const ring = { x: 161.7, y: 652, rx: 38.9 };
+  const layout: TagLayout = {
+    width: 390,
+    height: 844,
+    crosshairY: 363.1,
+    portrait: true,
+    touch: true,
+    keepClear: [
+      { left: 28, top: 674, right: 142, bottom: 788 }, // the stick's ring
+      { left: 286, top: 684, right: 370, bottom: 768 }, // Use, in the corner
+    ],
+    player: { left: 123.3, top: 441.4, right: 192.9, bottom: 658.8 },
+    safe: { top: 47, right: 0, bottom: 34, left: 0 },
+    ring,
+  };
+
+  it('without the row, level with the ring, it sinks below the stick top', () => {
+    const s = placeTag(target, layout, LONG)!;
+    expect(s.top + s.height).toBeGreaterThan(674);
+  });
+
+  it("with the row, it stands above the stick's top, still beside the ring", () => {
+    const s = placeTag(target, { ...layout, thumbsTop: 674 }, LONG);
+    expect(s, 'a tag, not the name on Use').not.toBeNull();
+    expect(s!.top + s!.height).toBeLessThanOrEqual(674);
+  });
+
+  it('sideways the row does not apply', () => {
+    const wide: TagLayout = { ...side, thumbsTop: 100 };
+    const s = placeTag({ left: 560, top: 250, right: 660, bottom: 320 }, wide, SIZE)!;
+    expect(s.top + s.height).toBeGreaterThan(100);
+  });
+});

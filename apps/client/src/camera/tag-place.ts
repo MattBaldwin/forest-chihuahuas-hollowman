@@ -42,6 +42,12 @@ export interface TagLayout extends PromptLayout {
    * review of 8bf8fb88: close up, "Dry reeds" ended on grass over the seed heads).
    */
   drawn?: readonly number[] | null;
+  /**
+   * The top of the thumbs' row (the stick's drawn top), CSS px. Upright on a touch screen no tag
+   * goes below it (#296 round 7: a long name never sits between the thumbs; #397 gate on
+   * 1f5dc754: level with a ring at the feet, the tag's bottom had sunk 0.1 px into that row).
+   */
+  thumbsTop?: number | null;
 }
 /*
  * `ring.ry`: half the ring's drawn height (to its front edge), CSS px (#296 round 10 review: a
@@ -133,7 +139,7 @@ function tipOver(left: number, w: number, aimX: number): number {
   return Math.min(root + reach, Math.max(root - reach, aimX));
 }
 
-function tipToRing(
+export function tipToRing(
   target: ScreenRect,
   ring: TagLayout['ring'],
 ): ring is NonNullable<TagLayout['ring']> & { rx: number; ry: number } {
@@ -162,6 +168,21 @@ const grow = (r: Box, by: number): Box => ({
   bottom: r.bottom + by,
 });
 
+/**
+ * The part of the thing a tag keeps off, CSS px: its drawn box, grown by `BODY_GAP`. A thing whose
+ * tag points into its ring keeps the tag off only what stands below the ring's keep-clear line (a
+ * log's branch stub, a pile's stick tips, may lie under the tag: #397 blind review of 6b8eaa8b,
+ * point 4). Exported for the end-to-end check of the same rule.
+ */
+export function tagKeepOff(target: ScreenRect, l: TagLayout): Box {
+  return tipToRing(target, l.ring)
+    ? {
+        ...grow(target, BODY_GAP),
+        top: Math.max(target.top - BODY_GAP, l.ring.y - l.ring.ry - RING_CLEAR),
+      }
+    : grow(target, BODY_GAP);
+}
+
 /** Everything the tag keeps clear of, as boxes. */
 export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
   const cx = l.crosshairX ?? l.width / 2;
@@ -172,14 +193,7 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
       right: cx + AIM_CLEAR,
       bottom: l.crosshairY + AIM_CLEAR,
     },
-    // A thing whose tag points into its ring keeps the tag off only what stands below the ring's
-    // keep-clear line (a log's branch stub may lie under the tag).
-    tipToRing(target, l.ring)
-      ? {
-          ...grow(target, BODY_GAP),
-          top: Math.max(target.top - BODY_GAP, l.ring.y - l.ring.ry - RING_CLEAR),
-        }
-      : grow(target, BODY_GAP),
+    tagKeepOff(target, l),
   ];
   const ring = l.ring;
   if (ring && ring.rx !== undefined && ring.ry !== undefined) {
@@ -334,7 +348,10 @@ export function placeTag(
   const band = promptBand({ ...l, keepClear: [] });
   const inset = l.safe ?? { top: 0, right: 0, bottom: 0, left: 0 };
   const top = Math.max(band.top, inset.top + EDGE);
-  const bottom = l.height - inset.bottom - EDGE;
+  const bottom = Math.min(
+    l.height - inset.bottom - EDGE,
+    l.portrait && l.touch && l.thumbsTop != null ? l.thumbsTop : Infinity,
+  );
   const leftEdge = inset.left + EDGE;
   const rightEdge = l.width - inset.right - EDGE;
   const obstacles = tagObstacles(target, l);
