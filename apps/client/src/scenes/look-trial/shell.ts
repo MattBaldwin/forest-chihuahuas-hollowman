@@ -168,7 +168,7 @@ const LEAST = 0.02;
  * How far behind the start of the picture what lies before it is set (m). What is in between shows,
  * as a stripe where one looks along the plane.
  */
-const BEHIND = 0.0003;
+const BEHIND = 0.001;
 /** A side of a building the camera is outside of: outside is where x·a + z·b > k. */
 export type Side = readonly [a: number, b: number, k: number];
 /** Whether all lines of sight, given by the picture's corners, get to a level plane soon enough. */
@@ -176,7 +176,7 @@ export function reaches(from: { nx: number; nz: number }, corners: readonly P3[]
   return corners.every(([x, , z]) => from.nx * x + from.nz * z > SHALLOW);
 }
 /** The least share of a line of sight that leads towards the plane. */
-const SHALLOW = 0.05;
+const SHALLOW = 0.35;
 
 /**
  * The wood stands where these pieces go on outside the building. Seen from the eye they look the
