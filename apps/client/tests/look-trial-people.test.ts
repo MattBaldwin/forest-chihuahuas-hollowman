@@ -85,7 +85,7 @@ function stand(who: LoadedRig, x = 0, z = 0) {
 }
 
 /** How high over the ground the lowest point of each part of the drawn body is. */
-function lowest(root: Object3D): Record<string, number> {
+function lowest(root: Object3D, ground = bank): Record<string, number> {
   const low: Record<string, number> = {};
   const v = new Vector3();
   root.traverse((o) => {
@@ -98,7 +98,7 @@ function lowest(root: Object3D): Record<string, number> {
       const w = [0, 1, 2, 3].map((k) => skinWeight!.getComponent(i, k));
       const bone = skinIndex!.getComponent(i, w.indexOf(Math.max(...w)));
       const part = mesh.skeleton.bones[bone]!.name;
-      low[part] = Math.min(low[part] ?? 9, v.y - bank(v.x, v.z));
+      low[part] = Math.min(low[part] ?? 9, v.y - ground(v.x, v.z));
     }
   });
   return low;
@@ -391,6 +391,28 @@ describe('the new people in play (#326)', () => {
         const first = was.get(name) ?? p.clone();
         was.set(name, first);
         expect(p.distanceTo(first), `${name} at ${i}`).toBeLessThan(0.05);
+      }
+    }
+  });
+
+  // (The skin as it is drawn: the joints in it say nothing of how thick a hand is.)
+  it.each([
+    ['level ground', () => 0, 0.01],
+    ['a bank', bank, 0.04],
+  ] as const)('lies with the edge of each drawn hand on %s', (_, ground, over) => {
+    standOn(ground);
+    onTestFinished(() => standOn(bank));
+    const { view, live } = stand(rigs.player);
+    live(1, {});
+    live(3, { action: 'DEFEATED' });
+    for (let i = 0; i < 3; i++) {
+      live(1, { action: 'DEFEATED' });
+      const low = Object.entries(lowest(view.body, ground));
+      for (const side of ['L', 'R']) {
+        const hand = low.filter(([part]) => /^(Hand|Thumb|Index|Middle|Ring|Pinky)/.test(part));
+        const least = Math.min(...hand.filter(([part]) => part.endsWith(side)).map(([, v]) => v));
+        expect(least, `${side} at ${i}`).toBeGreaterThan(-0.015);
+        expect(least, `${side} at ${i}`).toBeLessThan(over);
       }
     }
   });
