@@ -14,7 +14,7 @@ import { worldForSeed } from '../src/world';
  * PLAYABLE_BUILD wave options). Out in the dark anywhere, the first rush comes within 45 s on
  * night one and 25 s from night two on. Killed out there, a player wakes by the fire to the
  * peace the death rules give (#394: nobody goes for them for `peaceSeconds`); with the fire gone
- * out, the night finds them after it. The flat-ground cases: the sim's
+ * out, the night finds them after it, as fast as out in the dark on any night but the first. The flat-ground cases: the sim's
  * night-hunt.test.ts.
  */
 const TPS = 20;
@@ -100,32 +100,38 @@ describe('out of the light on the playable ground, the night hunts you (#482)', 
     },
   );
 
-  it('killed 17 m out, she wakes by the fire gone out: peace, then the night finds her', () => {
-    const { sim, ann } = night(2, 'real-wake');
-    const peace = gameContent().require(DeathRulesType, 'death-rules.player').peaceSeconds;
-    let seq = 0;
-    let woke: number | null = null;
-    let during = 0;
-    let first: number | null = null;
-    for (let t = 0; t < 300 * TPS && first === null; t++) {
-      // Out 17 m until she is down; then she lies and wakes where the rules put her.
-      if (woke === null) {
-        sim.campfire!.setFuel(sim.campfire!.state().fuelMax);
-        if (!sim.snapshot().entities[ann]?.player?.downed) stand(sim, 17, Math.PI / 2);
-      } else sim.campfire!.setFuel(0);
-      for (const e of step(sim, ++seq)) {
-        if (e.type === 'PLAYER_RESPAWNED' && e.entityId === ann) woke = t / TPS;
-        if (woke === null || t / TPS <= woke) continue;
-        const hit =
-          (e.type === 'RUSH_STARTED' && e.targetId === ann && !e.answer) ||
-          (e.type === 'ENTITY_DAMAGED' && e.entityId === ann);
-        if (!hit) continue;
-        if (t / TPS - woke < peace) during++;
-        else first ??= t / TPS;
+  // After the peace: from night two on within 25 s (one sent away by mercy is replaced as it
+  // ends); on night one, with all lost and no fire, later: within 45 s.
+  it.each([1, 2])(
+    'night %i: killed 17 m out, she wakes by the fire gone out: peace, then the night finds her in time',
+    (n) => {
+      const { sim, ann } = night(n, `real-wake-${n}`);
+      const peace = gameContent().require(DeathRulesType, 'death-rules.player').peaceSeconds;
+      let seq = 0;
+      let woke: number | null = null;
+      let during = 0;
+      let first: number | null = null;
+      for (let t = 0; t < 300 * TPS && first === null; t++) {
+        // Out 17 m until she is down; then she lies and wakes where the rules put her.
+        if (woke === null) {
+          sim.campfire!.setFuel(sim.campfire!.state().fuelMax);
+          if (!sim.snapshot().entities[ann]?.player?.downed) stand(sim, 17, Math.PI / 2);
+        } else sim.campfire!.setFuel(0);
+        for (const e of step(sim, ++seq)) {
+          if (e.type === 'PLAYER_RESPAWNED' && e.entityId === ann) woke = t / TPS;
+          if (woke === null || t / TPS <= woke) continue;
+          const hit =
+            (e.type === 'RUSH_STARTED' && e.targetId === ann && !e.answer) ||
+            (e.type === 'ENTITY_DAMAGED' && e.entityId === ann);
+          if (!hit) continue;
+          if (t / TPS - woke < peace) during++;
+          else first ??= t / TPS;
+        }
       }
-    }
-    expect(woke, 'she was killed and woke').not.toBeNull();
-    expect(during, 'nobody went for her in her peace').toBe(0);
-    expect(first, 'the night found her').not.toBeNull();
-  });
+      expect(woke, 'she was killed and woke').not.toBeNull();
+      expect(during, 'nobody went for her in her peace').toBe(0);
+      expect(first, 'the night found her').not.toBeNull();
+      expect(first! - woke! - peace).toBeLessThanOrEqual(within(n));
+    },
+  );
 });

@@ -29,6 +29,9 @@ function harness(rules: Partial<MarkRulesDef['waves']>) {
     left: 300,
     spawned: [] as number[],
     dead: new Set<number>(),
+    /** The tick a player's peace ends (#394), and whether one is down. */
+    peace: null as number | null,
+    down: false,
   };
   let next = 100;
   const w = createWaves({
@@ -67,13 +70,15 @@ function harness(rules: Partial<MarkRulesDef['waves']>) {
     alive: (eid) => !h.dead.has(eid),
     exists: () => true,
     position: () => ({ x: 50, z: 0 }),
+    peaceEnds: () => (h.peace !== null && h.peace > t ? h.peace : null),
+    anyDown: () => h.down,
   });
   let t = 0;
   const run = (seconds: number) => {
     for (let i = 0; i < Math.round(seconds * TPS); i++) w.spawner(t++);
   };
   const living = () => w.members().filter((e) => !h.dead.has(e)).length;
-  return { h, w, run, living };
+  return { h, w, run, living, now: () => t };
 }
 
 const REPLACE = {
@@ -144,6 +149,66 @@ describe('one of the wave killed is replaced (#482)', () => {
       run(10);
     }
     expect(waits.map((x) => Math.round(x))).toEqual([30, 40, 50]);
+  });
+
+  it('one sent away by mercy: from night two on another sets out as the peace ends', () => {
+    const { h, w, run, now } = harness({ replace: REPLACE });
+    h.night = 2;
+    run(1);
+    h.phase = 'NIGHT';
+    run(30);
+    // She is put down; mercy sends the one who did it away; she lies 20 s, then wakes to 45 s of peace.
+    h.down = true;
+    w.sentAway(h.spawned[0]!, now());
+    run(20);
+    expect(h.spawned.length).toBe(2);
+    h.down = false;
+    h.peace = now() + 45 * TPS;
+    run(44);
+    expect(h.spawned.length).toBe(2);
+    run(2 + WAVES.spawnEverySeconds);
+    // It is still walking off (alive): the one coming is in its place all the same.
+    expect(h.spawned.length).toBe(3);
+  });
+
+  it('on night one later and one at a time, within 45 s of the peace ending', () => {
+    // Three at nightfall, so that one at a time shows.
+    const { h, w, run, now } = harness({ replace: REPLACE, atLeastByNight: [3, 3, 3] });
+    h.night = 1;
+    h.phase = 'NIGHT';
+    run(31);
+    h.down = true;
+    const sent = h.spawned.slice();
+    for (const e of sent) w.sentAway(e, now());
+    run(20);
+    h.down = false;
+    const end = now() + 45 * TPS;
+    h.peace = end;
+    const at: number[] = [];
+    for (let s = 0; s < 200 * TPS; s++) {
+      const before = h.spawned.length;
+      run(1 / TPS);
+      if (h.spawned.length > before) at.push((now() - end) / TPS);
+    }
+    expect(sent.length).toBe(3);
+    expect(at.length).toBe(sent.length);
+    expect(at[0]!).toBeGreaterThanOrEqual(REPLACE.firstNightSlower);
+    expect(at[0]!).toBeLessThanOrEqual(REPLACE.afterSeconds[0] + WAVES.spawnEverySeconds);
+    for (let i = 1; i < at.length; i++)
+      expect(at[i]! - at[i - 1]!).toBeGreaterThanOrEqual(REPLACE.afterSeconds[0]);
+  });
+
+  it('one sent away and no peace follows (brought up again): replaced as if killed', () => {
+    const { h, w, run, now } = harness({ replace: REPLACE });
+    h.night = 2;
+    run(1);
+    h.phase = 'NIGHT';
+    run(30);
+    w.sentAway(h.spawned[0]!, now());
+    run(44);
+    expect(h.spawned.length).toBe(2);
+    run(REPLACE.afterSeconds[0] + REPLACE.afterSeconds[1] + WAVES.spawnEverySeconds);
+    expect(h.spawned.length).toBe(3);
   });
 
   it('none without the rule', () => {

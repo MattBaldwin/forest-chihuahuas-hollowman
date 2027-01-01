@@ -121,7 +121,8 @@ describe('the dog by the fire, from scratch (#481)', () => {
         const rx = p.x - (after.x - fx * 4.8);
         const rz = p.z - (after.z - fz * 4.8);
         const along = rx * fx + rz * fz;
-        if (along > 2 && Math.abs(rz * fx - rx * fz) / along < Math.tan((17 * Math.PI) / 180)) seen++;
+        if (along > 2 && Math.abs(rz * fx - rx * fz) / along < Math.tan((17 * Math.PI) / 180))
+          seen++;
         all++;
         // Stuck: further than it runs from its owner, and no nearer than it has been.
         if (gap > 6 && gap >= nearestAway - 0.05) stuck++;
@@ -132,7 +133,8 @@ describe('the dog by the fire, from scratch (#481)', () => {
     }
     expect(walked).toBeGreaterThan(200);
     expect(far).toBeLessThan(KEEPS_WITHIN);
-    const tenth = (xs: number[]) => [...xs].sort((a, b) => a - b)[Math.floor(0.9 * (xs.length - 1))]!;
+    const tenth = (xs: number[]) =>
+      [...xs].sort((a, b) => a - b)[Math.floor(0.9 * (xs.length - 1))]!;
     expect(tenth(gaps.walk)).toBeLessThanOrEqual(MOSTLY_WITHIN.walk);
     expect(tenth(gaps.run)).toBeLessThanOrEqual(MOSTLY_WITHIN.run);
     expect(seen / all).toBeGreaterThanOrEqual(IN_PICTURE);

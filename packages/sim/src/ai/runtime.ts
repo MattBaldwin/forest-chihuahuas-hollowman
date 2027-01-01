@@ -217,6 +217,8 @@ export interface AiRuntime {
   atPeace(eid: number): boolean;
   /** Enemies neither see nor hear player `eid` until `untilTick`, or until they strike (#394). */
   letBe(eid: number, untilTick: number): void;
+  /** When the last peace any player has now ends, a tick (#482); null if nobody is at peace. */
+  peaceEnds(): number | null;
   /** A noise enemies can hear (#44): lures (#41) and anything else that makes one. */
   emitNoise(x: number, y: number, z: number, radius: number, source: number | null): void;
   /**
@@ -2087,6 +2089,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     letBe(eid, untilTick) {
       if (untilTick > tickNow) peace.set(eid, untilTick);
       else peace.delete(eid);
+    },
+    peaceEnds() {
+      let end: number | null = null;
+      for (const until of peace.values())
+        if (until > tickNow && (end === null || until > end)) end = until;
+      return end;
     },
     lead(eid, leader, follow) {
       const b = brains.get(eid);

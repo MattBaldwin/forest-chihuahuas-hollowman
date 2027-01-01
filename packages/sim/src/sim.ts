@@ -2405,6 +2405,8 @@ export function createSim(options: SimOptions): Sim {
       exists: (eid) => ai.has(eid),
       position: (eid) =>
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+      peaceEnds: () => ai.peaceEnds(),
+      anyDown: () => upPlayers().some((p) => !p.up),
     });
     ai.useSpawner(waves.spawner);
   }
@@ -2441,6 +2443,7 @@ export function createSim(options: SimOptions): Sim {
           spawnedByZone.delete(eid);
           sim.despawnCombatant(eid);
         },
+        sentAway: (eid, tick) => waves?.sentAway(eid, tick),
       }),
     );
   }

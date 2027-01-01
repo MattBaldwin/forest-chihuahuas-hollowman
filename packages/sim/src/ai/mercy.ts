@@ -28,6 +28,8 @@ export interface MercyDeps {
   readonly walkable: (x: number, z: number, maxDepth: number) => boolean;
   readonly watched: (x: number, z: number) => boolean;
   readonly despawn: (eid: number) => void;
+  /** Told of each it sends away (#482: the night's wave replaces it). */
+  readonly sentAway?: (eid: number, tick: number) => void;
 }
 
 /**
@@ -49,7 +51,7 @@ export function createMercy(deps: MercyDeps): (tick: number) => void {
     if (rules.peaceSeconds > 0) woken.push(e.entityId);
   });
 
-  const send = (eid: number) => {
+  const send = (eid: number, tick: number) => {
     const p = deps.position(eid);
     const def = deps.enemy(eid);
     if (!p || !def || !deps.roams(eid)) return;
@@ -57,10 +59,11 @@ export function createMercy(deps: MercyDeps): (tick: number) => void {
     const to = wayOut(camp, p, far, (x, z) => deps.walkable(x, z, def.ai.maxWadeDepth));
     ai.sendAway(eid, to.x, to.z);
     leaving.add(eid);
+    deps.sentAway?.(eid, tick);
   };
 
   return (tick) => {
-    for (const player of beaten.splice(0)) for (const eid of ai.after(player)) send(eid);
+    for (const player of beaten.splice(0)) for (const eid of ai.after(player)) send(eid, tick);
     for (const player of woken.splice(0)) {
       ai.letBe(player, tick + Math.round(rules.peaceSeconds / deps.dt));
       atPeace.add(player);
@@ -68,7 +71,7 @@ export function createMercy(deps: MercyDeps): (tick: number) => void {
     if (atPeace.size > 0 && tick % looks === 0) {
       for (const player of atPeace) {
         if (!ai.atPeace(player)) atPeace.delete(player);
-        else for (const eid of ai.after(player, TURNS_OFF)) send(eid);
+        else for (const eid of ai.after(player, TURNS_OFF)) send(eid, tick);
       }
     }
     if (leaving.size === 0) return;

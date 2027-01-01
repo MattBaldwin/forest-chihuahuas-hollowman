@@ -100,6 +100,10 @@ export interface WaveDeps {
   readonly alive: (eid: number) => boolean;
   readonly exists: (eid: number) => boolean;
   readonly position: (eid: number) => { x: number; z: number } | null;
+  /** When the last peace a player has now ends, a tick (#394); null if nobody is at peace. */
+  readonly peaceEnds?: () => number | null;
+  /** Whether a player is down now. */
+  readonly anyDown?: () => boolean;
 }
 
 export interface WaveRuntime {
@@ -109,6 +113,12 @@ export interface WaveRuntime {
   queued(): readonly string[];
   /** The wave's enemies in the world, living or not. */
   members(): readonly number[];
+  /**
+   * Mercy sent `eid` away from a beaten player (#394). At night a member sent away is replaced
+   * (#482): from night two on, one sets out as the player's peace ends; on night one later, and
+   * one at a time.
+   */
+  sentAway(eid: number, tick: number): void;
 }
 
 /** Tries for a spawn point per spawn. */
@@ -141,6 +151,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
 
   /** Replacements due (#482): the tick each sets out on. */
   let due: number[] = [];
+  /** Members sent away by mercy, not yet given a time to be replaced: the tick each was sent. */
+  let owed: number[] = [];
   /** Those of the wave counted as killed, and how many were replaced tonight. */
   const fallen = new Set<number>();
   let replaced = 0;
@@ -152,6 +164,7 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     extra = 0;
     planned = 0;
     due = [];
+    owed = [];
     fallen.clear();
     replaced = 0;
     wanted = 0;
@@ -172,6 +185,37 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     const wait =
       lo + rng.next() * Math.max(0, hi - lo) + (firstNight ? r.firstNightSlower * replaced : 0);
     due.push(tick + Math.round(wait / deps.dt));
+  };
+
+  /**
+   * Those sent away by mercy get their time once the beaten player's peace is known: from night
+   * two on they set out as it ends; on night one `firstNightSlower` after it at the soonest, and
+   * each further one `afterSeconds` after the one before. With no peace to wait for (someone
+   * brought them up again) and nobody down, as if killed.
+   */
+  const settleOwed = (tick: number) => {
+    const r = rules.replace;
+    if (!r || owed.length === 0) return;
+    const end = deps.peaceEnds?.() ?? null;
+    const [lo, hi] = r.afterSeconds;
+    const firstNight = Math.max(1, deps.night?.() ?? 1) === 1;
+    const still: number[] = [];
+    let after = end ?? tick;
+    for (const sent of owed) {
+      if (replaced + due.length >= Math.round(wanted * r.mostTimes)) break;
+      if (end !== null) {
+        if (!firstNight) due.push(end);
+        else {
+          const wait = r.firstNightSlower + rng.next() * Math.max(0, lo - r.firstNightSlower);
+          after += Math.round(wait / deps.dt);
+          due.push(after);
+          after += Math.round(lo / deps.dt);
+        }
+      } else if (tick - sent >= Math.round(hi / deps.dt) && !(deps.anyDown?.() ?? false))
+        replaceLater(tick);
+      else still.push(sent);
+    }
+    owed = still;
   };
 
   /** A point it may appear at: out of sight, beyond every light, away from anyone out there. */
@@ -251,11 +295,13 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
         fallen.add(eid);
         replaceLater(tick);
       }
+      settleOwed(tick);
       const late = (deps.nightLeft?.() ?? Infinity) <= rules.replace.notInLastSeconds;
       if (late) due = [];
       else if (due.length > 0) {
+        // One sent away and still walking off is no longer of it.
         let living = 0;
-        for (const eid of members) if (deps.alive(eid)) living++;
+        for (const eid of members) if (deps.alive(eid) && !fallen.has(eid)) living++;
         // Up to the wave's count: never more of it about at once than the night brought. One
         // that cannot come yet waits for room.
         due.sort((a, b) => a - b);
@@ -289,5 +335,11 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     spawner,
     queued: () => queue,
     members: () => [...members],
+    sentAway(eid, tick) {
+      if (deps.phase() !== 'NIGHT' || !rules.replace) return;
+      if (!members.has(eid) || fallen.has(eid) || leaving.has(eid)) return;
+      fallen.add(eid);
+      owed.push(tick);
+    },
   };
 }
