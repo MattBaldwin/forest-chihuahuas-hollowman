@@ -78,7 +78,7 @@ import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime
 import { createSpawner } from './ai/spawner';
 import { wayOut } from './ai/way-out';
 import { createMercy } from './ai/mercy';
-import { isTargetable } from './ai/targets';
+import { hostile, isTargetable } from './ai/targets';
 import {
   combatPhase,
   idleCombat,
@@ -2780,8 +2780,17 @@ export function createSim(options: SimOptions): Sim {
       return state === 'CHASE' || state === 'ATTACK';
     },
     lead: (eid, owner, follow) => ai.lead(eid, owner, follow),
+    order: (eid, order) => ai.order(eid, order),
+    camp: () => campfire?.zone() ?? null,
+    isThreat: (owner, foe) =>
+      isTargetable(c, foe) &&
+      hostile(c, owner, foe) &&
+      ai.crewMayFight(foe) &&
+      Combat.state[foe]?.action !== 'DEFEATED',
+    playerIdOf: (eid) => Player.playerId[eid],
   });
   crewMembers = companions;
+  Object.assign(intentHandlers, companions.intents);
   // Trials first: a duel's yield is a win before encounters see a retreat.
   ai.useSpawner((t) => {
     recruitment.step(t);

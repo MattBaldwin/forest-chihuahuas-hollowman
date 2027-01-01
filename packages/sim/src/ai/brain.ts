@@ -42,6 +42,16 @@ export type AiStateName = (typeof AI_STATES)[number];
 export type Pace = 'STOP' | 'WALK' | 'RUN';
 
 /** One enemy's mind: everything the AI keeps about it between ticks. */
+/** A crew member's command from its owner (#465), as the AI keeps it. */
+export interface CrewOrder {
+  /** Where it keeps to, or null (it goes with its owner). */
+  readonly anchor: { x: number; z: number } | null;
+  /** How far from `anchor` it takes on a foe, metres. */
+  readonly radius: number;
+  /** The foe it was sent at, or null. */
+  readonly target: number | null;
+}
+
 export interface Brain {
   readonly eid: number;
   readonly def: EnemyDef;
@@ -252,6 +262,12 @@ export interface Brain {
   struckBy: Set<number>;
   /** A crew member's place in a fight (#481: crew-fight.ts). */
   crewFight?: CrewFight;
+  /**
+   * Its owner's command (#465), when it is not simply following: it keeps to `anchor` (its place
+   * when told to hold, or by the camp fire) and fights only foes within `radius` of it, or goes
+   * for `target`. Null: it follows.
+   */
+  order?: CrewOrder | null;
   /** When this crew member last bit (#465: the crew takes its bites in turn). */
   lastBiteAt?: number;
   /**
@@ -475,11 +491,19 @@ export function withinLeash(b: Brain, at: { x: number; z: number } | null | unde
   return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
 }
 
+/** How far a crew member sent at a foe goes after it, from its owner, metres (#465). */
+export const COMMANDED_LEASH = 40;
+
 /** How far from home it goes after anything: a crew member's role says (#465), else its own. */
 export function leashOf(b: Brain): number {
   // Hunting a player out in the dark (#482, `hunt.ts`): no leash; the hunt says when it is over.
   if ((b.hunting ?? null) !== null && !b.leaving) return Infinity;
-  return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  // Commanded (#465): sent at a foe, it goes as far as `COMMANDED_LEASH`; keeping to a place,
+  // as far as the ground it keeps, a stride beyond.
+  const order = b.order ?? null;
+  if (order?.target != null) return COMMANDED_LEASH;
+  const engage = b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  return order?.anchor ? Math.max(engage, order.radius + 1) : engage;
 }
 
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {

@@ -167,7 +167,9 @@ export function crewFight(b: Brain, v: AiView): 'CHASE' | 'ATTACK' | null {
   const fought =
     v.attackersOf(b.leader).length > 0 ||
     (v.crewFighting?.(b.leader) ?? []).some((o) => v.attackersOf(o.eid).length > 0);
-  const pace = v.crewPace?.(b.leader, fought) ?? null;
+  // Commanded (#465): sent at a foe, or keeping to a place away from its owner (held, guarding the
+  // camp), it does not wait on its owner's openings: it bites as it can.
+  const pace = b.order ? null : (v.crewPace?.(b.leader, fought) ?? null);
   switch (f.step) {
     case 'BACK':
       goTo(b, spot(SPRINGS_TO), 'RUN');

@@ -31,6 +31,17 @@ export const follow: AiState = {
       b.target = foe;
       return 'CHASE';
     }
+    // Told to keep to a place (#465: held, or guarding the camp): it goes there and stands, facing
+    // the nearest foe it knows of.
+    const anchor = b.order?.anchor ?? null;
+    if (anchor) {
+      const near = nearFoe(b, v, me);
+      b.face = near ? { x: near.x, z: near.z } : null;
+      const gap = Math.hypot(anchor.x - me.x, anchor.z - me.z);
+      if (gap <= v.config.arriveDistance) goTo(b, null, 'STOP');
+      else goTo(b, anchor, gap > f.runBeyond ? 'RUN' : 'WALK');
+      return undefined;
+    }
     // At night in the light with its owner (#482): near the edge it stands between them and the
     // nearest one out in the dark, facing it, growling, shifting about.
     if (edgeWatch(b, v, lead, me)) return undefined;
@@ -326,6 +337,15 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
   if (!f || b.leader === null) return none;
   const t = f.tactic;
   if (t.breakOffBelowHealth > 0 && v.healthShare(b.eid) < t.breakOffBelowHealth) return none;
+  // Commanded (#465): the foe it was sent at, while it lasts; or, keeping to a place, the nearest
+  // foe it knows of near that place (its owner is not there to lead it in).
+  const order = b.order ?? null;
+  if (order?.target != null) {
+    return v.targetable(order.target) && v.isThreat(b, order.target)
+      ? { fight: order.target, held: null }
+      : none;
+  }
+  if (order?.anchor) return { fight: nearAnchor(b, v, order.anchor, order.radius), held: null };
   const foes = new Set<number>(v.attackersOf(b.leader));
   if (t.engage === 'THREATS') {
     for (const [eid, a] of b.awareness) if (a >= v.config.alertAwareness) foes.add(eid);
@@ -366,6 +386,30 @@ function crewFoes(b: Brain, v: AiView): { fight: number | null; held: number | n
     }
   }
   return { fight, held: fight === null ? held : null };
+}
+
+/** The nearest threat it is alert to within `radius` of `anchor` (#465: held, or guarding). */
+function nearAnchor(
+  b: Brain,
+  v: AiView,
+  anchor: { x: number; z: number },
+  radius: number,
+): number | null {
+  const me = v.position(b.eid);
+  if (!me) return null;
+  let best: number | null = null;
+  let d = Number.POSITIVE_INFINITY;
+  for (const [eid, a] of [...b.awareness].sort((x, y) => x[0] - y[0])) {
+    if (a < v.config.alertAwareness || !v.isThreat(b, eid) || !v.targetable(eid)) continue;
+    const at = v.position(eid);
+    if (!at || Math.hypot(at.x - anchor.x, at.z - anchor.z) > radius) continue;
+    const gap = Math.hypot(at.x - me.x, at.z - me.z);
+    if (gap < d) {
+      d = gap;
+      best = eid;
+    }
+  }
+  return best;
 }
 
 /**

@@ -25,6 +25,7 @@ import {
   type AiView,
   type Brain,
   type CrewFollow,
+  type CrewOrder,
   type FlyPoint,
 } from './brain';
 import type { AiConfig } from './config';
@@ -181,6 +182,13 @@ export interface AiRuntime {
    * beside them (`FOLLOW`). Null lets it go (it stands where it is).
    */
   lead(eid: number, leader: number | null, follow: CrewFollow | null): void;
+  /**
+   * A crew member's command (#465): keep to a place and fight only near it, or go for a foe.
+   * Null: follow its leader again.
+   */
+  order(eid: number, order: CrewOrder | null): void;
+  /** Whether the crew may take `eid` on (#465): not a type left alone (`ignoredByEnemies`). */
+  crewMayFight(eid: number): boolean;
   /** The player a crew member belongs to, or null (#465). */
   leaderOf(eid: number): number | null;
   /** The foes `eid` is alert to now and may go for (#465: what a `SCOUT` shows), by id. */
@@ -1422,9 +1430,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const b of brains.values()) {
       const p = at(b.eid);
       if (!p) continue;
-      // A crew member's home is wherever its leader is (#465): its leash goes with them.
+      // A crew member's home is wherever its leader is (#465): its leash goes with them; told to
+      // keep somewhere, it is there.
       const lead = b.leader === null ? null : at(b.leader);
-      if (lead) b.home = { x: lead.x, z: lead.z };
+      const anchor = b.order?.anchor ?? null;
+      if (anchor) b.home = { x: anchor.x, z: anchor.z };
+      else if (lead) b.home = { x: lead.x, z: lead.z };
       if (Combat.state[b.eid]?.action === 'DEFEATED') {
         // A thief struck down (#50) drops what it carries, even to a killing blow.
         dropCarried(b, p, null);
@@ -2216,6 +2227,32 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     leaderOf(eid) {
       return brains.get(eid)?.leader ?? null;
+    },
+    crewMayFight(eid) {
+      return brains.get(eid)?.def.ai.ignoredByEnemies !== true;
+    },
+    order(eid, order) {
+      const b = brains.get(eid);
+      if (!b || b.leader === null) return;
+      b.order = order;
+      const foe = order?.target ?? null;
+      if (foe !== null && isTargetable(c, foe)) {
+        // Sent at a foe: it knows where it is, and goes.
+        b.awareness.set(foe, Math.max(b.awareness.get(foe) ?? 0, config.alertAwareness));
+        b.joined.add(foe);
+        b.target = foe;
+        if (b.state !== 'CHASE' && b.state !== 'ATTACK') enter(b, 'CHASE');
+        return;
+      }
+      // Told to keep somewhere else, it leaves a fight it was in there.
+      if (order?.anchor && (b.state === 'CHASE' || b.state === 'ATTACK')) {
+        const t = b.target === null ? null : at(b.target);
+        const a = order.anchor;
+        if (!t || Math.hypot(t.x - a.x, t.z - a.z) > order.radius) {
+          b.target = null;
+          enter(b, 'FOLLOW');
+        }
+      }
     },
     glimpsed(eid) {
       const b = brains.get(eid);

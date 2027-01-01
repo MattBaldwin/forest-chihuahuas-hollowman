@@ -1,6 +1,13 @@
 import type { ChihuahuaDef, ChihuahuaRole, CrewTactic, EnemyDef } from '@fch/content';
-import type { CrewMemberState, CrewState, SimEvent } from '@fch/protocol';
-import type { CrewFollow } from '../ai/brain';
+import {
+  CREW_STATES,
+  type CrewCommandRefusal,
+  type CrewMemberState,
+  type CrewState,
+  type SimEvent,
+} from '@fch/protocol';
+import type { CrewFollow, CrewOrder } from '../ai/brain';
+import type { IntentHandlers } from '../intents';
 import type { LookoutRules } from '../ai/lookout';
 import type { CrewDeps } from './crew';
 import { wildBody } from './encounters';
@@ -78,7 +85,25 @@ export interface CompanionDeps {
   readonly ownerSees: (owner: number, eid: number) => boolean;
   /** Make a body follow its owner (`AiRuntime.lead`). */
   readonly lead: (eid: number, owner: number, follow: CrewFollow) => void;
+  /** Give a body its owner's command (`AiRuntime.order`; #465). Null: it follows again. */
+  readonly order?: (eid: number, order: CrewOrder | null) => void;
+  /** The camp fire's safe ground while it burns, or null (#465: where the crew guards). */
+  readonly camp?: () => { x: number; z: number; radius: number } | null;
+  /** Whether `foe` is a threat to player `owner` (their entity): a foe, not yet beaten. */
+  readonly isThreat?: (owner: number, foe: number) => boolean;
+  /** Which player an entity is, if it is one. */
+  readonly playerIdOf?: (eid: number) => string | undefined;
 }
+
+/**
+ * Commands (#465): a member told to hold keeps to where it stood and takes on foes within
+ * `HOLD_RADIUS` of it; one sent back to camp walks to its place round the fire (`CAMP_PLACE` from
+ * it) and, there, guards: it takes on foes on the fire's safe ground. Metres.
+ */
+export const HOLD_RADIUS = 5;
+export const CAMP_PLACE = 3.5;
+/** Near enough its place round the fire to be guarding it, metres. */
+const AT_CAMP = 1.5;
 
 /** One member's body. */
 interface Body {
@@ -95,6 +120,8 @@ interface Body {
   nearestAt: number;
   /** When it last growled (-Infinity: never). */
   growledAt: number;
+  /** Its command now, as the AI has it (null: following). */
+  order: CrewOrder | null;
 }
 
 export interface CrewMember {
@@ -119,6 +146,18 @@ export interface Companions {
   take(owner: string, instanceId: string): { x: number; z: number; yaw: number } | null;
   /** Every body, as a full `CREW_MEMBERS` for a joining client, not emitted. */
   sync(tick: number): SimEvent;
+  /**
+   * Command player `owner`'s crew (#465): all of it, or member `instanceId`. Null when done, else
+   * why not.
+   */
+  command(
+    owner: string,
+    state: CrewState,
+    instanceId?: string,
+    target?: number,
+  ): CrewCommandRefusal | null;
+  /** `CREW_COMMAND` (#465). */
+  readonly intents: IntentHandlers;
 }
 
 /**
@@ -276,6 +315,7 @@ export function createCompanions(deps: CompanionDeps): Companions {
                 nearest: Math.hypot(spot.x - owner.at.x, spot.z - owner.at.z),
                 nearestAt: tick,
                 growledAt: -Infinity,
+                order: null,
               };
               byKey.set(key, made);
               byEid.set(eid, made);
@@ -283,7 +323,9 @@ export function createCompanions(deps: CompanionDeps): Companions {
               deps.lead(eid, owner.eid, followFor(rules, i, type));
               continue;
             }
-            placeBack(body, owner.at, rules, i, tick);
+            keepOrder(body);
+            // Placed back beside its owner only while it goes with them.
+            if (body.order?.anchor == null) placeBack(body, owner.at, rules, i, tick);
             if (body.reveals) reveal(body, tick);
             if (growlDue(rules.growl, body.eid, tick, body.growledAt, deps.dt))
               growl(body, owner, rules, tick);
@@ -316,7 +358,94 @@ export function createCompanions(deps: CompanionDeps): Companions {
     sync(tick) {
       return { type: 'CREW_MEMBERS', tick, full: true, members: list() };
     },
+    command,
+    intents: {
+      CREW_COMMAND(eid, intent) {
+        const owner = deps.playerIdOf?.(eid);
+        const state = intent.state as unknown;
+        const target = intent.target as unknown;
+        const instanceId = intent.instanceId as unknown;
+        if (
+          owner === undefined ||
+          !CREW_STATES.includes(state as CrewState) ||
+          (instanceId !== undefined && typeof instanceId !== 'string') ||
+          (target !== undefined && !Number.isSafeInteger(target))
+        )
+          return { ok: false, reason: 'INVALID_INTENT' };
+        const refused = command(
+          owner,
+          state as CrewState,
+          instanceId as string | undefined,
+          target as number | undefined,
+        );
+        return refused === null ? { ok: true } : { ok: false, reason: refused };
+      },
+    },
   };
+
+  function command(
+    owner: string,
+    state: CrewState,
+    instanceId?: string,
+    target?: number,
+  ): CrewCommandRefusal | null {
+    const mine = [...byKey.values()].filter((b) => b.owner === owner);
+    if (mine.length === 0) return 'NO_CREW';
+    const told = instanceId === undefined ? mine : mine.filter((b) => b.instanceId === instanceId);
+    if (told.length === 0) return 'NO_SUCH_MEMBER';
+    const who = deps.owners().find((o) => o.playerId === owner);
+    if (state === 'ATTACK_TARGET') {
+      if (target === undefined || !who) return 'INVALID_INTENT';
+      if (!(deps.isThreat?.(who.eid, target) ?? false)) return 'NOT_A_THREAT';
+      if (!deps.ownerSees(who.eid, target)) return 'NOT_SEEN';
+    }
+    const camp = deps.camp?.() ?? null;
+    if ((state === 'RETURN_TO_CAMP' || state === 'GUARD_CAMP') && !camp) return 'NO_CAMP';
+    for (const body of told) {
+      const index = mine.indexOf(body);
+      const here = deps.position(body.eid);
+      let order: CrewOrder | null = null;
+      if (state === 'HOLD' && here) order = { anchor: here, radius: HOLD_RADIUS, target: null };
+      else if (state === 'ATTACK_TARGET') order = { anchor: null, radius: 0, target: target! };
+      else if ((state === 'RETURN_TO_CAMP' || state === 'GUARD_CAMP') && camp)
+        order = { anchor: campPlace(camp, index), radius: camp.radius, target: null };
+      setOrder(body, state, order);
+    }
+    return null;
+  }
+
+  /** Its place round the camp fire: one of four, a quarter turn apart. */
+  function campPlace(camp: { x: number; z: number }, index: number): { x: number; z: number } {
+    const a = Math.PI / 4 + (index % 4) * (Math.PI / 2);
+    return { x: camp.x + Math.sin(a) * CAMP_PLACE, z: camp.z + Math.cos(a) * CAMP_PLACE };
+  }
+
+  function setOrder(body: Body, state: CrewState, order: CrewOrder | null): void {
+    body.order = order;
+    deps.order?.(body.eid, order);
+    if (body.state !== state) {
+      body.state = state;
+      changed = true;
+    }
+  }
+
+  /** A command runs its course: sent back to camp, it guards once there; its foe gone, it follows. */
+  function keepOrder(body: Body): void {
+    const order = body.order;
+    if (!order) return;
+    if (body.state === 'RETURN_TO_CAMP' && order.anchor) {
+      const p = deps.position(body.eid);
+      if (p && Math.hypot(p.x - order.anchor.x, p.z - order.anchor.z) <= AT_CAMP) {
+        body.state = 'GUARD_CAMP';
+        changed = true;
+      }
+    }
+    if (body.state === 'ATTACK_TARGET' && order.target !== null) {
+      const who = deps.owners().find((o) => o.playerId === body.owner);
+      if (!who || !(deps.isThreat?.(who.eid, order.target) ?? false))
+        setOrder(body, 'FOLLOW', null);
+    }
+  }
 
   /** A revealing member shows its owner every foe it is alert to, when that changes. */
   function reveal(body: Body, tick: number): void {
