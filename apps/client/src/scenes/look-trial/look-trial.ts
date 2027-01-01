@@ -23,6 +23,7 @@ import {
   InstancedMesh,
   type Object3D,
   type SpotLight,
+  Sphere,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -37,9 +38,11 @@ import { Glances } from './glances';
 import { type Ground, createGround, drawnHeight } from './ground';
 import {
   CAMP,
+  CABIN_AT,
   CAMPSITE,
   CHAIRS,
   clearing,
+  offBox,
   closing,
   STAIRS,
   STANDING,
@@ -67,6 +70,7 @@ import {
   moundOf,
   Shoulder,
   STAND_OFF,
+  COMES_IN,
 } from './boom';
 import { type Hold, Openings } from './openings';
 import {
@@ -99,6 +103,8 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
+import { CABIN, greyBuilding, inRooms, solids } from './building';
+import { Cutaway } from './cutaway';
 import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -212,6 +218,9 @@ const SEEN: readonly (TraceKind | null)[] = [
   null,
   'loneChair',
 ];
+
+/** How much steeper the camera looks down in a room (rad). */
+const LOWER = (5 * Math.PI) / 180;
 
 export class LookTrial {
   readonly root = new Group();
@@ -610,8 +619,9 @@ export class LookTrial {
       this.stand([mesh.geometry], { x, z, yaw, size: 1 }, [bedded]);
       this.slabs.push({ x, z, yaw, w: len / 2, d: r, h: 2 * r, shaped: true });
     }
-    yield;
     yield* this.leave(props);
+    yield;
+    this.house(props);
     yield;
     this.hang(props);
     // Ground cover: its own leaves, with no shadow lookups, behind a switch (#412).
@@ -621,6 +631,28 @@ export class LookTrial {
     yield* this.undergrowth(cover, stones, hearth, wood);
     yield;
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
+  }
+
+  /** The cabin to go into, grey for now (#485): its shapes are its bodies, one and the same. */
+  private house(material: Material): void {
+    const { x, z, yaw } = CABIN_AT;
+    const all = solids(CABIN);
+    const parts = greyBuilding(all, inRooms(CABIN));
+    const g = mergeGeometries(parts);
+    g.setIndex([...Array(g.getAttribute('position').count).keys()]);
+    const mesh = new InstancedMesh(g, material, 1);
+    mesh.setColorAt(0, UNTINTED);
+    mesh.boundingSphere = new Sphere(new Vector3(), 12);
+    mesh.position.set(x, drawnHeight(x, z), z);
+    mesh.rotation.y = yaw;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.customDepthMaterial = this.gaps;
+    this.root.add(mesh);
+    this.stand(parts, { x, z, yaw, size: 1 });
+    this.shaped.at(-1)!.pieces = all.filter((s) => s.kind !== 'curtain').map((s) => s.points);
+    const at = { x, y: drawnHeight(x, z), z, yaw };
+    this.cutaways.push(new Cutaway(CABIN, all, parts, mesh, at));
+    this.slabs.push({ x, z, yaw, w: 5.2, d: 4.55, h: 4.5, shaped: true, hollow: true });
   }
 
   /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */
@@ -782,7 +814,10 @@ export class LookTrial {
     // The way out of this wood is overgrown; the tower's foot closes the rest, and nothing lies
     // before it: the way leads up to its stairs, and to what was left there.
     this.rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
-    const all = thinned(this.grown);
+    // Nor where the cabin stands (#485). Last, so that all else stays where it was without it.
+    const all = thinned(this.grown).filter(
+      (t) => offBox(CABIN_AT, 5.5, 4.75, t) > 1.3 + GIRTH[t.kind]! * t.size,
+    );
     for (const f of this.rim.firs)
       if (all.every((t) => Math.hypot(t.x - f.x, t.z - f.z) > 1.6))
         all.push({ ...f, tint: f.tint ?? 0, kind: 7, r: 1.7 });
@@ -942,6 +977,7 @@ export class LookTrial {
   private grown: Tree[] = [];
   private rim!: Edge;
   private readonly mounds: Mound[] = [];
+  private readonly cutaways: Cutaway[] = [];
   private readonly glances = new Glances();
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
@@ -1910,13 +1946,19 @@ export class LookTrial {
         ...this.trunks
           .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
           .filter((t) => t.r > 0.12),
-        ...this.slabs.filter((b) => b.h > BIG_HIGH).flatMap(columnsOf),
+        ...this.slabs.filter((b) => b.h > BIG_HIGH && !b.hollow).flatMap(columnsOf),
       ],
     };
   }
 
   boom(world: CameraCollider): CameraCollider {
-    return new GroundCollider(this.stamped ? null : world, drawnHeight, undefined, this.mounds);
+    return new GroundCollider(
+      this.stamped ? null : world,
+      drawnHeight,
+      undefined,
+      this.mounds,
+      (x, z) => this.cutaways.some((c) => c.holds(x, z)),
+    );
   }
 
   /** The trunks that count for the shoulder. */
@@ -1947,10 +1989,14 @@ export class LookTrial {
   }
 
   private calm = true;
+  /** How far the camera has settled to being in a room (0 to 1), and when it was asked last. */
+  private indoors = 0;
+  private asked = Number.NEGATIVE_INFINITY;
   private riser: Rise | null = null;
   /**
    * How much steeper than `pitch` the camera looks down (rad), to see the player over a tent behind
-   * them. Not while they aim or fight.
+   * them, and in a room to see less of its ceiling and more of its floor. Not while they aim or
+   * fight.
    */
   rise(
     who: { x: number; y: number; z: number },
@@ -1966,14 +2012,21 @@ export class LookTrial {
     },
     aiming: boolean,
   ): number {
-    if (!overShoulder()) return 0;
+    const passed = T.ltTime.value - this.asked;
+    this.asked = T.ltTime.value;
+    const room = !aiming && this.cutaways.some((c) => c.holds(who.x, who.z)) ? 1 : 0;
+    const step = passed >= 0 && passed < 0.5 ? passed / COMES_IN : 1;
+    this.indoors += Math.max(-step, Math.min(step, room - this.indoors));
+    const lower = LOWER * this.indoors * this.indoors * (3 - 2 * this.indoors);
+    if (!overShoulder()) return lower;
     this.riser ??= new Rise(this.mounds, drawnHeight);
     const [down, aside] = [-(pitch + rig.viewPitch), side * rig.shoulder];
     const boom = {
       pivotHeight: rig.pivotHeight,
       distance: aiming ? rig.aimDistance : rig.distance,
     };
-    return this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+    const over = this.riser.over(who, yaw, down, T.ltTime.value, boom, aside, this.calm && !aiming);
+    return Math.max(lower, over);
   }
 
   /** `eye` and `dir` as they would be without that. */
@@ -2058,7 +2111,7 @@ export class LookTrial {
     // Tents and huts as well: the air's glow went in at a door and came out through the roof.
     this.barks ??= [
       ...this.stems(),
-      ...this.slabs.filter((b) => b.h > BIG_HIGH).flatMap(columnsOf),
+      ...this.slabs.filter((b) => b.h > BIG_HIGH && !b.hollow).flatMap(columnsOf),
     ];
     const reach = airReach(lens, aim, lens.distanceTo(point), this.barks);
     this.air?.update(lens, aim, reach, level * AIR * torchlight(T.ltDay.value));
@@ -2083,6 +2136,7 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
+    for (const c of this.cutaways) c.update(camera, follows ? T.ltWho.value : null, T.ltTime.value);
     this.glances.update(
       T.ltTime.value,
       camera.position,

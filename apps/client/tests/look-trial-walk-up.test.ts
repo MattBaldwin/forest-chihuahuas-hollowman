@@ -171,6 +171,8 @@ describe('walking up to what stands in the trial’s wood', () => {
     const report: string[] = [];
     for (let m = 0; m < models.length; m++) {
       const [, x, z, , size] = placed.find((p) => p[0] === m)!;
+      // A house with a door has an outline one goes into: `look-trial-cabin.test.ts`.
+      if (at(x, z).s.pieces) continue;
       const ground = plan(at(x, z).s, size);
       const top = Math.max(...models[m]!.flat().filter((_, i) => i % 3 === 1)) * size;
       const gaps: number[] = [];

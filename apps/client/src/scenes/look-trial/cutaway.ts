@@ -1,0 +1,563 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  type Camera,
+  Color,
+  InstancedMesh,
+  type PerspectiveCamera,
+  Vector2,
+  Vector3,
+  Vector4,
+} from 'three';
+import { type BuildingPlan, DOOR, GREY, type Solid, underRoof } from './building';
+import { SHELL_UV } from './material';
+import { type Face, type P3, reaches, setBack, shell, type Side } from './shell';
+
+/** Furniture as high as this (m) can stand between the camera and the player's chest. */
+const TALL = 1.2;
+/** It goes when the line to them is this near it (m), and comes back once it is this much further. */
+const HIDES = 0.25;
+const SLACK = 0.2;
+/** What lies wholly this far outside a wall's middle, or further, is on its other side (m). */
+const WALL = 0.13;
+/** This near a wall the lens would see into it: it goes, and nobody sees, as it is behind (m). */
+const LENS = 0.3;
+/** And this near the roof (m). */
+const ROOF = 0.1;
+/** The picture starts this far behind whoever it follows, while they are in the doorway (m). */
+const BACK = 0.55;
+/** Right before the lens is this far from it (m): past where nothing is drawn. */
+const LENS_OFF = 0.12;
+/** So far past the middle of an outer wall they stand on the floor still (m). */
+const STEP = 0.1;
+
+/** Who walks up to a doorway is in the next room from this near it (m), ... */
+const NEAR = 0.5;
+/** ... at this speed towards it (m/s). */
+const WALKS = 0.3;
+/** The old room opens from the doorway to the picture's edges in this time (s). */
+const OPENS = 0.35;
+/** And then the wood before the new one goes, from the camera on (s). */
+const SWEEPS = 0.15;
+/** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
+const GAP = 0.5;
+
+type Spot = { x: number; y: number; z: number };
+type Extent = readonly (readonly [number, number])[];
+const extent = ({ points }: Solid): Extent =>
+  [0, 1, 2].map((k) => {
+    const along = points.filter((_, i) => i % 3 === k);
+    return [Math.min(...along), Math.max(...along)] as const;
+  });
+
+/** Whether the line between two spots comes within `off` of a box. */
+function crosses(box: Extent, a: Spot, b: Spot, off: number): boolean {
+  let [first, last] = [0, 1];
+  for (const [i, k] of (['x', 'y', 'z'] as const).entries()) {
+    const [lo, hi] = [box[i]![0] - off, box[i]![1] + off];
+    const d = b[k] - a[k];
+    if (Math.abs(d) < 1e-9) {
+      if (a[k] < lo || a[k] > hi) return false;
+      continue;
+    }
+    const [s, t] = [(lo - a[k]) / d, (hi - a[k]) / d];
+    first = Math.max(first, Math.min(s, t));
+    last = Math.min(last, Math.max(s, t));
+  }
+  return first < last;
+}
+
+/** Level, in the building's own axes: kept is where nx·x + nz·z >= d. */
+export interface Plane {
+  nx: number;
+  nz: number;
+  d: number;
+}
+export interface View {
+  /** The sides of the room the camera is outside of, or as good as. */
+  past: ReadonlySet<string>;
+  /** Those with the wood behind them. */
+  open: readonly Side[];
+  /** The half of the roof it is above: 1 or -1, or 0. */
+  above: number;
+  /** Which of the solids are drawn. */
+  drawn: boolean[];
+  /** The picture starts behind this, or right at the lens. */
+  from: Plane | null;
+  /** And what goes on beyond the building is drawn at this: there, or the inside of its walls. */
+  wall: number;
+}
+
+/**
+ * What of a building is left out of the picture so that its walls never stand between the camera and
+ * the player (#485). The camera keeps its distance and stands outside the room if it has to: each
+ * wall it is outside of is not drawn, nor what is beyond that wall, nor a roof it is above. A wall
+ * goes or comes as the camera passes through it, seen along itself: there is nothing to see of that.
+ * Everything is in the building's own axes.
+ */
+export class Sight {
+  readonly plan: BuildingPlan;
+  private readonly solids: readonly Solid[];
+  private readonly boxes: readonly Extent[];
+  private readonly away: boolean[];
+  private readonly hull: { x: number; z: number };
+  /** From the middle of an outer wall to its inside. */
+  private readonly thick: number;
+  constructor(plan: BuildingPlan, solids: readonly Solid[]) {
+    this.plan = plan;
+    this.solids = solids;
+    this.boxes = solids.map(extent);
+    this.away = solids.map(() => false);
+    this.thick = Math.max(...plan.walls.map((w) => w.t)) / 2;
+    const ends = plan.walls.flatMap((w) => [w.from, w.to]);
+    this.hull = {
+      x: Math.max(...ends.map((e) => Math.abs(e[0]))),
+      z: Math.max(...ends.map((e) => Math.abs(e[1]))),
+    };
+  }
+
+  roomAt(p: { x: number; z: number }): number {
+    return this.plan.rooms.findIndex(
+      (r) => Math.abs(p.x - r.x) <= r.hx && Math.abs(p.z - r.z) <= r.hz,
+    );
+  }
+
+  /** `at`: the room shown, or -1; `chest`: the middle of the player; `eye`: the camera. */
+  view(at: number, chest: Spot, eye: Spot): View {
+    const room = this.plan.rooms[at];
+    if (!room) return this.outside(chest, eye);
+    const { x, z } = this.hull;
+    const sides = [
+      [1, 0, room.x + room.hx, 'x+'],
+      [-1, 0, room.hx - room.x, 'x-'],
+      [0, 1, room.z + room.hz, 'z+'],
+      [0, -1, room.hz - room.z, 'z-'],
+    ] as const;
+    const past = sides.filter(([a, b, k]) => a * eye.x + b * eye.z > k - LENS);
+    const open = past.filter(([a, b, k]) => k > Math.abs(a) * x + Math.abs(b) * z - 1e-6);
+    const top = underRoof(this.plan, 0);
+    const slope = top - underRoof(this.plan, 1);
+    const half = eye.z > 0 ? 1 : -1;
+    const above = eye.y > top - slope * Math.abs(eye.z) - ROOF ? half : 0;
+    const drawn = this.solids.map(({ kind }, i) => {
+      const box = this.boxes[i]!;
+      // The next room's floor stays, a step outside an open wall does not.
+      if (kind === 'floor') return !open.some(([a, b, k]) => nearest(box, a, b) > k - WALL);
+      if (kind === 'roof') return above !== (box[2]![1] > 0.6 ? 1 : -1);
+      // Wholly on the camera's side of a wall that is not there.
+      if (past.some(([a, b, k]) => nearest(box, a, b) > k - WALL)) return false;
+      return kind === 'furniture' || kind === 'curtain' ? this.clear(i, chest, eye) : true;
+    });
+    // The picture starts at the open side; at a corner at a plane between both, the more like one
+    // the further out of that the camera is.
+    let [nx, nz] = [0, 0];
+    for (const [a, b, k] of open) {
+      const out = Math.max(0, a * eye.x + b * eye.z - k);
+      nx -= a * out;
+      nz -= b * out;
+    }
+    const long = Math.hypot(nx, nz);
+    const rest = {
+      drawn,
+      past: new Set(past.map((s) => s[3])),
+      open: open.map(([a, b, k]): Side => [a, b, k - this.thick]),
+      above,
+    };
+    if (long < 1e-6) return { ...rest, from: null, wall: 0 };
+    [nx, nz] = [nx / long, nz / long];
+    // At the inside of the wall, or behind who is still in the doorway.
+    const wall = -Math.abs(nx) * (x - this.thick) - Math.abs(nz) * (z - this.thick);
+    const d = Math.min(wall, nx * chest.x + nz * chest.z - BACK);
+    // Who is on the floor already has it under them as far as the picture goes behind them.
+    const on = Math.abs(chest.x) < x + STEP && Math.abs(chest.z) < z + STEP;
+    return {
+      ...rest,
+      open: on
+        ? rest.open.map(([a, b, k]): Side => [a, b, Math.max(k, a * chest.x + b * chest.z + BACK)])
+        : rest.open,
+      wall: on ? d : wall,
+      from: nx * eye.x + nz * eye.z < d ? { nx, nz, d } : null,
+    };
+  }
+
+  /**
+   * What shows of a room beyond what is built, from there. `looks`: the way the camera looks, if
+   * the picture starts right at the lens although there is wood round it.
+   */
+  beyond(at: number, view: View, eye: Spot, looks: P3 | null = null): Face[] {
+    const room = this.plan.rooms[at];
+    if (!room || (!view.past.size && !view.above)) return [];
+    const faces = shell(this.plan, room, eye, view.past, view.above, this.hull);
+    if (looks && view.open.length) {
+      const d = looks[0] * eye.x + looks[1] * eye.y + looks[2] * eye.z + LENS_OFF;
+      return setBack(faces, eye, { n: looks, d }, view.open);
+    }
+    if (!view.from) return faces;
+    const { nx, nz } = view.from;
+    const before: Side = [-nx, -nz, -view.wall];
+    return setBack(faces, eye, { n: [nx, 0, nz], d: view.wall }, [before, ...view.open]);
+  }
+
+  /** The doorway someone is in or right at, if any: which, and how far through it they are (m). */
+  doorway(p: {
+    x: number;
+    z: number;
+  }): { i: number; into: number; away: readonly [number, number] } | null {
+    for (const [i, d] of this.plan.doorways.entries()) {
+      const room = this.plan.rooms.find((r) => r.id === d.rooms[0])!;
+      // Its wall runs along x if it is on the room's front or back.
+      const turn = Math.abs(Math.abs(d.z - room.z) - room.hz) < 1e-6;
+      const s = Math.sign(turn ? d.z - room.z : d.x - room.x);
+      const away = turn ? ([0, s] as const) : ([s, 0] as const);
+      const [along, across] = turn ? [p.z - d.z, p.x - d.x] : [p.x - d.x, p.z - d.z];
+      if (Math.abs(across) < DOOR.w / 2 && Math.abs(along) < NEAR)
+        return { i, into: along * s, away };
+    }
+    return null;
+  }
+
+  private clear(i: number, chest: Spot, eye: Spot): boolean {
+    const box = this.boxes[i]!;
+    if (box[1]![1] < TALL) return true;
+    this.away[i] = crosses(box, chest, eye, HIDES + (this.away[i] ? SLACK : 0));
+    return !this.away[i];
+  }
+
+  /** From outside: all of it goes if the camera looks at the player through it. */
+  private outside(chest: Spot, eye: Spot): View {
+    const { x, z } = this.hull;
+    const top = underRoof(this.plan, 0);
+    const whole: Extent = [
+      [-x, x],
+      [0, top],
+      [-z, z],
+    ];
+    const within = (p: Spot) => Math.abs(p.x) < x && Math.abs(p.z) < z;
+    const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, 0);
+    return {
+      drawn: this.solids.map(({ kind }) => clear || kind === 'floor'),
+      from: null,
+      wall: 0,
+      past: new Set(),
+      open: [],
+      above: 0,
+    };
+  }
+}
+/** The least a box reaches along a level direction. */
+const nearest = (box: Extent, a: number, b: number) =>
+  Math.min(a * box[0]![0], a * box[0]![1]) + Math.min(b * box[2]![0], b * box[2]![1]);
+
+const plane = new Vector4();
+const corner = new Vector4();
+/**
+ * Starts the picture at a plane (in view space, kept where it is positive) in place of the near
+ * one: what lies before it is not drawn at all, at no cost for anything that is (Lengyel, "Oblique
+ * View Frustum Depth Projection and Clipping"). Only depths change, nothing moves in the picture.
+ */
+export function startAt(camera: PerspectiveCamera, p: Vector4): void {
+  const m = camera.projectionMatrix.elements;
+  corner.set(
+    (Math.sign(p.x) + m[8]!) / m[0]!,
+    (Math.sign(p.y) + m[9]!) / m[5]!,
+    -1,
+    (1 + m[10]!) / m[14]!,
+  );
+  const k = 2 / p.dot(corner);
+  m[2] = p.x * k;
+  m[6] = p.y * k;
+  m[10] = p.z * k + 1;
+  m[14] = p.w * k;
+  camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+}
+
+/** Corners there is room for in what shows beyond the built. */
+const MOST = 240;
+const tint = new Color();
+function fill(g: BufferGeometry, faces: readonly Face[], eye: Spot): void {
+  const [at, n, c] = (['position', 'normal', 'color'] as const).map(
+    (k) => g.getAttribute(k) as BufferAttribute,
+  );
+  let v = 0;
+  for (const f of faces) {
+    tint.set(GREY[f.kind]);
+    const [a, b, e] = [f.at[0]!, f.at[1]!, f.at[2]!];
+    const [p, q] = [0, 1, 2]
+      .map((k) => [b[k]! - a[k]!, e[k]! - a[k]!])
+      .reduce<number[][]>(
+        (m, [s, t]) => [
+          [...m[0]!, s!],
+          [...m[1]!, t!],
+        ],
+        [[], []],
+      ) as [number[], number[]];
+    // Turned to the eye: set back, a piece no longer lies square to its own normal.
+    const up =
+      (eye.x - a[0]) * (p[1]! * q[2]! - p[2]! * q[1]!) +
+      (eye.y - a[1]) * (p[2]! * q[0]! - p[0]! * q[2]!) +
+      (eye.z - a[2]) * (p[0]! * q[1]! - p[1]! * q[0]!);
+    for (let i = 2; i < f.at.length && v + 3 <= MOST; i++)
+      for (const o of up > 0 ? [0, i - 1, i] : [0, i, i - 1]) {
+        at!.setXYZ(v, ...f.at[o]!);
+        n!.setXYZ(v, ...f.n);
+        c!.setXYZ(v++, tint.r, tint.g, tint.b);
+      }
+  }
+  g.setDrawRange(0, v);
+  at!.needsUpdate = n!.needsUpdate = c!.needsUpdate = true;
+}
+
+/** Which part of the picture something is drawn in. */
+type Part = 'all' | 'left' | 'right' | 'between';
+const box4 = new Vector4();
+const point = new Vector3();
+const size = new Vector2();
+const UNTINTED = new Color(1, 1, 1);
+
+/**
+ * A building as drawn. Its solids are one mesh, from which the ones in the way are left out. When
+ * whoever it follows goes through a doorway, the room they come from opens from that doorway to both
+ * sides: for a moment there are two upright edges in the picture, between them one sees the new room
+ * as it will be and outside them the old one. Each is drawn in its own part of the picture only
+ * (scissors), so no material knows about it.
+ */
+export class Cutaway {
+  readonly sight: Sight;
+  private readonly ends: readonly number[];
+  private readonly at: { x: number; y: number; z: number; c: number; s: number };
+  private was = '';
+  /** Where the solids in both pictures end, in the old one only, in the new one only. */
+  private readonly stops = [0, 0, 0];
+  private readonly meshes: { mesh: InstancedMesh; part: Part }[] = [];
+  private readonly index: BufferAttribute;
+  /** What shows beyond the built, of the old room and the new one. */
+  private readonly beyond: readonly BufferGeometry[];
+  private bent = false;
+  private room = -1;
+  /** The room they come from and the doorway, while it opens: how far it has (0 to 1). */
+  private old: { room: number; door: number; share: number } | null = null;
+  private sweep = 0;
+  private last = Number.NEGATIVE_INFINITY;
+  private readonly before = { x: 0, z: 0 };
+  /** The edges, as shares of the picture's width. */
+  private readonly edges: [number, number] = [0, 1];
+
+  /** `parts`: each solid's own shape, merged into `mesh` in the same order and indexed. */
+  constructor(
+    plan: BuildingPlan,
+    solids: readonly Solid[],
+    parts: readonly BufferGeometry[],
+    mesh: InstancedMesh,
+    at: { x: number; y: number; z: number; yaw: number },
+  ) {
+    this.sight = new Sight(plan, solids);
+    let end = 0;
+    this.ends = parts.map((g) => (end += g.getAttribute('position').count));
+    this.at = { ...at, c: Math.cos(at.yaw), s: Math.sin(at.yaw) };
+    this.index = mesh.geometry.getIndex()!;
+    const { geometry } = mesh;
+    // Its shadow stays whole: the wall is still there.
+    mesh.onBeforeShadow = () => geometry.setDrawRange(0, this.index.count);
+    this.draws(mesh, 'all', () => geometry.setDrawRange(0, this.stops[0]!));
+    const again = (g: BufferGeometry, part: Part, range?: () => void) => {
+      const m = new InstancedMesh(g, mesh.material, 1);
+      m.setColorAt(0, UNTINTED);
+      m.boundingSphere = mesh.boundingSphere;
+      m.receiveShadow = true;
+      m.frustumCulled = false;
+      mesh.add(m);
+      this.draws(m, part, range);
+    };
+    const [both, old, now] = [0, 1, 2];
+    const went = () =>
+      geometry.setDrawRange(this.stops[both]!, this.stops[old]! - this.stops[both]!);
+    again(geometry, 'left', went);
+    again(geometry, 'right', went);
+    again(geometry, 'between', () =>
+      geometry.setDrawRange(this.stops[old]!, this.stops[now]! - this.stops[old]!),
+    );
+    this.beyond = [0, 1].map(() => {
+      const g = new BufferGeometry();
+      for (const [name, a] of Object.entries(geometry.attributes)) {
+        const of = name === 'uv' ? SHELL_UV : (a as BufferAttribute).array[0]!;
+        const like = new Float32Array(MOST * a.itemSize).fill(of);
+        g.setAttribute(name, new BufferAttribute(like, a.itemSize));
+      }
+      g.setDrawRange(0, 0);
+      return g;
+    });
+    again(this.beyond[0]!, 'left');
+    again(this.beyond[0]!, 'right');
+    again(this.beyond[1]!, 'between');
+  }
+
+  private draws(mesh: InstancedMesh, part: Part, range?: () => void): void {
+    this.meshes.push({ mesh, part });
+    mesh.onBeforeRender = (renderer) => {
+      range?.();
+      if (!this.old || part === 'all') return;
+      const to = renderer.getRenderTarget();
+      const { width, height } = to ?? renderer.getDrawingBufferSize(size);
+      const [l, r] = this.edges.map((e) => Math.round(e * width)) as [number, number];
+      const [a, b] = part === 'left' ? [0, l] : part === 'right' ? [r, width] : [l, r];
+      renderer.state.setScissorTest(true);
+      renderer.state.scissor(box4.set(a, 0, Math.max(0, b - a), height));
+    };
+    mesh.onAfterRender = (renderer) => renderer.state.setScissorTest(false);
+  }
+
+  /** Whether a spot is in one of its rooms. */
+  holds(x: number, z: number): boolean {
+    return this.sight.roomAt(this.own({ x, y: 0, z })) >= 0;
+  }
+
+  private own(p: Spot): Spot {
+    const { x, y, z, c, s } = this.at;
+    const [dx, dz] = [p.x - x, p.z - z];
+    return { x: dx * c - dz * s, y: p.y - y, z: dx * s + dz * c };
+  }
+
+  /** The room to show: the one they are in, or about to be. */
+  private enters(chest: Spot, passed: number): { room: number; door: number } {
+    const room = this.sight.roomAt(chest);
+    const door = this.sight.doorway(chest);
+    if (!door) return { room, door: -1 };
+    const { rooms } = this.sight.plan.doorways[door.i]!;
+    const [inner, outer] = rooms.map((id) => this.sight.plan.rooms.findIndex((r) => r.id === id));
+    const speed =
+      ((chest.x - this.before.x) * door.away[0] + (chest.z - this.before.z) * door.away[1]) /
+      passed;
+    const to = Math.abs(speed) > WALKS ? (speed > 0 ? outer! : inner!) : this.room;
+    return { room: to === inner || to === outer ? to : room, door: door.i };
+  }
+
+  /** Once the camera stands where it will. `chest`: whom it follows, or nobody; `now`: seconds. */
+  update(camera: Camera, follows: Spot | null, now: number): void {
+    const lens = camera as PerspectiveCamera;
+    if (this.bent) lens.updateProjectionMatrix();
+    this.bent = false;
+    const passed = now - this.last;
+    const on = passed >= 0 && passed < GAP;
+    this.last = now;
+    if (!follows) {
+      this.room = -1;
+      this.old = null;
+      this.sweep = 0;
+      this.draw(
+        null,
+        this.ends.map(() => true),
+      );
+      for (const g of this.beyond) g.setDrawRange(0, 0);
+      this.show();
+      return;
+    }
+    const [chest, eye] = [this.own(follows), this.own(camera.position)];
+    if (!on) {
+      this.room = this.sight.roomAt(chest);
+      this.old = null;
+      this.sweep = 1;
+    } else if (passed > 0) this.opens(chest, passed);
+    this.before.x = chest.x;
+    this.before.z = chest.z;
+
+    const view = this.sight.view(this.room, chest, eye);
+    const old = this.old && this.sight.view(this.old.room, chest, eye);
+    this.draw(old && old.drawn, view.drawn);
+    const [looks, corners] = this.looks(lens);
+    // A plane some lines of sight never get to would leave them empty, and there is one for both.
+    const bare = [view, old].some((v) => v?.open.length && !(v.from && reaches(v.from, corners)));
+    const at = bare ? looks : null;
+    fill(this.beyond[1]!, this.sight.beyond(this.room, view, eye, at), eye);
+    if (this.old && old) {
+      fill(this.beyond[0]!, this.sight.beyond(this.old.room, old, eye, at), eye);
+      this.slide(lens, this.old);
+    }
+    this.show();
+    // From the wood in, it goes bit by bit. Where the room has hidden it already, at once.
+    if (this.room < 0 || this.old?.room === -1) this.sweep = 0;
+    else if (bare) this.sweep = 1;
+    else if (on) this.sweep = Math.min(1, this.sweep + passed / SWEEPS);
+    if (this.sweep > 0 && !bare && view.from) this.start(lens, view.from);
+  }
+
+  /** The way the camera looks and the four corners of its picture, in the building's own axes. */
+  private looks(camera: PerspectiveCamera): [P3, P3[]] {
+    const { c, s } = this.at;
+    const way = (x: number, y: number): P3 => {
+      point.set(x, y, 0.5).applyMatrix4(camera.projectionMatrixInverse);
+      const { x: a, y: b, z: d } = point.normalize().transformDirection(camera.matrixWorld);
+      return [a * c - d * s, b, a * s + d * c];
+    };
+    camera.updateMatrixWorld();
+    const corners = [-1, 1].flatMap((x) => [way(x, -1), way(x, 1)]);
+    return [way(0, 0), corners];
+  }
+
+  private opens(chest: Spot, passed: number): void {
+    const { room, door } = this.enters(chest, passed);
+    if (room !== this.room) {
+      // Back where they came from: it closes again.
+      if (this.old?.room === room)
+        this.old = { room: this.room, door: this.old.door, share: 1 - this.old.share };
+      else this.old = door < 0 ? null : { room: this.room, door, share: 0 };
+      this.room = room;
+    }
+    if (this.old && (this.old.share += passed / OPENS) >= 1) this.old = null;
+  }
+
+  /** Where the two edges are: from the doorway's own sides to the picture's. */
+  private slide(camera: PerspectiveCamera, { door, share }: { door: number; share: number }): void {
+    const d = this.sight.plan.doorways[door]!;
+    const along = this.sight.doorway(d)!.away[0] === 0;
+    const { x, y, z, c, s } = this.at;
+    camera.updateMatrixWorld();
+    const sides = [-1, 1].map((e) => {
+      const [u, v] = [d.x + (along ? (e * DOOR.w) / 2 : 0), d.z + (along ? 0 : (e * DOOR.w) / 2)];
+      point.set(x + u * c + v * s, y + DOOR.top / 2, z - u * s + v * c);
+      point.applyMatrix4(camera.matrixWorldInverse);
+      // Beside or behind the camera: at that edge of the picture.
+      if (point.z > -camera.near) return point.x > 0 ? 1 : 0;
+      point.applyMatrix4(camera.projectionMatrix);
+      return Math.max(0, Math.min(1, 0.5 + point.x / 2));
+    });
+    const go = share * share * (3 - 2 * share);
+    this.edges[0] = Math.min(...sides) * (1 - go);
+    this.edges[1] = 1 - (1 - Math.max(...sides)) * (1 - go);
+  }
+
+  private show(): void {
+    for (const { mesh, part } of this.meshes)
+      mesh.visible =
+        part === 'all' || !!this.old || (part === 'between' && mesh.geometry === this.beyond[1]);
+  }
+
+  private start(camera: PerspectiveCamera, { nx, nz, d }: Plane): void {
+    const { x, z, c, s } = this.at;
+    // Back to the world, and from there to what the camera sees.
+    const [wx, wz] = [nx * c + nz * s, nz * c - nx * s];
+    camera.updateMatrixWorld();
+    const e = camera.matrixWorld.elements;
+    const off = this.sweep * (wx * (camera.position.x - x) + wz * (camera.position.z - z) - d);
+    // It has to be before the lens by more than what is never drawn there anyway.
+    if (-off < camera.near * 2) return;
+    plane.set(wx * e[0]! + wz * e[2]!, wx * e[4]! + wz * e[6]!, wx * e[8]! + wz * e[10]!, off);
+    startAt(camera, plane);
+    this.bent = true;
+  }
+
+  private draw(old: readonly boolean[] | null, drawn: readonly boolean[]): void {
+    const kinds = drawn.map((d, i) => (!old || old[i] === d ? (d ? 0 : 3) : d ? 2 : 1));
+    const key = kinds.join('');
+    if (key === this.was) return;
+    this.was = key;
+    let n = 0;
+    for (let k = 0; k < 4; k++) {
+      kinds.forEach((kind, i) => {
+        if (kind === k)
+          for (let v = this.ends[i - 1] ?? 0; v < this.ends[i]!; v++) this.index.setX(n++, v);
+      });
+      if (k < 3) this.stops[k] = n;
+    }
+    this.index.needsUpdate = true;
+  }
+}

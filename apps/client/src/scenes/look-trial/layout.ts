@@ -38,6 +38,8 @@ export const CAMPSITE = { x: 7.6, z: -18.5, r: 4.4 } as const;
 export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
 /** Where the standing Hollowed waits at the bend. Nothing left behind may hide it from the way. */
 export const STANDING = { x: -1.75, z: -19.4 } as const;
+/** The cabin to go into (#485): where its middle stands, its front to the trail, and its level ground. */
+export const CABIN_AT = { x: -9, z: -51, yaw: 1.43, r: 6.7 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [
@@ -158,6 +160,13 @@ const noise = createNoise('look-trial/ground');
 /** Broad noise, about -1..1, `size` metres across. */
 export const rough = (x: number, z: number, size: number): number => noise.at(x / size, z / size);
 
+/** How far `p` is from a box round `at`, half `w` by `d` and turned as it is (m). */
+export function offBox(at: Spot & { yaw: number }, w: number, d: number, p: Spot): number {
+  const [x, z, c, s] = [p.x - at.x, p.z - at.z, Math.cos(at.yaw), Math.sin(at.yaw)];
+  const [u, v] = [Math.abs(x * c - z * s) - w, Math.abs(x * s + z * c) - d];
+  return Math.hypot(Math.max(0, u), Math.max(0, v));
+}
+
 /** How much a point belongs to a cleared place (1 inside, easing to 0 over `soft` metres). */
 export function clearing(x: number, z: number, c: Spot & { r: number }, soft = 3): number {
   const d = Math.hypot(x - c.x, z - c.z);
@@ -198,6 +207,11 @@ export function darkness(x: number, z: number): number {
 
 /** The sculpted ground: a worn trail between banks, a flat camp, mounds, the tower's knoll. */
 export function groundHeight(x: number, z: number): number {
+  const level = clearing(x, z, CABIN_AT, 2.5);
+  const h = level < 1 ? natural(x, z) : 0;
+  return level > 0 ? h * (1 - level) + CABIN_Y * level : h;
+}
+function natural(x: number, z: number): number {
   const d = trailDistance(x, z);
   const camp = clearing(x, z, CAMP, 6);
   const site = clearing(x, z, CAMPSITE, 4);
@@ -216,3 +230,8 @@ export function groundHeight(x: number, z: number): number {
   h += 5 * smooth(52, 110, Math.hypot(x, z + 25));
   return h;
 }
+/** As high as the ground is before its door, so the way in is level. */
+const CABIN_Y = natural(
+  CABIN_AT.x + 5 * Math.sin(CABIN_AT.yaw),
+  CABIN_AT.z + 5 * Math.cos(CABIN_AT.yaw),
+);

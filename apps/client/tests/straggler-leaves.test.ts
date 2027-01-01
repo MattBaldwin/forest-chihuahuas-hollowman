@@ -1,3 +1,4 @@
+import { EnemyType } from '@fch/content';
 import { INPUT_BUTTON } from '@fch/protocol';
 import { createSim, initSim, type SimOptions } from '@fch/sim';
 import { sampleHeightmap, stampWorld, type WorldData, type WorldStamp } from '@fch/worldgen';
@@ -52,10 +53,12 @@ interface Life {
   nearestCampAfter: number;
   /** Blows it landed on the player after being sent off (s). */
   struckAfter: number[];
-  /** When it was removed, and who observed it in its last tick there. */
+  /** When it was removed, and who observed it then. */
   goneAt: number | null;
   beaten: boolean;
   seenLast: string[];
+  /** And in the picture before that. */
+  seenBefore: string[];
   /** The longest he stayed in the world, sent off and seen by nobody (not at night), seconds. */
   unseenFor: number;
   unseenNow: number;
@@ -96,13 +99,16 @@ function play(world: WorldData, seconds: number) {
         goneAt: null,
         beaten: false,
         seenLast: [],
+        seenBefore: [],
         unseenFor: 0,
         unseenNow: 0,
         wave: false,
       };
       live.set(x.entity, life);
       lives.push(life);
-      sim.observe(x.entity, { height: 1 });
+      // All of him, as the sim looks: his middle, head and sides.
+      const { radius, height } = gameContent().require(EnemyType, x.enemyId).body;
+      sim.observe(x.entity, { height: 0.6 * height, top: 0.4 * height, radius });
     }
   });
   sim.events.on('ENTITY_DAMAGED', (e) => {
@@ -116,6 +122,13 @@ function play(world: WorldData, seconds: number) {
     const life = live.get(e.entityId);
     if (life) life.beaten = true;
   });
+  // Who sees each one at the very moment it is removed.
+  const despawn = sim.despawnCombatant.bind(sim);
+  sim.despawnCombatant = (eid) => {
+    const life = live.get(eid);
+    if (life) life.seenLast = sim.observedBy(eid);
+    return despawn(eid);
+  };
   let seq = 0;
   const rest = { from: -1, seen: 0 };
   for (let t = 0; t < seconds * TPS; t++) {
@@ -128,8 +141,8 @@ function play(world: WorldData, seconds: number) {
       seq: ++seq,
       tick: sim.tick + 1,
     });
-    // Who saw each one this tick, before the tick that may remove it.
-    for (const life of live.values()) life.seenLast = sim.observedBy(life.eid);
+    // The player's last picture of each, before the tick that may remove it.
+    for (const life of live.values()) life.seenBefore = sim.observedBy(life.eid);
     sim.tickOnce();
     const now = (t + 1) / TPS;
     const phase = sim.snapshot().phase;
@@ -215,6 +228,7 @@ describe('a straggler who gives up at the fire (#400)', () => {
   it('leaves the world once nobody sees him, at any distance and in any phase, never in view', () => {
     for (const l of sentOff()) {
       expect(l.goneAt, `${l.enemyId} sent off at ${l.leftAt} s is gone`).not.toBeNull();
+      expect(l.seenBefore, `nobody saw ${l.enemyId} just before ${l.goneAt} s`).toEqual([]);
       expect(l.seenLast, `nobody saw ${l.enemyId} go at ${l.goneAt} s`).toEqual([]);
       // The pace looks once a second.
       expect(l.unseenFor, `${l.enemyId} sent off at ${l.leftAt} s, unseen`).toBeLessThanOrEqual(

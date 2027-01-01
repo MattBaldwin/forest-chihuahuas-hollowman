@@ -1,0 +1,133 @@
+import { FLAT_GROUND, initPhysics, PhysicsWorld, type StaticPrimitive } from '@fch/sim';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { CABIN, solids } from '../src/scenes/look-trial/building';
+
+const TICK = 1 / 20;
+const primitives: StaticPrimitive[] = solids(CABIN)
+  .filter((s) => s.kind !== 'curtain')
+  .map(({ points }) => ({
+    shape: { type: 'HULL', points },
+    position: { x: 0, y: 0, z: 0 },
+  }));
+type At = readonly [number, number];
+
+/** Walks the points one after another, straight on. How near it came to the last, and its height. */
+function walk(points: readonly At[], speed = 3.6, more: readonly StaticPrimitive[] = []) {
+  const world = new PhysicsWorld(TICK);
+  world.addStaticWorld(FLAT_GROUND);
+  world.addPrimitives([...primitives, ...more]);
+  let [x, z] = points[0]!;
+  const inside = Math.abs(x) < 5 && Math.abs(z) < 4.25;
+  world.addCharacter(1, { x, y: inside ? CABIN.floor + 0.03 : 0.03, z });
+  world.step();
+  let [vy, on, y] = [0, true, 0];
+  let off = 0;
+  for (const [tx, tz] of points.slice(1)) {
+    let left = Math.ceil((Math.hypot(tx - x, tz - z) / speed / TICK) * 1.5) + 4;
+    while (left-- > 0 && Math.hypot(tx - x, tz - z) > 0.12) {
+      const d = Math.hypot(tx - x, tz - z);
+      const s = Math.min(d, speed * TICK) / d;
+      vy = on ? -1 : vy - 20 * TICK;
+      const m = world.moveCharacter(1, { x: (tx - x) * s, y: vy * TICK, z: (tz - z) * s }, on);
+      world.step();
+      ({ x, y, z, grounded: on } = m);
+    }
+    off = Math.hypot(tx - x, tz - z);
+    if (off > 0.15) break;
+  }
+  world.dispose();
+  return { off, y, x, z };
+}
+
+const roomAt = (x: number, z: number) =>
+  CABIN.rooms.find((r) => Math.abs(x - r.x) <= r.hx && Math.abs(z - r.z) <= r.hz)?.id ?? null;
+/** A step to either side of a doorway: one point in each of its rooms. */
+function sides(d: (typeof CABIN.doorways)[number]): [At, At] {
+  const across = CABIN.walls.find(
+    (w) => w.from[0] === w.to[0] && w.from[0] === d.x && d.z > w.from[1] && d.z < w.to[1],
+  );
+  const s = 0.75;
+  const pair: [At, At] = across
+    ? [
+        [d.x - s, d.z],
+        [d.x + s, d.z],
+      ]
+    : [
+        [d.x, d.z - s],
+        [d.x, d.z + s],
+      ];
+  return roomAt(...pair[0]) === d.rooms[0] ? pair : [pair[1], pair[0]];
+}
+
+describe('the cabin to go into (#485)', () => {
+  beforeAll(() => initPhysics());
+
+  it('has every doorway where a wall is open, between the rooms it names', () => {
+    for (const d of CABIN.doorways) {
+      const [a, b] = sides(d);
+      expect([roomAt(...a), roomAt(...b)], d.id).toEqual([...d.rooms]);
+      for (const way of [
+        [a, b],
+        [b, a],
+      ] as const)
+        for (const speed of [3.6, 6.4]) expect(walk(way, speed).off, d.id).toBeLessThan(0.15);
+    }
+  });
+
+  it('is entered from the ground before its door, onto its floor', () => {
+    const door = CABIN.doorways.find((d) => d.rooms[1] === null)!;
+    const end = walk([
+      [door.x, door.z + 4],
+      [door.x, door.z - 1],
+    ]);
+    expect(end.off).toBeLessThan(0.15);
+    expect(end.y).toBeGreaterThan(CABIN.floor - 0.02);
+    expect(end.y).toBeLessThan(CABIN.floor + 0.06);
+  });
+
+  it('lets nobody out through a wall, a window or a closed corner', () => {
+    // With every door shut, or they would walk out by those.
+    const shut: StaticPrimitive[] = CABIN.doorways.map((d) => ({
+      shape: { type: 'BOX', halfExtents: { x: 0.6, y: 1.2, z: 0.6 } },
+      position: { x: d.x, y: 1.2, z: d.z },
+    }));
+    for (const r of CABIN.rooms)
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * 2 * Math.PI;
+        const end = walk(
+          [
+            [r.x, r.z],
+            [r.x + 9 * Math.cos(a), r.z + 9 * Math.sin(a)],
+          ],
+          6.4,
+          shut,
+        );
+        expect(Math.abs(end.x) < 5 && Math.abs(end.z) < 4.25, `${r.id} at ${i}`).toBe(true);
+      }
+  });
+
+  it('has a hiding place in every room, and all there is to do within reach on foot', () => {
+    expect(new Set(CABIN.hides.map((h) => h.room))).toEqual(new Set(CABIN.rooms.map((r) => r.id)));
+    const { socket, chest } = CABIN;
+    const spots = [
+      ...CABIN.hides.map((h) => ({ room: h.room, at: h.stand })),
+      { room: socket.room, at: [socket.x, socket.z] as const },
+      { room: chest.room, at: [chest.x, chest.z] as const },
+    ];
+    for (const { room, at } of spots) {
+      expect(roomAt(...at)).toBe(room);
+      const ways = CABIN.doorways.filter((d) => d.rooms.includes(room));
+      // From at least one doorway straight on, without a step round anything.
+      const offs = ways.map((d) => {
+        const [a, b] = sides(d);
+        return walk([d.rooms[0] === room ? a : b, at]).off;
+      });
+      expect(Math.min(...offs), `${room} ${at.join()}`).toBeLessThan(0.15);
+    }
+  });
+
+  it('leaves two ways out of every room', () => {
+    for (const r of CABIN.rooms)
+      expect(CABIN.doorways.filter((d) => d.rooms.includes(r.id)).length).toBeGreaterThan(1);
+  });
+});
