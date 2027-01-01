@@ -200,12 +200,17 @@ const PAUSE_AGAIN = 0.16;
  * hand that struck it.)
  */
 const PAUSED_JOLT = 0.5;
+/** ... and struck by a fist, which is off them already. */
+const PAUSED_BY_A_FIST = 0.85;
 /** Going over backwards, a body keeps this much of the last blow's own bend. */
 const JOLT_IN_A_FALL = 0.35;
 /** ... and of one that lands as it already goes. */
 const FELLED_JOLT = 0.6;
 /** Struck in a blow of its own, a body gives way by this much of what it would. */
 const STRIKING_GIVES = 0.7;
+/** ... and by more while it only draws back for it, its weight on the way back anyway: the phase until then. */
+const WINDING_GIVES = 1.15;
+const WINDS_UP = 0.35;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -870,6 +875,11 @@ export class CharacterView {
     return this.swings?.across ?? 0;
   }
 
+  /** Its fist comes from so far round to the right of whom it strikes (rad); null: it strikes with none. */
+  get fistFrom(): number | null {
+    return this.blows?.comesFrom ?? null;
+  }
+
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
@@ -922,20 +932,39 @@ export class CharacterView {
     return this.swings?.chained ?? false;
   }
 
-  /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
-  struck(x: number, z: number, strength: number, swing = 0): void {
+  /**
+   * A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. `folds`: it is bent
+   * over it, struck in the belly; `again`: it reels from another one yet, and goes back half a step.
+   */
+  struck(
+    x: number,
+    z: number,
+    strength: number,
+    swing = 0,
+    folds = false,
+    again = false,
+    fist = false,
+  ): void {
     this.turnedBy = swing;
     this.clear?.struck(x, z);
     // (Its own weight is on the way into a blow: it is stopped by this one more than it is moved.)
     // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
-    const moves = this.fallsBack ? FELLED_JOLT : this.swings?.playing === true ? STRIKING_GIVES : 1;
-    this.jolt?.hit(x, z, strength * moves, swing);
+    // (Its blow done with, it is thrown like anybody: it went on getting up out of it as if nothing was.)
+    const own =
+      this.swings?.playing === true && !(this.blows?.active !== true && this.swings.giveUp());
+    const winds = own && this.swings!.drawnPhase < WINDS_UP;
+    const moves = this.fallsBack ? FELLED_JOLT : winds ? WINDING_GIVES : own ? STRIKING_GIVES : 1;
+    this.jolt?.hit(x, z, strength * moves, swing, folds && this.fallsBack === null, fist);
+    this.gives = fist ? PAUSED_BY_A_FIST : PAUSED_JOLT;
     if (this.step) this.step.groundAt = this.groundAt;
-    if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
+    if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing, again);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
+
+  /** How fast it gives way in the pause of the last blow. */
+  private gives = PAUSED_JOLT;
 
   /** Whether it goes over backwards (null: it stands). */
   private fallsBack: boolean | null = null;
@@ -1375,7 +1404,7 @@ export class CharacterView {
     // (A blow from the feet has the body press on in the hit pause: it does not stand still.)
     this.joins.update(blows ? real : dt);
     if (blows) {
-      this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
+      this.jolt?.update(dt > 0 ? dt : real * this.gives);
       this.blows!.steady(dt, this.jolt?.active === true);
       this.settleOnGround(input, dt, real, layer, airborne);
       // What holds the other moves to a pace goes on from here once they are back.
@@ -1397,7 +1426,7 @@ export class CharacterView {
           : undefined,
       );
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
-    const giving = dt > 0 ? dt : real * PAUSED_JOLT;
+    const giving = dt > 0 ? dt : real * this.gives;
     this.step?.goes(input.speed);
     // One who claws stands on both feet once it has struck.
     const back =
@@ -1411,7 +1440,8 @@ export class CharacterView {
     else this.feetDown?.update(giving, back && !goes, !back && this.swings?.playing === true, goes);
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
-      const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
+      const spent = this.swung && !this.swings?.playing;
+      const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK' || spent;
       this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
     }
     const guards = input.action === 'BLOCK';

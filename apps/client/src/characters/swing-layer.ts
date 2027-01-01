@@ -258,6 +258,9 @@ export const JOIN = {
   locomotion: 0.24,
 } as const;
 
+/** From this phase on a blow has done its work: the claws are off whom they hit. */
+const SPENT = 1;
+
 /** ... and the longest into a swing with a long wind-up. */
 const SET_OFF_MOST = 0.3;
 /** ... or that begins with the arm drawn back, out of a body that may be bent right over. */
@@ -677,6 +680,13 @@ export class SwingLayer {
       }
     }
     if (!this.clip) return 0;
+    if (this.givesUp && join === 0) {
+      this.givesUp = false;
+      this.clip = null;
+      this.left = this.id;
+      return JOIN.action;
+    }
+    this.givesUp = false;
     if (this.confirmed && !this.early) {
       this.confirmed = false;
       // Half a frame on top: the hit's word is then there when the weapon is, and both show in the
@@ -720,6 +730,18 @@ export class SwingLayer {
       return JOIN.locomotion;
     }
     return join;
+  }
+
+  private givesUp = false;
+
+  /**
+   * Struck: what is left of a blow that has done its work is let go, and the body is the hit's. False: it
+   * is yet to land, on the first of them or on others, and goes on.
+   */
+  giveUp(): boolean {
+    if (!this.clip || this.goesThrough || this.drawnPhase < SPENT) return false;
+    this.givesUp = true;
+    return true;
   }
 
   /** Its blow is known to land and has yet to, on the first of them or on the others. */

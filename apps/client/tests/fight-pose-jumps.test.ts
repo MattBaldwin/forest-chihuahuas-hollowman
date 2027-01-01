@@ -38,7 +38,8 @@ const OFF_STRIKE = 0.75;
 /**
  * An enemy whose claws have landed is no longer striking: hand and head come off in their own time. Counted
  * as a strike until its follow-through was done, one went from bent double to upright in one picture,
- * right before the stick reached it, and passed (#440: 0.49 and 0.17).
+ * right before the stick reached it, and passed (#440: 0.51 and 0.23). The hand's limit is a third over the
+ * most it does now. The head's was 0.15 at first: two fights were at 0.151 and 0.161 with a hand as slow.
  */
 const COMES_OFF = { hands: 0.3, trunk: 0.165 };
 const LOOSE = 1.01;

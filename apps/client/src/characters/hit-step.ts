@@ -22,6 +22,19 @@ const LIGHT: readonly [readonly Step[], readonly Step[]] = [
   ],
   [[0.22, 0.36, 0]],
 ];
+/** Struck again before it stands: it goes back half a step, and the other foot comes after. */
+const AGAIN: readonly [readonly Step[], readonly Step[]] = [
+  [
+    [0.02, 0.14, 0.42],
+    [0.5, 0.66, 0],
+  ],
+  [
+    [0.18, 0.31, 0.2],
+    [0.7, 0.84, 0],
+  ],
+];
+const AGAIN_SECONDS = 0.92;
+const AGAIN_SHIFT = 0.31;
 /** After a heavy blow the body goes on moving: the feet keep catching up with it. */
 const HEAVY: readonly [readonly Step[], readonly Step[]] = [
   [
@@ -173,12 +186,18 @@ export class HitStep {
     this.root = root;
   }
 
+  private get lasts(): number {
+    return this.heavy ? HEAVY_SECONDS : this.again ? AGAIN_SECONDS : LIGHT_SECONDS;
+  }
+  /** It is the second in a row: half a step back. */
+  private again = false;
+
   get active(): boolean {
-    return this.t < (this.heavy ? HEAVY_SECONDS : LIGHT_SECONDS) && this.weight > 0.01;
+    return this.t < this.lasts && this.weight > 0.01;
   }
 
-  /** A blow along (x, z) of `strength` 0..1 lands on the pose now shown; `twist` as in the jolt. */
-  hit(x: number, z: number, strength: number, twist: number): void {
+  /** A blow along (x, z) of `strength` 0..1 lands on the pose now shown; `twist` as in the jolt; `again`: half a step back. */
+  hit(x: number, z: number, strength: number, twist: number, again = false): void {
     const n = Math.hypot(x, z);
     if (n < 1e-6) return;
     // They go on from where the last blow has them, or they would spring back in one frame.
@@ -195,6 +214,7 @@ export class HitStep {
     this.twist = twist;
     this.strength = strength;
     this.heavy = 0;
+    this.again = again;
     this.t = FIRST;
     this.own[2] = 0;
     this.root?.getWorldPosition(this.was);
@@ -276,7 +296,7 @@ export class HitStep {
     const n = this.step[foot]!;
     const order = foot === this.first ? 0 : 1;
     if (this.heavy && order === 0 && this.comesUp && n === 0) return COMES_UP;
-    return (this.heavy ? HEAVY : LIGHT)[order]![n];
+    return (this.heavy ? HEAVY : this.again ? AGAIN : LIGHT)[order]![n];
   }
 
   /** It was struck on the run, and has yet to find its stride again. */
@@ -354,8 +374,9 @@ export class HitStep {
     if (!this.active) return;
     const { t, rig, push, weight, heavy, own } = this;
 
-    const shift = heavy && this.comesUp ? SHIFT_WIDE : SHIFT[heavy]!;
-    const end = heavy ? HEAVY_SECONDS : LIGHT_SECONDS;
+    const further = this.again && !heavy ? AGAIN_SHIFT : SHIFT[heavy]!;
+    const shift = heavy && this.comesUp ? SHIFT_WIDE : further;
+    const end = this.lasts;
     rig.hips.updateWorldMatrix(true, true);
     // Out fast, back slowly, at rest at both ends.
     const give = ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;

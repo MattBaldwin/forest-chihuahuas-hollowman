@@ -1,0 +1,146 @@
+/**
+ * What they do when a fist lands on them (#440). Seen on film it was small, two pictures late, and the
+ * same bend straight back for every blow; and one who was still getting up out of a blow of his own took
+ * it as if nothing was. Now it goes by where the fist lands and which way it travels: to the face it
+ * throws the head back, to the belly they fold over it, a hook sends them across; on the second in a row
+ * they go back half a step; and a blow that is done with is let go for it.
+ */
+import { Vector3 } from 'three';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { fightStage } from './fixtures/fight-stage';
+
+const FPS = 30;
+const BONES = ['Head', 'Hips', 'FootL', 'FootR'] as const;
+/** Followed for so many pictures after the one of contact. */
+const FOLLOWED = 6;
+
+interface Hit {
+  motion: string;
+  /** What is left of a blow of their own: its phase before this one landed. */
+  own: number | null;
+  /** By picture from contact (0) and bone: how far it is from where it was before (m, back and to the side). */
+  at: Record<(typeof BONES)[number], { back: number; side: number; far: number }>[];
+}
+
+async function play(
+  taps: readonly number[],
+  seconds: number,
+  foes: readonly { ahead: number; right: number }[] = [{ ahead: 1.3, right: 0 }],
+  health = 90,
+): Promise<Hit[]> {
+  const stage = await fightStage({
+    fps: FPS,
+    foes: [...foes],
+    foe: 'enemy.hollowed',
+    health,
+    weapon: null,
+    assist: true,
+  });
+  const struck: number[] = [];
+  const presenter = stage.presenter as unknown as { damaged(e: { entityId: number }): void };
+  const damaged = presenter.damaged.bind(presenter);
+  presenter.damaged = (e) => {
+    struck.push(e.entityId);
+    damaged(e);
+  };
+  const was = new Map<number, { bones: Vector3[]; phase: number | null }>();
+  const open: { id: number; from: Vector3[]; away: Vector3; hit: Hit }[] = [];
+  const hits: Hit[] = [];
+  const frames = taps.map((t) => Math.round(t * FPS));
+  while (stage.t < seconds) {
+    const f = Math.round(stage.t * FPS);
+    if (frames.includes(f)) stage.input.touchAction('attackLight', true);
+    if (frames.includes(f - 2)) stage.input.touchAction('attackLight', false);
+    struck.length = 0;
+    stage.step();
+    const seen = stage.seen();
+    const me = seen.find((s) => s.id === stage.me)!.view;
+    for (const s of seen) {
+      const id = s.id as number;
+      if (s.id === stage.me) continue;
+      const { root, character } = s.view;
+      root.updateWorldMatrix(true, true);
+      const bones = BONES.map((n) => root.getObjectByName(n)!.getWorldPosition(new Vector3()));
+      const before = was.get(id);
+      if (struck.includes(id) && before) {
+        const away = root.position.clone().sub(me.root.position).setY(0).normalize();
+        const motion = me.character!.swing?.motion ?? '';
+        const hit: Hit = { motion, own: before.phase, at: [] };
+        hits.push(hit);
+        open.push({ id, from: before.bones, away, hit });
+      }
+      for (const o of open) {
+        if (o.id !== id || o.hit.at.length > FOLLOWED) continue;
+        const at = {} as Hit['at'][number];
+        BONES.forEach((n, i) => {
+          const d = bones[i]!.clone().sub(o.from[i]!);
+          const side = d.x * o.away.z - d.z * o.away.x;
+          at[n] = { back: d.dot(o.away), side, far: d.length() };
+        });
+        o.hit.at.push(at);
+      }
+      was.set(id, { bones, phase: character!.swing?.phase ?? null });
+    }
+  }
+  stage.dispose();
+  return hits;
+}
+
+describe('struck by a fist', () => {
+  let chain: Hit[] = [];
+  let apart: Hit[] = [];
+  beforeAll(async () => {
+    chain = await play([0.3, 0.65, 1], 2);
+    apart = await play([0.3, 1.2], 2);
+  });
+
+  it('they move in the very picture of it, and are on the way in the next', () => {
+    expect(chain.length).toBeGreaterThan(2);
+    for (const { motion, at } of [chain[0]!, chain[1]!, chain[2]!]) {
+      expect(at[0]!.Head.far, `${motion}: head, picture of contact`).toBeGreaterThan(0.015);
+      expect(at[1]!.Head.far, `${motion}: head, the next`).toBeGreaterThan(0.13);
+      expect(at[2]!.Head.far, `${motion}: head, the one after`).toBeGreaterThan(0.24);
+    }
+  });
+
+  it('straight back by a straight, across by a hook', () => {
+    const [straight, hook] = chain;
+    expect([straight!.motion, hook!.motion]).toEqual(['straight', 'hook']);
+    expect(Math.abs(straight!.at[5]!.Head.side)).toBeLessThan(0.1);
+    expect(straight!.at[5]!.Head.back).toBeGreaterThan(0.3);
+    expect(Math.abs(hook!.at[5]!.Head.side)).toBeGreaterThan(0.3);
+  });
+
+  it('to the face the head goes, to the belly the hips do, one straight after another', () => {
+    const [face, belly] = apart;
+    expect(face!.at[4]!.Head.back - face!.at[4]!.Hips.back).toBeGreaterThan(0.12);
+    expect(belly!.at[4]!.Hips.back - belly!.at[4]!.Head.back).toBeGreaterThan(0.12);
+  });
+
+  it('on the second they go back half a step', () => {
+    const step = (h: Hit) =>
+      Math.max(
+        ...h.at.flatMap((a) => [
+          Math.hypot(a.FootL.back, a.FootL.side),
+          Math.hypot(a.FootR.back, a.FootR.side),
+        ]),
+      );
+    expect(step(apart[1]!)).toBeGreaterThan(0.35);
+  });
+
+  it('out of what is left of a blow of their own as well', async () => {
+    const foes = [
+      { ahead: 1.6, right: 0 },
+      { ahead: 1.8, right: 1.2 },
+    ];
+    const hits = [
+      ...(await play([0.62, 1.02, 1.42, 2.22, 3.02, 3.34, 3.74], 4.2, foes)),
+      ...(await play([0.4, 1.2, 1.6, 2.4, 2.8, 3.12, 3.44, 3.84], 4.2, foes)),
+    ].filter((h) => h.own !== null && h.own >= 1.05 && h.at.length > 4);
+    expect(hits.length, 'so many struck in one').toBeGreaterThan(1);
+    for (const { motion, own, at } of hits) {
+      const far = Math.max(...at.slice(0, 5).map((a) => Math.max(a.Head.far, a.Hips.far)));
+      expect.soft(far, `${motion} at ${own!.toFixed(2)} of theirs`).toBeGreaterThan(0.15);
+    }
+  }, 20_000);
+});

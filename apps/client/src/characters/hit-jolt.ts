@@ -21,8 +21,15 @@ const STAGGERS = 1.1;
 const PUSHES = 0.07;
 /** Several blows on top of each other bend it no further than this (rad). */
 const MOST = 1.5;
+/** Struck in the belly it bends forward by this share of what a blow to the head throws it back. */
+const FOLDS = 1.1;
 /** Already giving way on the frame the blow lands (s). */
 const FIRST = 0.004;
+/**
+ * ... and one struck by a fist (s, at strength 1; the harder, the shorter): it moves in the very picture of
+ * the blow, by no more than what leaves the fist on its skin. It stood still for that one.
+ */
+const FIRST_OF_A_FIST = 0.006;
 /**
  * The head turns on the neck by so much in that very picture (rad). The word of a hit comes when the
  * bodies are posed, so the rest follows in the next: the whole body giving way at once left the hand
@@ -62,13 +69,15 @@ export class HitJolt {
 
   /**
    * A blow travelling along (x, z), of `strength` 0..1 (more: one that fells them); `swing` twists it (−1 left, 1 right). It
-   * adds to what the last one left, so blows on top of each other never jump.
+   * adds to what the last one left, so blows on top of each other never jump. `folds`: struck in the belly
+   * the top comes forward over it, as the hips go.
    */
-  hit(x: number, z: number, strength: number, swing = 0): void {
+  hit(x: number, z: number, strength: number, swing = 0, folds = false, fist = false): void {
     const n = Math.hypot(x, z) || 1;
     const kick = BEND * KICK * strength;
     // Up × direction: the top goes the way the blow goes.
-    axis.set(z / n, swing * 0.8, -x / n).multiplyScalar(kick);
+    const over = folds ? -FOLDS : 1;
+    axis.set((over * z) / n, swing * 0.8, (-over * x) / n).multiplyScalar(kick);
     this.gave.copy(axis);
     this.strength = strength;
     this.pushes = 0;
@@ -78,7 +87,8 @@ export class HitJolt {
     // Two at once throw it no faster than one full blow does.
     this.speed.add(axis).clampLength(0, BEND * KICK * Math.max(1, strength));
     this.moving = true;
-    this.advance(FIRST);
+    this.advance(fist ? FIRST_OF_A_FIST / Math.max(0.3, strength) : FIRST);
+    if (fist) this.bends();
     const size = this.speed.length();
     if (size > 1e-5)
       this.turns(
@@ -139,6 +149,10 @@ export class HitJolt {
     for (let i = 0; i < this.drawn.length; i++) this.drawn[i]!.identity();
     if (!this.moving) return;
     this.advance(dt, strikes ? 1 : DAMPING);
+    this.bends();
+  }
+
+  private bends(): void {
     for (let i = 0; i < this.bones.length; i++) {
       const size = this.follow[i]!.length();
       if (size < 1e-5) continue;

@@ -148,7 +148,7 @@ export const FISTS_UP: Pose = {
  * away and folds down to 65; here it goes half as far and stays up, and the stick loops round at the
  * height of the shoulder. The hips are ahead of the chest by some 40 ms in all three.
  */
-export const PLANS: Readonly<Record<string, BlowPlan>> = {
+const BLOWS: Readonly<Record<string, BlowPlan>> = {
   forehand: {
     comes: 1,
     foot: 1,
@@ -1584,3 +1584,18 @@ export const PLANS: Readonly<Record<string, BlowPlan>> = {
     ],
   },
 };
+
+/** The same one to the belly: down in the knees, over the front leg. */
+const LOW: BlowPlan = {
+  ...BLOWS['straight']!,
+  at: 0.38,
+  keys: BLOWS['straight']!.keys.map((k) => ({
+    ...k,
+    down: k.down + 0.05,
+    lean: k.lean + 5,
+    armUp: k.armUp - 12,
+    stickUp: k.stickUp - 12,
+  })),
+};
+
+export const PLANS: Readonly<Record<string, BlowPlan>> = { ...BLOWS, low: LOW };

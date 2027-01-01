@@ -320,6 +320,8 @@ const WAYS = [
   { across: 0.1, back: 1.05, turns: 0.3 },
   { across: 0.95, back: 0.7, turns: -0.6 },
 ] as const;
+/** Struck below this share of the way from hips to head, they fold over it. */
+const BELLY = 0.56;
 /** From the same side: within so much of where the last one came from (rad). */
 const SAME_SIDE = 0.7;
 /** How deep in a body the mark of a blow sits (m from its middle): just under the skin. */
@@ -911,6 +913,7 @@ export class CombatPresenter {
         target,
         e.sourceId,
         event.blocked ? 0.25 : event.lethal && t.sever === null ? FELLS : 0.6 + 0.4 * severity,
+        at,
       );
     const local = this.options.localId();
     const feel = impactFeel(
@@ -938,6 +941,7 @@ export class CombatPresenter {
     target: PresentedFighter,
     from: EntityId | null,
     strength: number,
+    at: Vector3,
   ): void {
     const trail = from === null ? undefined : this.trails.get(from);
     const across = (from === null ? null : this.options.fighter(from))?.character?.sweeps ?? 0;
@@ -949,7 +953,15 @@ export class CombatPresenter {
     const way = same ? (last.way + 1) % WAYS.length : 0;
     push.copy(dir);
     let twist = 0;
-    if (across !== 0) {
+    const fist = from === null ? null : (this.options.fighter(from)?.character?.fistFrom ?? null);
+    if (fist !== null) {
+      // A fist sends them the way it goes: straight back, or round from its side across.
+      const side = Math.sin(fist);
+      push.multiplyScalar(Math.cos(fist));
+      push.x += dir.z * side;
+      push.z -= dir.x * side;
+      twist = side > 0.3 ? 1 : 0.6;
+    } else if (across !== 0) {
       // Across the attacker's view, the way the sim sweeps the blow, and a little away.
       const { across: side, back, turns } = WAYS[way]!;
       push.multiplyScalar(back);
@@ -979,7 +991,17 @@ export class CombatPresenter {
       push.z,
       strength * REELING[Math.min(nth, REELING.length - 1)]!,
       twist,
+      fist !== null && this.inBelly(target, at),
+      fist !== null && nth > 0,
+      fist !== null,
     );
+  }
+
+  /** `at` is in the lower part of them, between hips and head. */
+  private inBelly(target: PresentedFighter, at: Vector3): boolean {
+    const { character } = target;
+    if (!character?.hipsAt(boneFrom) || !character.headAt(boneTo)) return false;
+    return at.y < boneFrom.y + (boneTo.y - boneFrom.y) * BELLY;
   }
 
   /** How much nearer to the camera a wound at `at` is drawn, for its own body not to hide it (m). */

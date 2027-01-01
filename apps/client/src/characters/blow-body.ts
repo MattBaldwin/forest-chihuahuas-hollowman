@@ -687,6 +687,15 @@ export class BlowBody {
     return this.stepping[foot]!;
   }
 
+  /** The last blow was a straight to the face. */
+  private straight = false;
+
+  /** A fist comes from so far round to the right of whom it is at (rad); null: it has no side of its own. */
+  get comesFrom(): number | null {
+    const plan = this.on ? this.row?.plan : undefined;
+    return plan?.bare ? (plan.from?.[0] ?? 0) * D : null;
+  }
+
   /** It poses the body. */
   get active(): boolean {
     return this.on;
@@ -773,6 +782,11 @@ export class BlowBody {
       this.row = ROWS.get(clock.motion) ?? null;
       // (Whoever makes off from them has a jab for them, whatever it would be.)
       if (this.row?.plan.bare && leaves) this.row = ROWS.get('jab')!;
+      // (One straight after another: the second goes for the belly. Three to the face in a row were one
+      // picture three times, and so was what they did.)
+      else if (clock.motion === 'straight' && this.straight && clock.at?.height === undefined)
+        this.row = ROWS.get('low')!;
+      this.straight = this.row === ROWS.get('straight');
       if (this.row) this.holds(this.row.plan.bare === true);
       // (Straight out of the hit pause: it has stood still, and sets off again as out of any.)
       if (this.on && this.since === 0)
