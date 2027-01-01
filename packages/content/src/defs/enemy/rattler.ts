@@ -36,6 +36,8 @@ export default EnemyType.define({
     alertRadius: 10,
     swarm: { spread: 1.4 },
     shriek: { radius: 25, noiseRadius: 20, cooldownSeconds: 12, dread: 0.15 },
+    // One who steps out of the firelight near them is run at (#486, #482's rush).
+    rushOutOfLight: 20,
   },
   perception: {
     sightRange: 18,

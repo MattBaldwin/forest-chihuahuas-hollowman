@@ -1,0 +1,168 @@
+import { loadGameContent, MarkRulesType } from '@fch/content';
+import { INPUT_BUTTON, SERVER_TICK_HZ, type SimEvent } from '@fch/protocol';
+import { describe, expect, it } from 'vitest';
+import { FLAT_GROUND } from '../src/physics/static-world';
+import { createSim } from '../src/sim';
+import { startStateForScenario, type GameStartState } from '../src/start/start-state';
+
+/*
+ * A night's pack against a player who fights like a person (#486's acceptance): a pause of 0.6 s
+ * before the first swing once within reach, 0.4 s after each attack, every fourth swing wide of
+ * the mark, no dodging; always at the nearest. With fists, with the stick, and with the stick and
+ * the dog by the fire (from scratch, night two). Over 10 seeds: how long, how much health lost,
+ * how often put down. The pack is the content's (`mark-rules` `waves.packs`), of its size.
+ *
+ * Her flashlight is off: Rattlers keep out of light (AVOID), so with the beam on them they hang
+ * back at its edge and the fight does not come (with it on, most seeds were still going at 90 s,
+ * a few percent of her health lost). Whether the beam should hold them off so is open (#486).
+ */
+
+const CONTENT = loadGameContent();
+const PACKS = CONTENT.all(MarkRulesType)[0]!.waves.packs!;
+const KIND = PACKS.kinds[0]!;
+const ticks = (seconds: number) => Math.round(seconds * SERVER_TICK_HZ);
+const SEEDS = 10;
+const LIMIT = 90;
+
+type Kit = 'fists' | 'stick' | 'stick and the dog';
+
+function fight(kit: Kit, n: number) {
+  const base = startStateForScenario(CONTENT, 'start-scenario.scratch', 'a', {
+    crew: kit === 'stick and the dog',
+  })!;
+  const me0 = base.players!.a!;
+  const start: GameStartState = {
+    ...base,
+    day: 2,
+    phase: 'NIGHT',
+    players: { a: { ...me0, equipped: kit === 'fists' ? [] : ['item.stick'] } },
+  };
+  const sim = createSim({
+    seed: `rattler-fight-${n}`,
+    mode: 'MULTIPLAYER',
+    content: CONTENT,
+    staticWorld: FLAT_GROUND,
+    start,
+    crewInWorld: kit === 'stick and the dog',
+  });
+  sim.addPlayer('a', { displayName: 'A' });
+  const m0 = sim.getPlayerMotion('a')!;
+  sim.setPlayerMotion('a', { ...m0, x: 60, z: 10, yaw: 0, vx: 0, vy: 0, vz: 0 });
+  let seq = 0;
+  let downed = false;
+  const step = (moveY: number, yaw: number, buttons: number) => {
+    sim.applyInput('a', {
+      seq: ++seq,
+      tick: sim.tick + 1,
+      moveX: 0,
+      moveY,
+      yaw,
+      pitch: 0,
+      buttons,
+    });
+    sim.tickOnce();
+    return sim.events.drain() as SimEvent[];
+  };
+  for (let i = 0; i < ticks(3); i++) step(0, 0, 0);
+  const me = sim.playerEntity('a')!;
+  expect(sim.handleIntent('a', { type: 'TOGGLE_FLASHLIGHT', on: false })).toEqual({ ok: true });
+  const full = sim.getCombatant(me)!.health;
+  // The pack comes out of the dark in front of her, together.
+  const size = KIND.size.min + (n % (KIND.size.max - KIND.size.min + 1));
+  const a = (n * 2 * Math.PI) / SEEDS;
+  const at = { x: 60 + Math.sin(a) * 8, z: 10 - Math.cos(a) * 8 };
+  const foes = Array.from({ length: size }, (_, k) =>
+    sim.spawnEnemy(
+      KIND.enemy,
+      { x: at.x + Math.cos(k * 1.3) * 1.2, z: at.z + Math.sin(k * 1.3) * 1.2 },
+      Math.atan2(-(60 - at.x), -(10 - at.z)),
+    ),
+  );
+  const alive = () => foes.filter((x) => (sim.getCombatant(x)?.health ?? 0) > 0);
+  let reachSince = -1;
+  let nextAt = -1;
+  let swings = 0;
+  let t = 0;
+  for (; t < ticks(LIMIT) && alive().length > 0 && !downed; t++) {
+    const snap = sim.snapshot().entities;
+    const p = snap[me]?.transform;
+    let near: { x: number; z: number } | null = null;
+    let best = Infinity;
+    for (const f of alive()) {
+      const e = snap[f]?.transform;
+      if (!p || !e) continue;
+      const d = Math.hypot(e.x - p.x, e.z - p.z);
+      if (d < best) {
+        best = d;
+        near = e;
+      }
+    }
+    let moveY = 0;
+    let yaw = 0;
+    let buttons = 0;
+    if (p && near) {
+      yaw = Math.atan2(-(near.x - p.x), -(near.z - p.z));
+      if (best > 1.4) {
+        moveY = 1;
+        reachSince = -1;
+      } else {
+        if (reachSince < 0) reachSince = t;
+        if (t - reachSince >= ticks(0.6) && t >= nextAt) {
+          buttons = INPUT_BUTTON.ATTACK_LIGHT;
+          if (++swings % 4 === 0) yaw += Math.PI / 2;
+          nextAt = t + ticks(1);
+        }
+      }
+    }
+    for (const ev of step(moveY, yaw, buttons)) {
+      if (ev.type === 'ATTACK_STARTED' && ev.entityId === me)
+        nextAt = t + ticks((ev.windupMs + ev.activeMs + ev.recoveryMs) / 1000 + 0.4);
+      if (ev.type === 'PLAYER_DOWNED' && ev.entityId === me) downed = true;
+    }
+  }
+  const health = sim.getCombatant(me)?.health ?? 0;
+  return {
+    size,
+    seconds: t / SERVER_TICK_HZ,
+    won: alive().length === 0,
+    downed,
+    lost: downed ? 1 : (full - health) / full,
+  };
+}
+
+const mean = (xs: number[]) => xs.reduce((s, x) => s + x, 0) / xs.length;
+
+describe('a night’s pack against a player who fights like a person (#486)', () => {
+  const table = new Map<Kit, ReturnType<typeof fight>[]>();
+  const runs = (kit: Kit) => {
+    if (!table.has(kit))
+      table.set(
+        kit,
+        Array.from({ length: SEEDS }, (_, n) => fight(kit, n)),
+      );
+    return table.get(kit)!;
+  };
+
+  it('with fists it is a real danger: most of her health or all of it', () => {
+    const r = runs('fists');
+    expect(mean(r.map((x) => x.lost))).toBeGreaterThan(0.5);
+  });
+
+  it('with the stick it is won every time, quickly, for a fair part of her health', () => {
+    const r = runs('stick');
+    expect(r.filter((x) => x.won).length).toBe(SEEDS);
+    expect(mean(r.map((x) => x.seconds))).toBeLessThan(20);
+    const lost = mean(r.map((x) => x.lost));
+    expect(lost).toBeGreaterThan(0.15);
+    expect(lost).toBeLessThan(0.6);
+  });
+
+  it('with the dog beside her it is no harder than alone', () => {
+    const alone = runs('stick');
+    const dog = runs('stick and the dog');
+    expect(dog.filter((x) => x.won).length).toBeGreaterThanOrEqual(
+      alone.filter((x) => x.won).length,
+    );
+    expect(mean(dog.map((x) => x.lost))).toBeLessThanOrEqual(mean(alone.map((x) => x.lost)) + 0.05);
+  });
+});

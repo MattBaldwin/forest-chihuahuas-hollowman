@@ -259,6 +259,11 @@ export interface SimOptions {
    * last on every night after, and `halfNightExtra` more join half-way through each night.
    */
   nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /**
+   * Whether the content's `mark-rules` `waves.packs` come in this game's nights (#486): a pack now
+   * and then between the wave's attacks. Default: no.
+   */
+  nightWavePacks?: boolean;
   /** In place of the content's `mark-rules` `waves.replace` (#482): the killed are replaced. */
   nightWaveReplace?: {
     readonly afterSeconds: readonly [number, number];
@@ -2385,6 +2390,8 @@ export function createSim(options: SimOptions): Sim {
           : 0;
       },
       nightLeft: () => Math.max(0, (clock.state.endsAtMs - tick * TICK_MS) / 1000),
+      nightSeconds: () => Math.max(0, (tick * TICK_MS - clock.state.startedAtMs) / 1000),
+      packsOn: options.nightWavePacks === true,
       enabled: spawnsOn,
       camp,
       players: () => upPlayers().filter((p) => p.up),
