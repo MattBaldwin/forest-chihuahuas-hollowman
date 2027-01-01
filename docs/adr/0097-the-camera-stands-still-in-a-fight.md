@@ -44,6 +44,12 @@ the picture, if the player had them in plain sight within the last 10 s, or if t
 strike. The nearest two at most, counting the arrow of the one they fight, and never over a card, a button
 or a label (then none).
 
+An arrow keeps its enemy, its side and its height (`camera/edge-arrows.ts`). It stands about the player's
+shoulders, a second one on that side above it. It gives up its height only when something comes to lie
+there, and its side only for an enemy more than 20° past straight behind for 0.2 s, and not within 0.5 s of
+the last change. It never jumps: it fades out and in again at the new place. The arrow of the one they
+fight is one of these two, so it does not move either when the fight begins or ends.
+
 One the player never saw, and who only stands or stalks, gets none: a surprise stays one. "In plain sight"
 means inside the picture and not behind something solid; how dark it is there is not looked at.
 

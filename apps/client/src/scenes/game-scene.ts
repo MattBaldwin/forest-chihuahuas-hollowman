@@ -30,6 +30,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightStill } from '../camera/fight-still';
+import { EdgeArrows, type Height } from '../camera/edge-arrows';
 import { FoesBehind, MOST_TOLD } from '../camera/foes-behind';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
@@ -188,10 +189,9 @@ import {
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import {
+  arrowX,
   clearAtEdge,
   edgeMark,
-  foeArrow,
-  foeMark,
   type FoeMarkPoint,
   setFoeArrow,
   setFoeMark,
@@ -642,7 +642,7 @@ export function createGameScene({
     if (mark) markedAtEdge = id;
     return mark;
   };
-  /** Whom the target's own mark points out to at the edge, this picture. */
+  /** Whom they fight, out of the picture this time. */
   let markedAtEdge: EntityId | null = null;
   const foesBehind = new FoesBehind();
   const behindAt = new Vector3();
@@ -650,17 +650,26 @@ export function createGameScene({
   /** How far off somebody in the picture is noticed (m), and how tall one of no known height is (m). */
   const NOTICED_WITHIN = 20;
   const USUAL_HEIGHT = 1.75;
-  /** Nearly straight behind (NDC), an arrow keeps the side it has. */
-  const KEEPS_SIDE = 0.25;
+  const edgeArrows = new EdgeArrows(MOST_TOLD);
   /** Sight is looked at for one of them a picture, in turn: a few rays are not free. */
   let sightTurn = 0;
   const arrowClearOf: (readonly ScreenRect[])[] = [[], [], []];
-  /** Arrows at the edge for the others out of the picture (#484, `FoesBehind`). After `placeFoeMark`. */
+  const arrowHeight: Height = (place, side, at) => {
+    const other = edgeArrows.kept(1 - place);
+    return clearAtEdge(
+      arrowX(side, window.innerWidth),
+      at,
+      window.innerHeight,
+      arrowClearOf,
+      other?.side === side ? other.y : Number.NaN,
+    );
+  };
+  /** The arrows at the edge (#484, `FoesBehind`, `EdgeArrows`). After `placeFoeMark`. */
   const placeFoeArrows = (local: { x: number; y: number; z: number } | null, dt: number): void => {
     const me = session?.welcome?.entityId;
     const down =
       me === undefined || gameStore.getState().entities[me]?.player?.downed !== undefined;
-    foesBehind.begin(dt, markedAtEdge === null ? MOST_TOLD : MOST_TOLD - 1);
+    foesBehind.begin(dt);
     const width = window.innerWidth;
     const height = window.innerHeight;
     if (local && !down) {
@@ -697,33 +706,20 @@ export function createGameScene({
         foesBehind.out(f.id, dx, dz, v?.x ?? 0, v?.z ?? 0, strikes);
       }
     }
+    if (markedAtEdge !== null) foesBehind.fights(markedAtEdge);
     foesBehind.end();
-    for (let place = 0; place < MOST_TOLD; place++) {
-      const id = foesBehind.told[place] ?? null;
-      const f = id === null ? undefined : fighters.get(id);
-      if (!f) {
-        setFoeArrow(place, null);
-        continue;
-      }
-      const p = f.root.position;
-      behindAt.set(p.x, p.y + (tallness(f.id) ?? USUAL_HEIGHT) * 0.95, p.z).project(camera.camera);
-      const was = foeArrow(place)?.edge;
-      const behind = behindAt.z > 1;
-      if (behind && was && Math.abs(behindAt.x) < KEEPS_SIDE)
-        behindAt.x = -was * Math.abs(behindAt.x);
-      const mark = edgeMark(behindAt.x, behindAt.y, behind, width, height, false);
-      if (!mark) {
-        setFoeArrow(place, null);
-        continue;
-      }
+    if (foesBehind.told[0] !== null || foesBehind.told[1] !== null) {
       arrowClearOf[0] = hudCards();
       arrowClearOf[1] = touchButtonBoxes();
       arrowClearOf[2] = markerParts();
-      const y = clearAtEdge(mark.x, mark.y, height, arrowClearOf, [
-        foeMark(),
-        place > 0 ? foeArrow(0) : null,
-      ]);
-      setFoeArrow(place, y === null ? null : { ...mark, y });
+    }
+    for (let place = 0; place < MOST_TOLD; place++) {
+      const f = fighters.get(foesBehind.told[place] ?? Number.NaN);
+      if (f) behindAt.copy(f.root.position).applyMatrix4(camera.camera.matrixWorldInverse);
+      // (In the camera's own space: x to the right, z backwards.)
+      const aside = Math.atan2(behindAt.x, -behindAt.z);
+      const at = edgeArrows.step(place, f?.id ?? null, aside, foesBehind.time, arrowHeight);
+      setFoeArrow(place, at && { x: arrowX(at.side, width), y: at.y, edge: at.side });
     }
   };
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {

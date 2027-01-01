@@ -3,9 +3,9 @@ import { onFoeArrow } from '../../state/foe-mark';
 import styles from './GameHud.module.css';
 
 /**
- * Arrows at the picture's edge out to enemies the player knows of or who come for them (#484,
- * `FoesBehind`): the target's own arrow (`FoeMark`), for those no blow is meant for. Moved by the game
- * scene without a render. One that goes fades where it stood.
+ * Arrows at the picture's edge out to enemies outside it (#484): the one they fight, those the player
+ * knows of, and who comes for them (`FoesBehind`). Moved by the game scene without a render, and only
+ * while faded out (`EdgeArrows`).
  */
 export function FoeArrows() {
   const ref = useRef<HTMLDivElement>(null);

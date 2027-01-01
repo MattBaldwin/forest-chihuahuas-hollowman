@@ -38,13 +38,11 @@ export class FoesBehind {
   private readonly came = new Map<EntityId, number>();
   private readonly clock = new Float64Array(1);
   private now = 0;
-  private room = MOST_TOLD;
 
-  /** Begin a picture, `dt` s after the last, with room for so many arrows. */
-  begin(dt: number, room: number): void {
+  /** Begin a picture, `dt` s after the last. */
+  begin(dt: number): void {
     this.clock[0] = this.clock[0]! + dt * 1000;
     this.now = Math.round(this.clock[0]);
-    this.room = Math.min(room, MOST_TOLD);
     this.next.fill(null);
     this.off.fill(Infinity);
     // (Those who went away are forgotten: a long night has hundreds.)
@@ -52,6 +50,11 @@ export class FoesBehind {
       for (const [id, at] of this.seen) if (this.now - at > KNOWN_FOR) this.forget(id);
     if (this.came.size > REMEMBERED)
       for (const [id, at] of this.came) if (this.now - at > KNOWN_FOR) this.forget(id);
+  }
+
+  /** The time since the start (ms, whole). */
+  get time(): number {
+    return this.now;
   }
 
   /** The player has this one in the picture, in plain sight. */
@@ -72,7 +75,7 @@ export class FoesBehind {
     const comes = this.now - (this.came.get(id) ?? -Infinity) <= CAME_FOR;
     if (!known && !comes) return;
     const far = off - (had ? NEARER : 0);
-    for (let i = 0; i < this.room; i++) {
+    for (let i = 0; i < MOST_TOLD; i++) {
       if (far >= this.off[i]!) continue;
       if (i === 0) {
         this.next[1] = this.next[0]!;
@@ -82,7 +85,16 @@ export class FoesBehind {
       this.off[i] = far;
       break;
     }
-    if (this.room < MOST_TOLD) this.next[1] = null;
+  }
+
+  /** The one they fight is out of the picture: an arrow before all others, however far off. */
+  fights(id: EntityId): void {
+    if (this.off[0]! < Infinity) {
+      this.next[1] = this.next[0]!;
+      this.off[1] = this.off[0]!;
+    }
+    this.next[0] = id;
+    this.off[0] = -1;
   }
 
   /** End the picture: `told` is who has an arrow now. */
