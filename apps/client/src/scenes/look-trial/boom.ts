@@ -1,5 +1,4 @@
 import type { CameraCollider } from '../../camera/camera-collider';
-import type { Indoors } from './indoors';
 import { T } from './uniforms';
 
 /** A trunk the camera would rather have beside it than between it and the player: metres. */
@@ -93,8 +92,9 @@ const OUT = 0.5;
 const HOLDS = 0.8;
 /** What would let it out by less than this is left alone (logarithm of the distance). */
 const DEAD = 0.12;
-/** As near as a wall brings it (m). */
-const INDOORS = 0.35;
+/** In a room the boom is this share of what it is outdoors, and so long it takes to get there (s). */
+const INSIDE = 0.8;
+const COMES_IN = 0.7;
 /** Longer than this between two pictures (s), or a clock set back, and it is simply there. */
 const GAP = 0.5;
 /** How far out to the side it still is when it is as near as it goes: the player in the middle. */
@@ -108,14 +108,17 @@ const CLOSEST = 0.75;
  * twice, and the second time with hard edges: the camera would jump at them.
  *
  * Nothing that stands in the way brings the camera nearer: trees and huts go (`Openings`), and over
- * tents it looks (`Rise`). Only a slope behind the player does, down to `SLIDES`.
+ * tents it looks (`Rise`). Only a slope behind the player does, down to `SLIDES`, and a little of it
+ * a room: its walls are left out of the picture instead (`Cutaway`).
  */
 export class GroundCollider implements CameraCollider {
   private readonly world: CameraCollider | null;
   private readonly ground: (x: number, z: number) => number;
   private readonly clock: () => number;
   private readonly mounds: readonly Mound[];
-  private readonly indoors: readonly Indoors[];
+  /** Whether a spot is in a room whose walls are left out of the picture (`Cutaway`). */
+  private readonly within: (x: number, z: number) => boolean;
+  private room = 0;
   /** How far in the camera is, as the logarithm of what it wants over what it has, and how fast. */
   private inward = 0;
   private speed = 0;
@@ -127,9 +130,9 @@ export class GroundCollider implements CameraCollider {
     ground: (x: number, z: number) => number,
     clock: () => number = () => T.ltTime.value,
     mounds: readonly Mound[] = [],
-    indoors: readonly Indoors[] = [],
+    within: (x: number, z: number) => boolean = () => false,
   ) {
-    this.indoors = indoors;
+    this.within = within;
     this.mounds = mounds;
     this.ground = ground;
     this.clock = clock;
@@ -149,24 +152,19 @@ export class GroundCollider implements CameraCollider {
     const hit = this.world?.sweepSphere(ox, oy, oz, dx, dy, dz, maxDist, radius) ?? null;
     if (maxDist < BOOM) {
       const near = Math.min(1, this.inward / CLOSEST);
-      const room = this.indoors.reduce(
-        (least, i) => Math.min(least, i.aside([ox, oy, oz], [dx, dy, dz])),
-        Infinity,
-      );
-      const side = Math.min(room, maxDist * (1 - (1 - ASIDE_NEAR) * near));
-      return side < maxDist ? Math.min(side, hit ?? side) : hit;
+      const side = maxDist * (1 - (1 - ASIDE_NEAR) * near);
+      return near > 0 ? Math.min(side, hit ?? side) : hit;
     }
-    let goal = boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist);
-    let most = Infinity;
-    const now = maxDist * Math.exp(-Math.max(0, this.inward));
-    for (const i of this.indoors) {
-      const [to, never] = i.limit([ox, oy, oz], [dx, dy, dz], now, this.clock() - this.last);
-      goal = Math.min(goal, Math.max(to, INDOORS));
-      most = Math.min(most, Math.max(never, INDOORS));
+    const passed = this.clock() - this.last;
+    const inside = this.within(ox, oz) ? 1 : 0;
+    if (!(passed >= 0 && passed < GAP)) this.room = inside;
+    else {
+      const step = passed / COMES_IN;
+      this.room += Math.max(-step, Math.min(step, inside - this.room));
     }
-    const boom = Math.min(most, this.eased(maxDist, goal));
-    // Where a wall stopped it, it goes on from there.
-    if (boom < maxDist && boom === most) this.inward = Math.log(maxDist / most);
+    const share = 1 - (1 - INSIDE) * this.room * this.room * (3 - 2 * this.room);
+    const open = boomOver(this.ground, [ox, oy, oz], [dx, dy, dz], maxDist);
+    const boom = this.eased(maxDist, open) * share;
     return boom < maxDist ? Math.min(boom, hit ?? boom) : hit;
   }
 

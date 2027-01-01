@@ -39,7 +39,7 @@ export const CHAIRS = { x: 4.7, z: -14.4, r: 1.9 } as const;
 /** Where the standing Hollowed waits at the bend. Nothing left behind may hide it from the way. */
 export const STANDING = { x: -1.75, z: -19.4 } as const;
 /** The cabin to go into (#485): where its middle stands, its front to the trail, and its level ground. */
-export const CABIN_AT = { x: -9, z: -51, yaw: 1.43, r: 6.2 } as const;
+export const CABIN_AT = { x: -9, z: -51, yaw: 1.43, r: 6.7 } as const;
 export const CAMP = { x: 0.8, z: 0.5, r: 7.5 } as const;
 /** Places daylight doesn't reach: x, z, radius, how dark (0..1). */
 export const DARK_PLACES: readonly (readonly [number, number, number, number])[] = [

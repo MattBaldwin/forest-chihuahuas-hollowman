@@ -23,6 +23,7 @@ import {
   InstancedMesh,
   type Object3D,
   type SpotLight,
+  Sphere,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { DEFAULT_LOOK, type LookSettings } from '../../engine/look/look-settings';
@@ -101,8 +102,8 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { CABIN, greyBuilding, solids } from './building';
-import { Indoors } from './indoors';
+import { CABIN, greyBuilding, solids, surround } from './building';
+import { Cutaway } from './cutaway';
 import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
 import { type Footprint, Footprints, footprint, TALL } from './footprints';
@@ -632,19 +633,24 @@ export class LookTrial {
   private house(material: Material): void {
     const { x, z, yaw } = CABIN_AT;
     const all = solids(CABIN);
-    const g = greyBuilding(all);
+    // All of it is there while nobody is in it: the dark round it only for who is.
+    const shapes = [...all, ...surround(CABIN)];
+    const parts = greyBuilding(shapes);
+    const g = mergeGeometries(parts);
+    g.setIndex([...Array(g.getAttribute('position').count).keys()]);
     const mesh = new InstancedMesh(g, material, 1);
     mesh.setColorAt(0, UNTINTED);
-    mesh.computeBoundingSphere();
+    mesh.boundingSphere = new Sphere(new Vector3(), 12);
     mesh.position.set(x, drawnHeight(x, z), z);
     mesh.rotation.y = yaw;
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.customDepthMaterial = this.gaps;
     this.root.add(mesh);
-    this.stand([g], { x, z, yaw, size: 1 });
-    this.shaped.at(-1)!.pieces = all.map((s) => s.points);
-    this.indoors.push(new Indoors(CABIN, { x, y: drawnHeight(x, z), z, yaw }));
-    this.slabs.push({ x, z, yaw, w: 5.2, d: 3.8, h: 4.5, shaped: true, hollow: true });
+    this.stand(parts.slice(0, all.length), { x, z, yaw, size: 1 });
+    this.shaped.at(-1)!.pieces = all.filter((s) => s.kind !== 'curtain').map((s) => s.points);
+    const at = { x, y: drawnHeight(x, z), z, yaw };
+    this.cutaways.push(new Cutaway(CABIN, shapes, parts, mesh, at));
+    this.slabs.push({ x, z, yaw, w: 5.2, d: 4.55, h: 4.5, shaped: true, hollow: true });
   }
 
   /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */
@@ -808,7 +814,7 @@ export class LookTrial {
     this.rim = edgeOf(WOOD, (x, z) => Math.hypot(x - TOWER.x, z - TOWER.z) < 8.6, 'look-trial');
     // Nor where the cabin stands (#485). Last, so that all else stays where it was without it.
     const all = thinned(this.grown).filter(
-      (t) => offBox(CABIN_AT, 5.5, 4, t) > 1.3 + GIRTH[t.kind]! * t.size,
+      (t) => offBox(CABIN_AT, 5.5, 4.75, t) > 1.3 + GIRTH[t.kind]! * t.size,
     );
     for (const f of this.rim.firs)
       if (all.every((t) => Math.hypot(t.x - f.x, t.z - f.z) > 1.6))
@@ -969,7 +975,7 @@ export class LookTrial {
   private grown: Tree[] = [];
   private rim!: Edge;
   private readonly mounds: Mound[] = [];
-  private readonly indoors: Indoors[] = [];
+  private readonly cutaways: Cutaway[] = [];
   private readonly glances = new Glances();
   private readonly openings = new Openings();
   private isBig({ size }: Placed, hold: Hold): boolean {
@@ -1949,7 +1955,7 @@ export class LookTrial {
       drawnHeight,
       undefined,
       this.mounds,
-      this.indoors,
+      (x, z) => this.cutaways.some((c) => c.holds(x, z)),
     );
   }
 
@@ -2117,6 +2123,7 @@ export class LookTrial {
     const follows = !!player && Math.hypot(player.x - x, player.z - z) < 8;
     if (follows) T.ltWho.value.set(player.x, drawnHeight(player.x, player.z) + 1.1, player.z);
     else T.ltWho.value.set(x, -1e6, z);
+    for (const c of this.cutaways) c.update(camera, follows ? T.ltWho.value : null);
     this.glances.update(
       T.ltTime.value,
       camera.position,

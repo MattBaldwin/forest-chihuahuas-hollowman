@@ -3,10 +3,12 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CABIN, solids } from '../src/scenes/look-trial/building';
 
 const TICK = 1 / 20;
-const primitives: StaticPrimitive[] = solids(CABIN).map(({ points }) => ({
-  shape: { type: 'HULL', points },
-  position: { x: 0, y: 0, z: 0 },
-}));
+const primitives: StaticPrimitive[] = solids(CABIN)
+  .filter((s) => s.kind !== 'curtain')
+  .map(({ points }) => ({
+    shape: { type: 'HULL', points },
+    position: { x: 0, y: 0, z: 0 },
+  }));
 type At = readonly [number, number];
 
 /** Walks the points one after another, straight on. How near it came to the last, and its height. */
@@ -15,7 +17,7 @@ function walk(points: readonly At[], speed = 3.6, more: readonly StaticPrimitive
   world.addStaticWorld(FLAT_GROUND);
   world.addPrimitives([...primitives, ...more]);
   let [x, z] = points[0]!;
-  const inside = Math.abs(x) < 5 && Math.abs(z) < 3.5;
+  const inside = Math.abs(x) < 5 && Math.abs(z) < 4.25;
   world.addCharacter(1, { x, y: inside ? CABIN.floor + 0.03 : 0.03, z });
   world.step();
   let [vy, on, y] = [0, true, 0];
@@ -100,7 +102,7 @@ describe('the cabin to go into (#485)', () => {
           6.4,
           shut,
         );
-        expect(Math.abs(end.x) < 5 && Math.abs(end.z) < 3.5, `${r.id} at ${i}`).toBe(true);
+        expect(Math.abs(end.x) < 5 && Math.abs(end.z) < 4.25, `${r.id} at ${i}`).toBe(true);
       }
   });
 
