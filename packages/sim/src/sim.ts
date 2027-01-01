@@ -2332,9 +2332,15 @@ export function createSim(options: SimOptions): Sim {
   }
 
   if (pace) {
+    /** When each one sent off was last seen at all (#400): he goes only once unseen a whole tick. */
+    const seenAt = new Map<number, number>();
     ai.useSpawner((t) => {
+      for (const eid of spawnedByZone)
+        if (ai.has(eid) && ai.leaving(eid) && observation.observedBy(eid).size > 0)
+          seenAt.set(eid, t);
       if (t % SERVER_TICK_HZ !== 0) return;
       for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      for (const eid of seenAt.keys()) if (!spawnedByZone.has(eid)) seenAt.delete(eid);
       // One sent off and still on his way (#400) is gone for good once nobody can see him, at any
       // distance and in any phase (one sent off at dusk does not linger into the night): the
       // walkable ground ends before the spawner's own despawn range, so he would otherwise keep
@@ -2344,6 +2350,10 @@ export function createSim(options: SimOptions): Sim {
         const ex = Transform.x[eid] as number;
         const ez = Transform.z[eid] as number;
         if (ai.watched({ x: ex, y: (physics.groundHeightAt(ex, ez) ?? 0) + 1, z: ez })) continue;
+        // Nor while any of him was seen this tick or the last: the last picture a player has must
+        // not hold him (up on a stone or a log, an edge of him shows over what hides that point).
+        if ((seenAt.get(eid) ?? -Infinity) >= t - 1) continue;
+        seenAt.delete(eid);
         gone.delete(eid);
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);
