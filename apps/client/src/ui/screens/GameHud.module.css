@@ -111,20 +111,16 @@
   opacity: 1;
 }
 
-/* Its foe at the picture's edge or past it (#484): half the diamond, an arrow out to them. */
-.foeMark[data-edge='right'],
-.foeMark[data-edge='left'] {
+/* One at the picture's edge or past it (#484): half the diamond, an arrow out to them. */
+.foeArrow {
   background: var(--color-ember);
   clip-path: polygon(0 0, 100% 0, 100% 100%);
-}
-
-.foeMark[data-edge='left'] {
-  clip-path: polygon(0 0, 0 100%, 100% 100%);
-}
-
-/* One out of the picture whom no blow is meant for (#484): the same arrow, coming and going softly. */
-.foeArrow {
+  /* As long as `ARROW_FADE`: it moves only once it is gone. */
   transition: opacity 250ms ease-out;
+}
+
+.foeArrow[data-edge='left'] {
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
 }
 
 /* Its foe hidden behind something (#397 blind review): there, but not drawn as if on it. */

@@ -356,6 +356,15 @@ for (let i = -settle; i < total; i++) {
           .filter(([, e]) => e.combat)
           .map(([id, e]) => ({ id, kind: e.kind, at: e.transform, combat: e.combat })),
         mark: { ...document.querySelector<HTMLElement>('[data-testid="foe-mark"]')?.dataset },
+        arrows: Array.from(
+          document.querySelectorAll<HTMLElement>('[data-testid="foe-arrow"]'),
+          (el) => ({
+            shown: el.dataset.shown === 'true',
+            opacity: Number(getComputedStyle(el).opacity),
+            edge: el.dataset.edge,
+            at: el.style.translate,
+          }),
+        ),
         cam: (window as unknown as { __FCH_CAM__?: object }).__FCH_CAM__,
         programs: /(\d+) programs/.exec(document.body.innerText)?.[1],
       };

@@ -62,36 +62,39 @@ interface Box {
   bottom: number;
 }
 
+/** How far in from the side an arrow stands (CSS px). */
+export const arrowX = (side: -1 | 1, width: number): number =>
+  side > 0 ? width - FROM_THE_SIDE : FROM_THE_SIDE;
+
 /**
- * The height nearest `y` at which an arrow at `x` lies on none of `boxes` (each list in turn: cards,
- * buttons, labels) and not on another arrow at `taken`; or null: none at all rather than one over them.
+ * The height of an arrow at `x`: `at` while it is on none of `boxes` (cards, buttons, labels; a list of
+ * each) and clear of the arrow at `taken` on its side (NaN: none). Else the first such place from about
+ * the player's shoulders upwards; NaN for nowhere.
  */
 export function clearAtEdge(
   x: number,
-  y: number,
+  at: number,
   height: number,
   boxes: readonly (readonly Box[])[],
-  taken: readonly (FoeMarkPoint | null)[],
-): number | null {
+  taken: number,
+): number {
   const half = ARROW + ROOM;
-  const clear = (at: number): boolean => {
-    if (at < HIGHEST * height || at > LOWEST * height) return false;
-    for (const t of taken)
-      if (t && Math.abs(t.x - x) < 2 * half && Math.abs(t.y - at) < 2 * half) return false;
+  const lowest = Math.round(LOWEST * height);
+  const highest = HIGHEST * height;
+  const clear = (y: number): boolean => {
+    if (Math.abs(taken - y) < 2 * half) return false;
     for (const list of boxes)
       for (const b of list)
-        if (x - half < b.right && x + half > b.left && at - half < b.bottom && at + half > b.top)
+        if (x - half < b.right && x + half > b.left && y - half < b.bottom && y + half > b.top)
           return false;
     return true;
   };
-  for (let d = 0; d <= (LOWEST - HIGHEST) * height; d += STEP) {
-    if (clear(y + d)) return y + d;
-    if (clear(y - d)) return y - d;
-  }
-  return null;
+  if (at >= highest && at <= lowest && clear(at)) return at;
+  for (let y = lowest; y >= highest; y -= STEP) if (clear(y)) return y;
+  return Number.NaN;
 }
 
-/* The arrows for those out of the picture whom no blow is meant for (`FoesBehind`): two places. */
+/* The arrows to those out of the picture (`FoesBehind`, `EdgeArrows`): two places. */
 const arrows: (FoeMarkPoint | null)[] = [null, null];
 const arrowListeners = new Set<(place: number, p: FoeMarkPoint | null) => void>();
 
