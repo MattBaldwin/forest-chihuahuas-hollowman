@@ -950,9 +950,9 @@ export class CharacterView {
     // (Its own weight is on the way into a blow: it is stopped by this one more than it is moved.)
     // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
     // (Its blow done with, it is thrown like anybody: it went on getting up out of it as if nothing was.)
-    const own =
-      this.swings?.playing === true && !(this.blows?.active !== true && this.swings.giveUp());
-    const winds = own && this.swings!.drawnPhase < WINDS_UP;
+    const claws = this.swings?.drags === true;
+    const own = this.swings?.playing === true && !(fist && claws && this.swings.giveUp());
+    const winds = own && claws && this.swings!.drawnPhase < WINDS_UP;
     const moves = this.fallsBack ? FELLED_JOLT : winds ? WINDING_GIVES : own ? STRIKING_GIVES : 1;
     this.jolt?.hit(x, z, strength * moves, swing, folds && this.fallsBack === null, fist);
     this.gives = fist ? PAUSED_BY_A_FIST : PAUSED_JOLT;
@@ -1252,6 +1252,8 @@ export class CharacterView {
       this.frozen -= dt;
       // (A fist is off them in the very picture the pause ends in.)
       dt = this.blows?.bare === true ? Math.max(0, -this.frozen) : 0;
+      // (The blow that fells them is the one they fall from: held, they gave way, stood, and then fell.)
+      if (input.action === 'DEFEATED') dt = real;
     }
     this.dodge?.watch(input, this.swings?.playing);
     const layer = this.updateCombatLayer(input, dt, real);

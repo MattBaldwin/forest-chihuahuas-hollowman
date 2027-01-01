@@ -992,7 +992,8 @@ export class CombatPresenter {
       strength * REELING[Math.min(nth, REELING.length - 1)]!,
       twist,
       fist !== null && this.inBelly(target, at),
-      fist !== null && nth > 0,
+      // (One it fells has the steps of the fall.)
+      fist !== null && nth > 0 && strength !== FELLS,
       fist !== null,
     );
   }

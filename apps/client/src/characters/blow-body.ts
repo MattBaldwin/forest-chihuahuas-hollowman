@@ -419,6 +419,8 @@ const STICK_OFF = 0.09;
 /** Past this far behind the hips a foot cannot wait for the other one (m). */
 const TRAILS = 0.72;
 
+/** With a stick the front foot may come in by this on its step into a blow (m). */
+const COMES_IN = 0.06;
 /** Sent elsewhere in mid-step, it takes the time this speed needs; and comes up and down at this (m/s). */
 const STEPS_AT = 4;
 const STRIDES_AT = 7;
@@ -2002,7 +2004,7 @@ export class BlowBody {
       if (going) {
         this.neverBack(foot, v);
         // (Nor on the way home, where this blow caught it.)
-        speed.addScaledVector(way, Math.max(0, -speed.dot(way)));
+        if (this.isBare) speed.addScaledVector(way, Math.max(0, -speed.dot(way)));
       }
       // (Over its place already it comes down there, wherever the body goes now.)
       if (stepping[i]! <= 0.15 * takes[i]!) v.set(foot.x, v.y, foot.z);
@@ -2070,11 +2072,16 @@ export class BlowBody {
     rear.z += (front.z - rear.z) * drag;
   }
 
-  /** Into a blow no foot goes back: `to` is no less far ahead than `foot` is. */
+  /**
+   * Into a blow no foot goes back: `to` is no less far ahead than `foot` is. (With a stick by no more than
+   * COMES_IN, and in the air: a backhand takes the hip of that leg back, and a foot left out where the
+   * forehand had it was past its length, dragged in over the ground as the blow landed.)
+   */
   private neverBack(foot: Vector3, to: Vector3): void {
     way.copy(AHEADWARD).applyQuaternion(q.setFromAxisAngle(UP, this.heads));
     way.applyQuaternion(rootTurn);
-    to.addScaledVector(way, Math.max(0, w.copy(foot).sub(to).dot(way)));
+    const most = this.isBare || this.row?.plan.gathers === 0 ? 0 : COMES_IN;
+    to.addScaledVector(way, Math.max(0, w.copy(foot).sub(to).dot(way) - most));
   }
 
   /** Where foot `i` is to stand, the body having gone on by `further` (m), in the world. */

@@ -25,7 +25,7 @@ const LIGHT: readonly [readonly Step[], readonly Step[]] = [
 /** Struck again before it stands: it goes back half a step, and the other foot comes after. */
 const AGAIN: readonly [readonly Step[], readonly Step[]] = [
   [
-    [0.02, 0.14, 0.42],
+    [0.02, 0.14, 0.38],
     [0.5, 0.66, 0],
   ],
   [

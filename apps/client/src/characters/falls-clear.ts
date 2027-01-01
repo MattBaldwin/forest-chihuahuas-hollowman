@@ -20,9 +20,13 @@ const RATE = 9;
 const FELLED_BY = 1;
 /** From the front: the blow goes no more than this off straight back (as its cosine, 100 degrees). */
 const FROM_THE_FRONT = -0.17;
-/** It turns into the way of the blow no further than this (rad), and in so long (s). */
+/**
+ * It turns into the way of the blow no further than this (rad), and in so long (s): while
+ * its first foot is in the air. (Any longer and the foot it stands on is dragged round with it: 0.4 hid in
+ * the pause of the hit as long as that held it.)
+ */
 const TURNS_MOST = 0.5;
-const TURNS_IN = 0.4;
+const TURNS_IN = 0.15;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */

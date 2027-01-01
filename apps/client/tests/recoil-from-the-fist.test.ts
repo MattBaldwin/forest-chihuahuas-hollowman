@@ -12,27 +12,27 @@ import { fightStage } from './fixtures/fight-stage';
 const FPS = 30;
 const BONES = ['Head', 'Hips', 'FootL', 'FootR'] as const;
 /** Followed for so many pictures after the one of contact. */
-const FOLLOWED = 6;
+const FOLLOWED = 8;
 
 interface Hit {
   motion: string;
   /** What is left of a blow of their own: its phase before this one landed. */
   own: number | null;
   /** By picture from contact (0) and bone: how far it is from where it was before (m, back and to the side). */
-  at: Record<(typeof BONES)[number], { back: number; side: number; far: number }>[];
+  at: Record<(typeof BONES)[number], { back: number; side: number; up: number; far: number }>[];
 }
 
 async function play(
   taps: readonly number[],
   seconds: number,
   foes: readonly { ahead: number; right: number }[] = [{ ahead: 1.3, right: 0 }],
-  health = 90,
+  /** (A Hollowed has its own.) */
+  health?: number,
 ): Promise<Hit[]> {
   const stage = await fightStage({
     fps: FPS,
     foes: [...foes],
-    foe: 'enemy.hollowed',
-    health,
+    ...(health === undefined ? { foe: 'enemy.hollowed' } : { health }),
     weapon: null,
     assist: true,
   });
@@ -75,7 +75,7 @@ async function play(
         BONES.forEach((n, i) => {
           const d = bones[i]!.clone().sub(o.from[i]!);
           const side = d.x * o.away.z - d.z * o.away.x;
-          at[n] = { back: d.dot(o.away), side, far: d.length() };
+          at[n] = { back: d.dot(o.away), side, up: d.y, far: d.length() };
         });
         o.hit.at.push(at);
       }
@@ -143,4 +143,21 @@ describe('struck by a fist', () => {
       expect.soft(far, `${motion} at ${own!.toFixed(2)} of theirs`).toBeGreaterThan(0.15);
     }
   }, 20_000);
+
+  it('the one that fells them they fall from, in one go', async () => {
+    for (const health of [5, 15]) {
+      const last = (await play([0.3, 0.65, 1, 1.5, 1.85], 3, undefined, health)).at(-1)!;
+      const step = last.at.slice(1).map((a, i) => {
+        const was = last.at[i]!.Head;
+        return Math.hypot(a.Head.back - was.back, a.Head.side - was.side, a.Head.up - was.up);
+      });
+      // (They gave way, stood for the pause of the hit, and only then went down.)
+      for (let i = 1; i + 1 < step.length; i++) {
+        const two = step[i]! + step[i + 1]!;
+        expect
+          .soft(two, `${health} health, ${last.motion}, pictures ${i + 1}, ${i + 2}`)
+          .toBeGreaterThan(0.1);
+      }
+    }
+  });
 });
