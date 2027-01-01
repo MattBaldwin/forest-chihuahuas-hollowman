@@ -95,16 +95,31 @@ describe('fighting beside its owner (#465)', () => {
     const h = r.sim.spawnEnemy('enemy.hollowed', { x: 60, z: 2 }, 0);
     let struck = false;
     let foughtBack = false;
+    let aimedAt = 0;
+    let seen = r.events.length;
     r.run(ticks(6), () => {
       if (r.sim.getAi(m!.eid)?.state === 'ATTACK' && r.sim.getAi(m!.eid)?.target === h)
         struck = true;
       if (r.after(h) === m!.eid) foughtBack = true;
+      for (; seen < r.events.length; seen++) {
+        const e = r.events[seen]!;
+        if (e.type !== 'ATTACK_STARTED' || e.entityId !== h || e.yaw === undefined) continue;
+        const [p, d] = [
+          r.sim.snapshot().entities[h]?.transform,
+          r.sim.snapshot().entities[m!.eid]?.transform,
+        ];
+        if (!p || !d) continue;
+        const yaw = Math.atan2(-(d.x - p.x), -(d.z - p.z));
+        if (Math.abs(Math.atan2(Math.sin(yaw - e.yaw), Math.cos(yaw - e.yaw))) < 0.6) aimedAt++;
+      }
     });
     expect(struck).toBe(true);
     expect(foughtBack).toBe(true);
     // The owner never swung: every wound is the member's.
     expect(r.sim.getCombatant(h)!.health).toBeLessThan(r.sim.getCombatant(h)!.healthMax);
-    expect(r.sim.getCombatant(m!.eid)!.health).toBeLessThan(r.sim.getCombatant(m!.eid)!.healthMax);
+    // The foe struck at the member, aimed at it. Whether that wounds it is another matter: it
+    // gets out from under most blows at it now (#481: three in four, with a dodge).
+    expect(aimedAt).toBeGreaterThan(0);
   });
 
   it('holds back while its owner leads: stands off facing the foe, and goes in once the foe strikes its owner or it', () => {
