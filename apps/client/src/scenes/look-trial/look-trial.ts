@@ -585,7 +585,12 @@ export class LookTrial {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.customDepthMaterial = this.gaps;
       this.root.add(mesh);
-      this.stand([geometry], { x, z, yaw, size: 1 });
+      // What stops a player lies as it is drawn: a boot that stood up lifted them half a leg.
+      const lies = geometry
+        .clone()
+        .rotateZ(fallen)
+        .translate(0, mesh.position.y - drawnHeight(x, z), 0);
+      this.stand([geometry], { x, z, yaw, size: 1 }, [lies]);
       if (r) this.posts.push({ x, z, r, h: 0.5, shaped: true });
     }
     for (const [x, z, yaw, len, r] of [
@@ -621,9 +626,13 @@ export class LookTrial {
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
   }
 
-  /** Keeps plants out from under a shape people put down. */
-  private stand(shapes: readonly (BufferGeometry | undefined)[], at: Placed): void {
-    this.shaped.push({ shapes: shapes.filter((g) => g !== undefined), at: [at] });
+  /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */
+  private stand(
+    shapes: readonly (BufferGeometry | undefined)[],
+    at: Placed,
+    lies: readonly (BufferGeometry | undefined)[] = shapes,
+  ): void {
+    this.shaped.push({ shapes: lies.filter((g) => g !== undefined), at: [at] });
     const f = footprint(shapes.filter((g) => g !== undefined));
     this.footprints.add(f, at.x, at.z, at.yaw, at.size);
     this.standing.add(
