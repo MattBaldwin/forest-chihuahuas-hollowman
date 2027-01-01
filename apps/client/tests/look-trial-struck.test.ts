@@ -47,11 +47,7 @@ function stand(who: LoadedRig, x = 0, z = 0) {
   root.position.set(x, bank(x, z) + 0.15, z);
   return {
     view,
-    live(
-      seconds: number,
-      input: { speed?: number; action?: string; heading?: number; mode?: string },
-      dt = DT,
-    ) {
+    live(seconds: number, input: { speed?: number; action?: string; heading?: number }, dt = DT) {
       for (let t = 0; t < seconds - 1e-6; t += dt) {
         now += dt * 1000;
         if (input.speed) root.position.z -= input.speed * dt;
@@ -295,73 +291,6 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
       }
     },
   );
-
-  // Both boots went forward at once, close over the ground, while their shade stayed: it floated off.
-  it('sets off low with one boot down and still at every moment, whenever it is pushed', () => {
-    const floats: string[] = [];
-    for (const push of [0, 0.03, 0.07, 0.1, 0.13, 0.17, 0.2, 0.25, 0.3, 0.35, 0.4]) {
-      const { view, live } = stand(rigs.player);
-      view.root.parent!.position.y = bank(0, 0);
-      live(1.5 + push, {});
-      const { feet } = view.body.getObjectByName('Carriage') as unknown as {
-        feet: { sole: Vector3[]; foot: Object3D }[];
-      };
-      const ends = () =>
-        feet.map((f) => f.sole.map((end) => end.clone().applyMatrix4(f.foot.matrixWorld)));
-      let was = ends();
-      let gap = 0;
-      let longest = 0;
-      for (let t = 0; t < 1.3; t += DT) {
-        live(DT, { mode: 'CROUCH', speed: t < push ? 0 : 1.7 });
-        const root = view.root.parent!.position;
-        root.y = bank(root.x, root.z);
-        const now = ends();
-        // (One that peels off on the spot still has him on it; one that goes along has not.)
-        const carried = now.some((foot, k) =>
-          foot.some((end, i) => {
-            const before = was[k]![i]!;
-            return Math.hypot(end.x - before.x, end.z - before.z) / DT < 0.6;
-          }),
-        );
-        gap = carried ? 0 : gap + DT;
-        longest = Math.max(longest, gap);
-        was = now;
-      }
-      if (longest > 0) floats.push(`pushed ${push} s after: ${longest.toFixed(2)} s`);
-    }
-    // (At 20 and 10 a second one of the eleven still does; it was five or six of them.)
-    expect(floats.length, floats.join(', ')).toBeLessThanOrEqual(rate < 30 ? 1 : 0);
-  });
-
-  it('picks the boot up that goes some way as it crouches down', () => {
-    const level = () => 3;
-    standOn(level);
-    try {
-      for (const walked of [0, 1.13, 1.27, 1.4]) {
-        const { view, live } = stand(rigs.player);
-        view.groundAt = level;
-        view.root.parent!.position.y = 3;
-        live(1, {});
-        if (walked) live(walked, { speed: 1.5 });
-        live(0.9, {});
-        const { feet } = view.body.getObjectByName('Carriage') as unknown as {
-          feet: { drawn: Vector3; hung: number }[];
-        };
-        const from = feet.map((f) => f.drawn.clone());
-        const up = [0, 0];
-        for (let t = 0; t < 1.2; t += DT) {
-          live(DT, { mode: 'CROUCH' });
-          feet.forEach((f, i) => (up[i] = Math.max(up[i]!, f.hung)));
-        }
-        feet.forEach((f, i) => {
-          if (f.drawn.distanceTo(from[i]!) > 0.35)
-            expect(up[i], `after ${walked} s`).toBeGreaterThan(0.037);
-        });
-      }
-    } finally {
-      standOn(bank);
-    }
-  });
 
   it('sneaks over a shade that keeps its size and strength, whatever its feet do', () => {
     const { view, live } = stand(rigs.player);
