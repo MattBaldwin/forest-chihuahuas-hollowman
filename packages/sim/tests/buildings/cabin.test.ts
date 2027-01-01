@@ -3,7 +3,6 @@ import {
   BuildingType,
   EnemyType,
   ItemType,
-  LootTableType,
   OUTSIDE,
   type BuildingDef,
 } from '@fch/content';
@@ -505,36 +504,10 @@ describe('buildings (#485): the generator cabin', () => {
   const cabin = content.require(BuildingType, CABIN);
 
   it("the chest's odds are exactly as written: NORMAL 40, UNCOMMON 30, RARE 18, EPIC 9, LEGENDARY 3", () => {
-    // The shipped chest has the two lower tiers until the rarer items exist; the odds rule is
-    // the same for five, so it is checked on a five-tier table of stand-in items.
+    // The shipped chest, counted by what each drop is.
     const tiers = ['NORMAL', 'UNCOMMON', 'RARE', 'EPIC', 'LEGENDARY'] as const;
     const weights = [40, 30, 18, 9, 3];
-    const c = arenaContent([
-      ...tiers.map((rarity) =>
-        ItemType.define({
-          id: `item.test-${rarity.toLowerCase()}`,
-          name: rarity,
-          description: 'A stand-in.',
-          rarity,
-          category: 'RESOURCE',
-          stackSize: 1,
-          weight: 0.1,
-          usableBy: 'PLAYER',
-          asset: 'models/test',
-          icon: { paths: ['M0 0h1'] },
-        }),
-      ),
-      LootTableType.define({
-        id: 'loot-table.test-five',
-        rolls: [1, 1],
-        entries: tiers.map((rarity, i) => ({
-          kind: 'ITEM' as const,
-          item: `item.test-${rarity.toLowerCase()}`,
-          count: [1, 1] as [number, number],
-          weight: weights[i] as number,
-        })),
-      }),
-    ]);
+    const c = content;
     const roller = createLootRoller(c);
     const rng = createRng('odds');
     const n = 10_000;
@@ -545,12 +518,13 @@ describe('buildings (#485): the generator cabin', () => {
     ]) {
       const counts = new Map<string, number>();
       for (let i = 0; i < n; i++) {
-        for (const d of roller.roll('loot-table.test-five', ctx, rng)) {
-          counts.set(d.itemId, (counts.get(d.itemId) ?? 0) + 1);
-        }
+        const drops = roller.roll(cabin.chest!.table, ctx, rng);
+        expect(drops).toHaveLength(1);
+        const rarity = c.require(ItemType, drops[0]!.itemId).rarity;
+        counts.set(rarity, (counts.get(rarity) ?? 0) + 1);
       }
       tiers.forEach((rarity, i) => {
-        const share = (counts.get(`item.test-${rarity.toLowerCase()}`) ?? 0) / n;
+        const share = (counts.get(rarity) ?? 0) / n;
         expect(Math.abs(share - (weights[i] as number) / 100), rarity).toBeLessThan(0.015);
       });
     }

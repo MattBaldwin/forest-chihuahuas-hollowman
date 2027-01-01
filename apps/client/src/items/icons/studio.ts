@@ -72,6 +72,9 @@ function studioReflections(): Scene {
   return scene;
 }
 
+/** The rim light's standard strength. */
+const RIM_STRENGTH = 3.4;
+
 export function createStudio(renderer: WebGLRenderer): Studio {
   renderer.toneMapping = AgXToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -92,7 +95,7 @@ export function createStudio(renderer: WebGLRenderer): Studio {
   key.shadow.normalBias = 0.002;
   scene.add(key, key.target);
 
-  const rim = new DirectionalLight(RIM_COLOR, 3.4);
+  const rim = new DirectionalLight(RIM_COLOR, RIM_STRENGTH);
   rim.position.set(1.6, 1.1, -1.4);
   scene.add(rim, rim.target);
 
@@ -117,6 +120,7 @@ export function createStudio(renderer: WebGLRenderer): Studio {
       turn.rotation.set((view?.pitch ?? 20) * deg, (view?.yaw ?? -35) * deg, 0, 'YXZ');
       pivot.rotation.z = (view?.roll ?? 0) * deg;
       scene.add(pivot);
+      rim.intensity = RIM_STRENGTH * (view?.rim ?? 1);
       pivot.updateMatrixWorld(true);
       frame(pivot, camera, STUDIO_FILL * (view?.zoom ?? 1));
       fitShadow(key, pivot);

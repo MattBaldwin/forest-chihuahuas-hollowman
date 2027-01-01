@@ -82,9 +82,12 @@ One roll by tier, at **fixed odds**: no ring, night or Mark scaling.
 | EPIC      | 9 %    |
 | LEGENDARY | 3 %    |
 
-Only NORMAL and UNCOMMON items exist so far, so the cabin's chest holds those two tiers (40 : 30)
-for now. The rarer tiers join `loot-table.cabin-chest` with their items (which need models and
-icons), at the weights above. The odds rule is tested over 10,000 rolls on a five-tier table.
+Each tier is its own table (`loot-table.cabin-chest-<tier>`) of that rarity's items: RARE holds
+the Ranger's Pry-Axe and the Drowned Man's Waders, EPIC the Orchard Pruning Hook and the
+Cairnstone Coat, LEGENDARY the Heartwood Sliver. The odds are tested over 10,000 rolls of the
+shipped chest, counted by each drop's rarity. Out in the forest the same items are in
+`loot-table.gear` from the ring the bible gives their rarity (RARE from ring 3, EPIC from 4,
+LEGENDARY only in 5).
 
 ## Adding a building
 

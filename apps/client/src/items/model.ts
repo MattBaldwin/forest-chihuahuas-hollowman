@@ -57,6 +57,8 @@ export interface IconView {
   roll?: number;
   /** Size in the frame, relative to the standard fill (1). */
   zoom?: number;
+  /** The studio's rim light, relative to its standard strength (1): lifts a dark item off the ground. */
+  rim?: number;
 }
 
 export interface ItemModel {

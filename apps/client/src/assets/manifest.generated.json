@@ -516,6 +516,12 @@
       "kind": "gltf",
       "bytes": 21408
     },
+    "models/ground/cairnstone-coat": {
+      "url": "/assets/items/models/ground/cairnstone-coat.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 90348
+    },
     "models/ground/camp-jacket": {
       "url": "/assets/items/models/ground/camp-jacket.glb",
       "bundle": "items",
@@ -528,6 +534,12 @@
       "kind": "gltf",
       "bytes": 56852
     },
+    "models/ground/drowned-mans-waders": {
+      "url": "/assets/items/models/ground/drowned-mans-waders.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 74564
+    },
     "models/ground/fiber": {
       "url": "/assets/items/models/ground/fiber.glb",
       "bundle": "items",
@@ -539,6 +551,12 @@
       "bundle": "items",
       "kind": "gltf",
       "bytes": 35840
+    },
+    "models/ground/heartwood-sliver": {
+      "url": "/assets/items/models/ground/heartwood-sliver.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 25112
     },
     "models/ground/hiking-boots": {
       "url": "/assets/items/models/ground/hiking-boots.glb",
@@ -557,6 +575,18 @@
       "bundle": "items",
       "kind": "gltf",
       "bytes": 18888
+    },
+    "models/ground/orchard-pruning-hook": {
+      "url": "/assets/items/models/ground/orchard-pruning-hook.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 56240
+    },
+    "models/ground/rangers-pry-axe": {
+      "url": "/assets/items/models/ground/rangers-pry-axe.glb",
+      "bundle": "items",
+      "kind": "gltf",
+      "bytes": 57588
     },
     "models/ground/rock": {
       "url": "/assets/items/models/ground/rock.glb",
@@ -837,13 +867,18 @@
     ],
     "items": [
       "models/ground/bone",
+      "models/ground/cairnstone-coat",
       "models/ground/camp-jacket",
       "models/ground/cloth",
+      "models/ground/drowned-mans-waders",
       "models/ground/fiber",
       "models/ground/flashlight-battery",
+      "models/ground/heartwood-sliver",
       "models/ground/hiking-boots",
       "models/ground/lucky-acorn",
       "models/ground/marshmallow",
+      "models/ground/orchard-pruning-hook",
+      "models/ground/rangers-pry-axe",
       "models/ground/rock",
       "models/ground/scrap-metal",
       "models/ground/splitting-maul",
