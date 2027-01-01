@@ -1,6 +1,6 @@
 /**
- * pnpm audio:build [name ...] — render every sound in SOUNDS and BLOWS (or the named ones) with
- * ffmpeg (the blows with dsp.ts), set its level, and write `<name>.ogg` (Opus) and `<name>.aac.m4a` (AAC) to
+ * pnpm audio:build [name ...] — render every sound in SOUNDS, BLOWS and SCREAMS (or the named ones) with
+ * ffmpeg (blows and screams with dsp.ts), set its level, and write `<name>.ogg` (Opus) and `<name>.aac.m4a` (AAC) to
  * apps/client/public/assets/audio/<category>/. Run `pnpm audio:fetch` first.
  */
 import { spawnSync } from 'node:child_process';
@@ -10,7 +10,8 @@ import { dirname, join } from 'node:path';
 import { BLOWS, HEADROOM_DB, makeBlow } from './blows';
 import { RATE, type Samples } from './dsp';
 import { encodeArgs, normalizeGain, renderArgs } from './graph';
-import { outputFiles, type Sound, type SourceKey, SOUNDS, SOURCES } from './library';
+import { type Encoded, outputFiles, type Sound, type SourceKey, SOUNDS, SOURCES } from './library';
+import { makeScream, SCREAMS } from './screams';
 import { FFMPEG, OUT_DIR, PUBLIC_DIR, sourcePath } from './paths';
 
 function ffmpeg(args: string[]): string {
@@ -51,7 +52,7 @@ const input = (key: SourceKey): string => {
 };
 
 async function encode(
-  sound: Pick<Sound, 'name' | 'category' | 'channels'>,
+  sound: Pick<Sound, 'name' | 'category'> & Encoded,
   seconds: number,
   wav: string,
   gain: number,
@@ -84,7 +85,7 @@ for (const sound of sounds) {
   await encode(sound, sound.length, wav, normalizeGain(sound, measurePeak(wav, sound.channels)));
 }
 
-/** Decoded recordings the blows are cut from. */
+/** Decoded recordings the blows and screams are cut from. */
 const decoded = new Map<SourceKey, Samples>();
 function recording(key: SourceKey): Samples {
   let x = decoded.get(key);
@@ -99,16 +100,20 @@ function recording(key: SourceKey): Samples {
   return x;
 }
 
-const blows = BLOWS.filter((b) => only.size === 0 || only.has(b.name));
-for (const blow of blows) {
-  const made = makeBlow(blow, recording);
+const wanted = ({ name }: { name: string }) => only.size === 0 || only.has(name);
+const made = [
+  ...BLOWS.filter(wanted).map((b) => [b, () => makeBlow(b, recording)] as const),
+  ...SCREAMS.filter(wanted).map((s) => [s, () => makeScream(s, recording)] as const),
+];
+for (const [blow, make] of made) {
+  const samples = make();
   const base = join(OUT_DIR, 'render', blow.name);
-  await writeFile(`${base}.f32`, Buffer.from(Float32Array.from(made).buffer));
+  await writeFile(`${base}.f32`, Buffer.from(Float32Array.from(samples).buffer));
   const wav = `${base}.wav`;
   const raw = ['-v', 'error', '-y', '-f', 'f32le', '-ar', String(RATE), '-ac', '1'];
   ffmpeg([...raw, '-i', `${base}.f32`, '-c:a', 'pcm_f32le', wav]);
-  await encode(blow, Number((made.length / RATE).toFixed(2)), wav, -HEADROOM_DB);
+  await encode(blow, Number((samples.length / RATE).toFixed(2)), wav, -HEADROOM_DB);
 }
 console.log(
-  `Built ${sounds.length + blows.length} sound(s), ${kb(total)} of Opus. List new files in ASSETS.md.`,
+  `Built ${sounds.length + made.length} sound(s), ${kb(total)} of Opus. List new files in ASSETS.md.`,
 );

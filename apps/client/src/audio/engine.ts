@@ -15,6 +15,10 @@ const RELEASE_GRACE_MS = 15_000;
 /** Music and ambience give way to what matters for a moment (#487). */
 const GIVES_WAY: readonly AudioBus[] = ['MUSIC', 'AMBIENCE'];
 
+/** How soon a hush has fallen, and how soon after it all is back, seconds. */
+const HUSHES = 0.12;
+const COMES_BACK = 0.27;
+
 /**
  * The mix as it is up to `KNEE`, rounded off above it towards `CEILING` (#487): several blows in one
  * picture never clip. The curve covers ±`SPAN`; a shaper reads it between -1 and 1.
@@ -125,6 +129,18 @@ export class AudioEngine {
     gain.cancelScheduledValues(now);
     gain.setValueAtTime(from, now);
     gain.linearRampToValueAtTime(1, now + seconds);
+  }
+
+  /** Music and ambience fall to `to` of their level and stay there, back again after `seconds` (#492). */
+  hush(to: number, seconds: number): void {
+    const gain = this.way?.gain;
+    if (!gain || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(gain.value, now);
+    gain.linearRampToValueAtTime(to, now + Math.min(HUSHES, seconds / 2));
+    gain.setValueAtTime(to, now + seconds);
+    gain.linearRampToValueAtTime(1, now + seconds + COMES_BACK);
   }
 
   /** The node a sound on `bus` connects to (null before the context exists). */

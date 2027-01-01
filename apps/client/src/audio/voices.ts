@@ -33,18 +33,18 @@ export function configurePanner(
   panner.rolloffFactor = spatial.rolloff;
 }
 
-function setParam(param: AudioParam, value: number, now: number, smoothing: number): void {
+export function setParam(param: AudioParam, value: number, now: number, smoothing: number): void {
   if (Math.abs(param.value - value) < 1e-4) return;
   param.setTargetAtTime(value, now, smoothing);
 }
 
-interface Chain {
+export interface Chain {
   level: GainNode;
   filter: BiquadFilterNode | null;
   panner: PannerNode | null;
 }
 
-function buildChain(ctx: BaseAudioContext, def: SoundDef, out: AudioNode): Chain {
+export function buildChain(ctx: BaseAudioContext, def: SoundDef, out: AudioNode): Chain {
   const level = ctx.createGain();
   level.gain.value = 0;
   if (!def.spatial) {

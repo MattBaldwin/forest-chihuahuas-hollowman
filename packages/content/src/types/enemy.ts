@@ -247,6 +247,16 @@ const EnemyType = defineContentType(
       .object({
         /** Screamed as it starts to rush someone (`RUSH_STARTED`). Absent: it rushes silently. */
         rush: ref('sound').optional(),
+        /**
+         * One that answers another of its pack (`RUSH_STARTED.answer`) screams this much lower in
+         * level, and breaks off after so many seconds (#492).
+         */
+        rushAnswer: z
+          .object({
+            gainDb: z.number().min(-24).max(0).default(-5),
+            seconds: z.number().min(0.3).max(2).default(1.1),
+          })
+          .prefault({}),
       })
       .prefault({}),
     /** Tier for kill XP (#43; 1 = easiest). */

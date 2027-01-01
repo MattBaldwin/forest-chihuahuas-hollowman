@@ -7,6 +7,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { BLOWS } from './blows';
+import { SCREAMS } from './screams';
 import { outputFiles, type Sound, type SourceKey, SOUNDS, SOURCES } from './library';
 import { OUT_DIR, PUBLIC_DIR } from './paths';
 
@@ -18,6 +19,13 @@ type Listed = Pick<Sound, 'name' | 'category' | 'description' | 'loop'> & {
 };
 
 /** The review page; `base` is the relative path from the page to apps/client/public. */
+/** Every sound there is to hear. */
+export const LISTED: readonly Listed[] = [
+  ...SOUNDS,
+  ...BLOWS,
+  ...SCREAMS.map((s) => ({ ...s, layers: [s.voice, s.over] })),
+];
+
 export function listeningPage(sounds: readonly Listed[], base: string): string {
   const rows = sounds.map((sound) => {
     const files = outputFiles(sound);
@@ -82,6 +90,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   await mkdir(OUT_DIR, { recursive: true });
   const page = join(OUT_DIR, 'listen.html');
   const base = relative(OUT_DIR, PUBLIC_DIR).split('\\').join('/');
-  await writeFile(page, listeningPage([...SOUNDS, ...BLOWS], base));
+  await writeFile(page, listeningPage(LISTED, base));
   console.log(`Open ${pathToFileURL(page).href} in a browser to review every sound.`);
 }

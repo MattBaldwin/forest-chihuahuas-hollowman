@@ -168,6 +168,78 @@
       "kind": "audio",
       "bytes": 39072
     },
+    "creature/rush-scream-a.aac": {
+      "url": "/assets/audio/creature/rush-scream-a.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17051
+    },
+    "creature/rush-scream-a": {
+      "url": "/assets/audio/creature/rush-scream-a.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7240
+    },
+    "creature/rush-scream-b.aac": {
+      "url": "/assets/audio/creature/rush-scream-b.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17083
+    },
+    "creature/rush-scream-b": {
+      "url": "/assets/audio/creature/rush-scream-b.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7422
+    },
+    "creature/rush-scream-c.aac": {
+      "url": "/assets/audio/creature/rush-scream-c.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16971
+    },
+    "creature/rush-scream-c": {
+      "url": "/assets/audio/creature/rush-scream-c.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7186
+    },
+    "creature/rush-scream-d.aac": {
+      "url": "/assets/audio/creature/rush-scream-d.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16672
+    },
+    "creature/rush-scream-d": {
+      "url": "/assets/audio/creature/rush-scream-d.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7257
+    },
+    "creature/rush-scream-e.aac": {
+      "url": "/assets/audio/creature/rush-scream-e.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 16693
+    },
+    "creature/rush-scream-e": {
+      "url": "/assets/audio/creature/rush-scream-e.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7107
+    },
+    "creature/rush-scream-f.aac": {
+      "url": "/assets/audio/creature/rush-scream-f.aac.m4a",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 17083
+    },
+    "creature/rush-scream-f": {
+      "url": "/assets/audio/creature/rush-scream-f.ogg",
+      "bundle": "audio",
+      "kind": "audio",
+      "bytes": 7245
+    },
     "creature/wood-creak.aac": {
       "url": "/assets/audio/creature/wood-creak.aac.m4a",
       "bundle": "audio",
@@ -2359,6 +2431,18 @@
       "creature/hollowman-growl-distant",
       "creature/rattle.aac",
       "creature/rattle",
+      "creature/rush-scream-a.aac",
+      "creature/rush-scream-a",
+      "creature/rush-scream-b.aac",
+      "creature/rush-scream-b",
+      "creature/rush-scream-c.aac",
+      "creature/rush-scream-c",
+      "creature/rush-scream-d.aac",
+      "creature/rush-scream-d",
+      "creature/rush-scream-e.aac",
+      "creature/rush-scream-e",
+      "creature/rush-scream-f.aac",
+      "creature/rush-scream-f",
       "creature/wood-creak.aac",
       "creature/wood-creak",
       "foley/bite-body-chain-a.aac",
