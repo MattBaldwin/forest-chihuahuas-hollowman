@@ -106,6 +106,15 @@ const EXPECTS = 0.067;
 const STARTS = 0.045;
 /** The least the first half of the follow-through takes (s). */
 const THROUGH = 0.07;
+/**
+ * ... and claws that have landed drag through what they tore for so long (s). As the recording has it, out
+ * of the hit's pause the hand went from their thigh to beside its own head, and the back up, in one picture.
+ */
+const DRAGS = 0.3;
+/** ... at first slowly (the power of the time): nearly all of the way is in the first third of it. */
+const TEARS_LOOSE = 1.7;
+/** ... and comes home no faster than this, of the recording's own pace. */
+const DRAGS_HOME = 0.55;
 /** With time to spare the strike takes this many times its length: seen on its way, still quick. */
 const EASY = 1.3;
 /**
@@ -487,6 +496,9 @@ export class SwingLayer {
     if (!this.landed) this.since = 0;
     this.landed = true;
   }
+
+  /** It strikes with claws (see `DRAGS`). */
+  drags = false;
 
   /** The weapon in hand reaches `length` m past the fist. */
   setWeapon(length: number): void {
@@ -968,6 +980,8 @@ export class SwingLayer {
       rate = Math.min(rate, RETURN_RATE);
     if (this.legs < 0.5 && this.time < this.length && this.phase(this.time) > COMING_BACK)
       rate = Math.min(rate, BACK_RATE);
+    if (this.drags && this.landed && this.time < this.length && this.phase(this.time) > 2)
+      rate = Math.min(rate, DRAGS_HOME);
     const before = this.time;
     // Off the target it gathers speed again: a hold that ends at full speed reads as a cut.
     if (
@@ -1076,8 +1090,13 @@ export class SwingLayer {
             (1 - LOADED) * even((t - loaded) / (c - loaded), this.clip!.clip.spec.early ?? 0);
     }
     // (However late it lands, the weapon takes its time through: it whipped round.)
-    const through = Math.max(w + a, Math.min(c + THROUGH, w + a + r / 2));
-    if (t < through) return 1 + (t - c) / (through - c);
+    const tears = this.drags && this.landed;
+    const most = tears ? DRAGS : THROUGH;
+    const through = Math.max(w + a, Math.min(c + most, w + a + r / 2));
+    if (t < through) {
+      const u = (t - c) / (through - c);
+      return 1 + (tears ? u ** TEARS_LOOSE : u);
+    }
     if (t < w + a + r) return 2 + (t - through) / (w + a + r - through);
     return Math.min(4, 3 + (t - this.length) / this.settleLength);
   }

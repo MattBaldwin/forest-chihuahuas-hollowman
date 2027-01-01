@@ -44,6 +44,12 @@ const CLOSES = 9;
 const OFF_MOST = 0.32;
 /** With it on, the palm goes no faster than in the fastest blow (m/s, at a person's size). */
 const FASTEST = 18;
+/** ... and once it has torn loose from them, no faster than this. */
+const LOOSE_FASTEST = 6;
+/** From this phase it is loose: it follows nobody's skin any more. */
+const LOOSE = 1.005;
+/** ... and is drawn off it, back the way it came, so fast (m/s): the recorded blow goes on through them. */
+const DRAWN_OFF = 2;
 /** It lands no further round the body from the side of its shoulder than this (cosine). */
 const ROUND = 0.75;
 /** It changes to the other leg only for one nearer by this (m), and the side it lands on this fast (rad/s). */
@@ -188,6 +194,7 @@ export class ClawReach {
     const want = holds ? smooth(from, COMES[1], phase) : 0;
     on[0] = Math.max(on[0]! - LETS_GO * dt, Math.min(on[0]! + RATE * dt, want));
     // (Whoever its blow puts down is nobody's target any more, but is still there.)
+    if (phase < LOOSE) this.landed = lands && phase >= 1;
     if (phase < SEES) {
       this.struck = null;
       this.leg = -1;
@@ -198,8 +205,12 @@ export class ClawReach {
     trunk?.skin?.pose();
     this.leanIn(dt, holds && phase < STANDS_UP && trunk !== null);
     if (on[0] >= 1e-3) {
-      if (trunk && holds) this.look(trunk, dt);
-      this.bring(smooth(0, 1, on[0]), dt);
+      // (After them yet, the hand was on the other side of a body that turned into its own blow.)
+      if (trunk && holds && phase < LOOSE) this.look(trunk, dt);
+      if (phase < LOOSE || !this.landed) {
+        this.bring(smooth(0, 1, on[0]), dt, FASTEST);
+        this.off = 0;
+      } else this.drawOff(smooth(0, 1, on[0]), dt);
     } else if (trunk && holds && phase >= SEES) {
       // The back leans in from here: later, it had to come all at once, with the blow's own throw.
       this.look(trunk, dt);
@@ -217,6 +228,11 @@ export class ClawReach {
       this.keepBack(trunk.skin, dt);
       this.stayOut(trunk.skin);
       if (this.keepBack(trunk.skin, dt)) this.stayOut(trunk.skin);
+      // (Out of a body that turned into it meanwhile it goes no faster than home.)
+      if (this.landed && phase >= LOOSE) {
+        to.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
+        if (this.goesNoFaster(LOOSE_FASTEST * dt)) this.bringPalm();
+      }
     }
     this.seen();
   }
@@ -471,14 +487,35 @@ export class ClawReach {
     );
   }
 
-  private bring(share: number, dt: number): void {
+  /** It was on their skin in the last picture that was not loose; and how far it is off it since (m). */
+  private landed = false;
+  private off = 0;
+  private readonly left = new Vector3();
+
+  /** From where it lay on them back out, over into the blow's own way home as that comes clear of them. */
+  private drawOff(share: number, dt: number): void {
+    if (this.off === 0) this.left.copy(this.was);
+    this.off += DRAWN_OFF * this.size() * dt;
+    to.copy(this.palm).applyMatrix4(this.arm[2].matrixWorld);
+    this.root.localToWorld(p.copy(this.left)).addScaledVector(this.out, this.off);
+    this.moved.copy(p).sub(to);
+    this.bring(share, dt, LOOSE_FASTEST);
+  }
+
+  private bring(share: number, dt: number, fastest: number): void {
     const hand = this.arm[2];
     to.copy(this.palm).applyMatrix4(hand.matrixWorld).addScaledVector(this.moved, share);
+    this.goesNoFaster(fastest * dt);
+    this.bringPalm();
+  }
+
+  /** `to` is no further than `most` from where the palm was (m, over the ground its body stands on). */
+  private goesNoFaster(most: number): boolean {
     by.copy(this.root.worldToLocal(to)).sub(this.was);
     const far = by.length();
-    if (far > FASTEST * dt) to.copy(this.was).addScaledVector(by, (FASTEST * dt) / far);
+    if (far > most) to.copy(this.was).addScaledVector(by, most / far);
     this.root.localToWorld(to);
-    this.bringPalm();
+    return far > most;
   }
 
   private nearest(bodies: readonly { readonly trunk?: Trunk | null }[]): Trunk | null {

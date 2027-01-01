@@ -744,6 +744,7 @@ export class CharacterView {
     if (this.step) this.step.size = Math.min(1, size);
     const other = Math.abs(size - 1) / OTHER_SIZE;
     this.swings?.setWeapon(CLAWS + ARMS_LENGTH * Math.max(0, 1 - other));
+    if (this.swings) this.swings.drags = true;
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
     if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
