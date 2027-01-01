@@ -67,6 +67,8 @@ export default MovesetType.define({
     staminaCost: 22,
     arcDegrees: 100,
     hitStaggerMs: 300,
+    // The roundhouse gives ground like the backhand: a light body flies (#486, Rattlers).
+    knockback: 0.35,
     sweep: 'RIGHT_TO_LEFT',
     motion: 'roundhouse',
   },

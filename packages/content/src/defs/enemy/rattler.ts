@@ -19,7 +19,8 @@ export default EnemyType.define({
   stats: { DAMAGE: 4, REACH: 0.6 },
   moveset: 'moveset.small-claws',
   // Knee-high: a jointed doll on all fours.
-  body: { radius: 0.25, height: 0.7 },
+  // Light: a blow that ends a chain or stands alone (the roundhouse) sends it flying (#486).
+  body: { radius: 0.25, height: 0.7, weight: 0.2 },
   xpTier: 1,
   goreProfile: 'gore-profile.splinter',
   walkSpeed: 1.8,
