@@ -4,13 +4,33 @@
  * and settled on the ground as if let down on a rope.
  */
 import { BODY_FRAMES, DEFAULT_APPEARANCE } from '@fch/protocol';
-import { Vector3 } from 'three';
+import { type Object3D, type SkinnedMesh, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { fightStage } from './fixtures/fight-stage';
 
 const FPS = 30;
 const BONES = ['FootL', 'FootR', 'Hips', 'Chest', 'Head', 'HandL', 'HandR'] as const;
-type Picture = Record<(typeof BONES)[number], Vector3>;
+type Picture = Record<(typeof BONES)[number], Vector3> & { seat: number };
+
+/** How high the lowest skin of its hips is (m). (The bone comes down as they roll back; the seat does not.) */
+function seatOf(root: Object3D): number {
+  const v = new Vector3();
+  let low = Infinity;
+  root.traverse((o) => {
+    const mesh = o as SkinnedMesh;
+    if (!mesh.isSkinnedMesh || !mesh.visible) return;
+    mesh.skeleton.update();
+    const { position, skinIndex, skinWeight } = mesh.geometry.attributes;
+    for (let i = 0; i < position!.count; i++) {
+      let most = 0;
+      for (let k = 1; k < 4; k++)
+        if (skinWeight!.getComponent(i, k) > skinWeight!.getComponent(i, most)) most = k;
+      if (mesh.skeleton.bones[skinIndex!.getComponent(i, most)]!.name !== 'Hips') continue;
+      low = Math.min(low, mesh.getVertexPosition(i, v).applyMatrix4(mesh.matrixWorld).y);
+    }
+  });
+  return low;
+}
 
 /** Every picture from the one the last fist lands in. */
 async function fall(frame: (typeof BODY_FRAMES)[number]): Promise<Picture[]> {
@@ -33,11 +53,12 @@ async function fall(frame: (typeof BODY_FRAMES)[number]): Promise<Picture[]> {
     view.character!.fallsClear();
     if (action !== 'DEFEATED') continue;
     view.root.updateWorldMatrix(true, true);
-    pictures.push(
-      Object.fromEntries(
+    pictures.push({
+      ...(Object.fromEntries(
         BONES.map((n) => [n, view.root.getObjectByName(n)!.getWorldPosition(new Vector3())]),
-      ) as Picture,
-    );
+      ) as Record<(typeof BONES)[number], Vector3>),
+      seat: seatOf(view.root),
+    });
   }
   stage.dispose();
   return pictures;
@@ -75,7 +96,7 @@ describe.each(BODY_FRAMES)('%s goes over backwards', (frame) => {
     expect(drops[fastest]!, 'how fast it drops').toBeGreaterThan(0.1);
     expect(sits - fastest, 'the last pictures are the fastest').toBeLessThanOrEqual(1);
     for (let i = sits + 1; i < all.length; i++)
-      expect(Math.abs(drops[i]!), `the seat, ${i}`).toBeLessThan(0.03);
+      expect(Math.abs(all[i]!.seat - all[i - 1]!.seat), `the seat, ${i}`).toBeLessThan(0.03);
     expect(over(all.at(-1)!.Hips, all[sits]!.Hips), 'it skids').toBeLessThan(0.25);
 
     // Then the back; the arms last.

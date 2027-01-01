@@ -251,6 +251,8 @@ const footing = new Vector3();
 const DUE = 0.35;
 /** Back to standing or walking, a pose that is far off takes up to this long (s): nothing waits. */
 const NO_HURRY = 0.45;
+/** Struck down bent double it gives way: its fall at this pace, and into it over so long (s). */
+const GIVES_WAY = { rate: 0.65, join: 0.34 };
 /** From this phase on a drawn weapon is on its way to its target, whatever way round it comes. */
 const COMES_DOWN = 0.8;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
@@ -1691,7 +1693,13 @@ export class CharacterView {
     );
     if (this.clear && this.bodiesNear)
       this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
-    this.rests?.update(input.action === 'DEFEATED' && !airborne, this.model, this.groundAt, dt);
+    this.rests?.update(
+      input.action === 'DEFEATED' && !airborne,
+      this.model,
+      this.groundAt,
+      dt,
+      this.fallsBack === true,
+    );
     this.lies?.update(
       input.action === 'DEFEATED' && !airborne,
       this.root.scale.y,
@@ -1918,6 +1926,7 @@ export class CharacterView {
       if (this.fallsBack) wanted = COMBAT_CLIPS.indexOf('defeatedBack');
     }
     const changed = wanted !== this.wantedIndex;
+    const bent = input.action === 'DEFEATED' && this.crumples !== null;
     if (changed) {
       this.wantedIndex = wanted;
       if (wanted >= 0) {
@@ -1929,7 +1938,7 @@ export class CharacterView {
         const action = this.combatActions[wanted]!;
         action.reset();
         if (input.action === 'DEFEATED') action.time = this.crumples ?? 0;
-        action.setEffectiveTimeScale(1);
+        action.setEffectiveTimeScale(bent ? GIVES_WAY.rate : 1);
         if (this.attackClip[wanted] && this.pendingLengthMs > 0) {
           action.setEffectiveTimeScale(fitRate(action.getClip().duration, this.pendingLengthMs));
         }
@@ -1944,12 +1953,13 @@ export class CharacterView {
       // (A swing has joins of its own.)
       if (!this.swings?.playing)
         this.joins.request(
-          on ? JOIN.action : JOIN.locomotion,
+          bent ? GIVES_WAY.join : on ? JOIN.action : JOIN.locomotion,
           1,
           false,
           false,
-          false,
+          bent,
           on ? undefined : NO_HURRY,
+          bent,
         );
       this.combatWeight = on;
     }
