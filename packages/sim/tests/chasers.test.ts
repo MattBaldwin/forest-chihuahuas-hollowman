@@ -195,7 +195,7 @@ describe('an attack cut short (#369)', () => {
     require: {
       value: (type: typeof MovesetType, id: string) => {
         const def = HEAVY.require(type, id) as MovesetDef;
-        return id === 'moveset.unarmed'
+        return id === 'moveset.fists'
           ? { ...def, light: { ...def.light, hitStaggerMs: 300 } }
           : def;
       },
@@ -227,7 +227,7 @@ describe('an attack cut short (#369)', () => {
         if (e.type === 'ATTACK_STARTED' && e.entityId === foe) {
           attacks.push({ went: 0, cut: false });
           // Its step has brought it into reach by then.
-          if (attacks.length === 1) swingAt = t + 8;
+          if (attacks.length === 1) swingAt = t + 10;
         }
       }
       const { x } = sim.snapshot().entities[foe]!.transform!;

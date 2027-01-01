@@ -17,6 +17,7 @@ import {
   Matrix4,
   type Mesh,
   type Object3D,
+  type PerspectiveCamera,
   Raycaster,
   Scene,
   Vector3,
@@ -46,8 +47,8 @@ import { playCue } from '../audio/cues';
 import { attackStep } from '../net/attack-step';
 import { dodgePast, passedBy, passedOn } from '../net/dodge-past';
 import { touchMeleeAssist } from '../input/touch/assist-source';
-import { PLAYER_HEIGHT, aimStrike, type AimTarget } from '../combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../combat-fx/swing-for';
+import { PLAYER_HEIGHT, aimStrike, runsIn, type AimTarget } from '../combat-fx/swing-aim';
+import { seversWith, strikeFor, swingFor } from '../combat-fx/swing-for';
 import { warmUpStandIns } from './warm-up-bodies';
 import { DrawnFighter, GoreLookup } from '../combat-fx/fighters';
 import { type LoadedPlayerRigs, loadPlayerRigs, releasePlayerRigs } from '../characters/rig-loader';
@@ -149,6 +150,20 @@ interface CaptureCamera {
   from: [number, number, number];
   at: [number, number, number];
   fov?: number;
+}
+
+/** Place `camera` as a capture asks. */
+function pose(camera: PerspectiveCamera, shot: CaptureCamera): PerspectiveCamera {
+  camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
+  camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
+  // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
+  if (camera.view?.enabled) camera.clearViewOffset();
+  if (shot.fov && camera.fov !== shot.fov) {
+    camera.fov = shot.fov;
+    camera.updateProjectionMatrix();
+  }
+  camera.updateMatrixWorld();
+  return camera;
 }
 
 /**
@@ -318,13 +333,12 @@ export function createGameScene({
   // What players hold in the main hand (#310), and the models for it.
   let heldModels: HeldModels | null = null;
   const handsWarm: HeldItem[] = [];
-  /** Show what an entity has equipped; the flashlight goes in whichever hand is left. */
+  /** Show what an entity has equipped, in the hand that strikes; the flashlight is always in the left. */
   const showHeld = (view: PlayerView) => {
     const h = held.get(view);
     if (!h) return;
     h.hand.show(view.character?.body, session?.mirror.get(h.id)?.player?.equipment?.MAIN_HAND);
     view.character?.setWeaponLength(h.hand.length);
-    h.flashlight.side = h.hand.shown ? 'L' : 'R';
   };
   // Every flashlight is drawn as the sim has it (#375); the local one shows a press at once.
   const localFlashlight = new FlashlightSwitch();
@@ -334,6 +348,7 @@ export function createGameScene({
     id === undefined ? undefined : session?.mirror.get(id)?.player?.light?.on;
   // Review captures (debug builds): effect time still to show once the game is held.
   let holdAdvance = 0;
+  let shotCamera: PerspectiveCamera | undefined;
   /**
    * Hold the game (`__FCH_HOLD__`, the single-player authority paused) once the review capture's
    * cue (`__FCH_HOLD_ON__`) is met: an effect can live a fraction of a second, shorter than a
@@ -358,6 +373,7 @@ export function createGameScene({
   // The warm-up's faded stand-ins' flashlights (kept so their programs stay compiled).
   const heldWarm: FlashlightHold[] = [];
   let prevButtons = 0;
+  let walking = false;
   /** Where the local player was drawn last frame (the look trial steers by it, #315). */
   let walkedTo: { x: number; z: number } | null = null;
   let time = 0;
@@ -367,6 +383,8 @@ export function createGameScene({
   // are pointed; and how far the sent pitch is from the look pitch to reach it (0 on a landscape
   // screen, where the aim is the look as before).
   const crosshairDir = new Vector3();
+  /** Where the camera would be if it had not to look over anything (`LookTrial.rise`). */
+  const unlifted = new Vector3();
   const crosshairAt = new Vector3();
   let aimPitchOffset = 0;
   /** The look's yaw the last frame was drawn with. */
@@ -554,7 +572,7 @@ export function createGameScene({
   }
 
   /** Where everyone `id` could hit is drawn (one list, reused: this runs every frame of a swing). */
-  type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null };
+  type FoeSeen = AimTarget & { id: EntityId; trunk: Trunk | null; soon?: { x: number; z: number } };
   const foes: FoeSeen[] = [];
   const spare: { -readonly [K in keyof FoeSeen]: FoeSeen[K] }[] = [];
   /** Where the authority has the local player, at the moment everyone else is drawn at. */
@@ -588,6 +606,16 @@ export function createGameScene({
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
+      const own = id === me ? fighters.get(id) : undefined;
+      const mine = own?.root.position;
+      if (mine)
+        foe.truth = runsIn(
+          mine,
+          entity?.transform,
+          entity?.velocity,
+          (foe.soon ??= { x: 0, z: 0 }),
+          own?.character?.windsUp,
+        );
       foes.push(foe);
     }
     return foes;
@@ -624,6 +652,7 @@ export function createGameScene({
       if (!isPlayer && !entity.combat) continue;
       const view = new PlayerView(rigs);
       view.groundAt = groundAt;
+      view.seenFrom = camera.camera.position;
       view.bodiesNear = () => foesOf(id);
       if (!isPlayer) view.waits = id;
       view.swingAim = (strike, closing, keep) =>
@@ -639,10 +668,10 @@ export function createGameScene({
       view.setAppearance(
         isPlayer ? (entity.player?.appearance ?? DEFAULT_APPEARANCE) : HOLLOWED_STAND_IN,
       );
-      if (!isPlayer) view.character?.useClaws();
       // A stand-in is as tall as what it stands in for.
       if (!isPlayer && entity.combat?.body)
         view.root.scale.setScalar(entity.combat.body.height / PLAYER_HEIGHT);
+      if (!isPlayer) view.character?.useClaws();
       view.root.traverse((o) => {
         o.castShadow = true;
         o.receiveShadow = true;
@@ -963,6 +992,7 @@ export function createGameScene({
         overlayParent: renderer.domElement.parentElement,
         feedback: combatFeedbackFor(gameContent()),
         swingFor: (move, step) => swingFor(gameContent(), move, step),
+        seversWith: (move) => seversWith(gameContent(), move),
         strikeFor: (e) => strikeFor(gameContent(), e),
       });
       scene.add(combat.root);
@@ -986,7 +1016,12 @@ export function createGameScene({
       ) {
         const { LookTrial } = await import('./look-trial/look-trial');
         const { ToneMappingMode } = await import('postprocessing');
-        trial = new LookTrial(quality, await LookTrial.loadPlayer(), await LookTrial.loadFigures());
+        trial = await LookTrial.build(
+          quality,
+          await LookTrial.loadPlayer(),
+          await LookTrial.loadFigures(),
+          step,
+        );
         // Its ground is sculpted: a level shadow would be cut by the banks.
         shadows.slopeOf = trial.heightAt.bind(trial);
         scene.add(trial.root);
@@ -1124,6 +1159,7 @@ export function createGameScene({
               },
               target: look.post.sceneTarget,
               pause: step,
+              shapes: !!trial,
             });
             warm = await (guard ? guard.race(warming) : warming);
           } finally {
@@ -1323,7 +1359,7 @@ export function createGameScene({
       framePhases.begin('sim');
       // Snapshots that queued up since the last frame are reconciled once, against the newest.
       if (!holding) session.reconcilePending();
-      const ticks = Math.min(clock.advance(dt), 5);
+      const ticks = Math.min(clock.advance(session.inputSeconds(dt)), 5);
       // The look trial keeps some of the way ahead in view (#315): straight down is a map.
       if (trial) {
         const lowest = trial.lowestLook(camera.rig.aimTilt);
@@ -1362,6 +1398,7 @@ export function createGameScene({
         }
         if (pressed & INPUT_BUTTON.INTERACT) pressInteract();
         prevButtons = cmd.buttons;
+        walking = cmd.moveX !== 0 || cmd.moveY !== 0;
         if (trial && walkedTo) trial.steer(cmd, walkedTo);
         session.sendInput(cmd);
       }
@@ -1369,7 +1406,7 @@ export function createGameScene({
       time += dt;
 
       // A tap not yet sampled into a command already moves the body (#310).
-      session.prediction?.press(input.pending);
+      session.prediction?.press(input.pending, input.pendingYaw);
       setAttackWaiting(session.prediction?.awaitsStamina ?? false);
       // The local player is drawn from prediction (immediate); everyone else is interpolated.
       const local = views.draw(session, clock.alpha, dt);
@@ -1412,19 +1449,32 @@ export function createGameScene({
           ownScratch.y = local.y;
           cameraInput.body = ownScratch;
         }
+        if (trial) {
+          // Round the player for a trunk, over them for a tent: they stay where they are in the picture.
+          const { side } = cameraInput;
+          cameraInput.yaw += trial.round(local, look.yaw, side, camera.rig, {
+            walking,
+            // A fight has a camera of its own.
+            calm: !aiming && !cameraInput.fighting,
+          });
+          cameraInput.pitch -= trial.rise(
+            local,
+            cameraInput.yaw,
+            look.pitch,
+            side,
+            camera.rig,
+            aiming,
+          );
+        }
         camera.update(cameraInput, dt);
         // Upright, the camera's lens is shifted: the crosshair sits just under the horizon, and its
         // line meets the ground far ahead (#273). The local beam and the aim sent to the authority
         // point at that same spot (the input sampled next frame takes this frame's offset).
         setCrosshairNdcY(camera.crosshairNdcY);
         camera.camera.getWorldDirection(crosshairDir);
-        crosshairPoint(
-          camera.camera.position,
-          crosshairDir,
-          local.y,
-          camera.portraitAmount,
-          crosshairAt,
-        );
+        unlifted.copy(camera.camera.position);
+        trial?.unrisen(unlifted, crosshairDir, local, look.yaw, camera.rig);
+        crosshairPoint(unlifted, crosshairDir, local.y, camera.portraitAmount, crosshairAt);
         aimPitchOffset =
           camera.portraitAmount *
           (pitchTo(local.x, local.y + localLightHeight(), local.z, crosshairAt) - look.pitch);
@@ -1435,9 +1485,15 @@ export function createGameScene({
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
         holding || (DEBUG_HANDLES && (window as { __FCH_HOLD__?: boolean }).__FCH_HOLD__ === true);
-      combat?.update(heldNow ? 0 : dt, camera.camera);
+      // (Effects are drawn a little towards whoever looks: seen from the side by a capture, a flash
+      // brought towards the game's own camera hung in the air behind the fist.)
+      const shot = DEBUG_HANDLES
+        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
+        : null;
+      const seenBy = shot ? pose((shotCamera ??= camera.camera.clone()), shot) : camera.camera;
+      combat?.update(heldNow ? 0 : dt, seenBy);
       if (heldNow && holdAdvance > 0) {
-        combat?.update(holdAdvance, camera.camera);
+        combat?.update(holdAdvance, seenBy);
         holdAdvance = 0;
       }
       // End-to-end builds can hold the lights still (`__FCH_STEADY_LIGHTS__`), for tests that
@@ -1461,8 +1517,7 @@ export function createGameScene({
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
           aimPoint.copy(crosshairAt);
-          if (trial && local)
-            trial.aimBeam(camera.camera.position, local, aimPoint, camera.portraitAmount);
+          if (trial && local) trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
           if (!Number.isFinite(aim.x) || h.flashlight.lensPosition.lengthSq() === 0)
             aimFromYawPitch(yaw, input.state.look.pitch + aimPitchOffset, aim);
@@ -1490,25 +1545,14 @@ export function createGameScene({
           trial?.shine(lensPosition, aim, aimPoint, on ? level : 0);
         }
         // The light arm goes with the body while the other one swings.
-        const loose = h.hand.shown && view.character?.swinging ? 1 : 0;
-        h.flashlight.update(view.root, aim, yaw, dt, loose);
+        h.flashlight.update(view.root, aim, yaw, dt, view.character?.freesLightArm ?? 0);
       }
       const directed = director?.frame(dt, camera.camera);
       if (directed) focus = directed;
       // End-to-end builds can frame a shot for review captures (#40): the camera placed and
       // aimed by the test (`__FCH_CAPTURE_CAMERA__`), the world drawn as usual.
-      const shot = DEBUG_HANDLES
-        ? (window as { __FCH_CAPTURE_CAMERA__?: CaptureCamera | null }).__FCH_CAPTURE_CAMERA__
-        : null;
       if (shot) {
-        camera.camera.position.set(shot.from[0], shot.from[1], shot.from[2]);
-        camera.camera.lookAt(shot.at[0], shot.at[1], shot.at[2]);
-        // A posed shot is centred on its target: no lens shift (the rig puts it back next frame).
-        if (camera.camera.view?.enabled) camera.camera.clearViewOffset();
-        if (shot.fov && camera.camera.fov !== shot.fov) {
-          camera.camera.fov = shot.fov;
-          camera.camera.updateProjectionMatrix();
-        }
+        pose(camera.camera, shot);
         focus = { x: shot.at[0], z: shot.at[2] };
       }
       const eye = camera.camera.position;

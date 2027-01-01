@@ -16,6 +16,7 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { PLANS } from './blow-plan';
 import motion from './captured-motion.json';
 import { touchDistance, type BendPoints, type WeaponPose } from './contact';
 import { bone, GaitBuilder, poseAtStart, QUATERNIUS_GAIT_BONES, setWorldQuaternion } from './gait';
@@ -192,17 +193,19 @@ export const CAPTURED: Readonly<Record<string, CapturedSpec>> = {
         [3.5, 3.95],
       ],
       r: [
-        [0.55, 0.96],
+        [0.5, 0.99],
         [3, 3.5],
       ],
     },
     ground: [
       { t: 0, ...HOME, stance: 0.6, deep: 0.5, lGo: 0, rGo: 0, hipGo: 0, away: 1, straight: 0 },
       // One foot, then the other: the back one makes room, the front one steps in with the strike.
+      // (The front one takes as long as the blow leaves it: a Hollowed was in its lunge within two
+      // pictures and then stood still, and a player reads the blow from exactly that.)
       { t: 0.08, l: HOME.l, lGo: 0 },
       { t: 0.66, l: -0.18, lGo: 1 },
-      { t: 0.55, r: HOME.r, rGo: 0 },
-      { t: 0.88, r: 0.32, rGo: 1 },
+      { t: 0.5, r: HOME.r, rGo: 0 },
+      { t: 0.97, r: 0.32, rGo: 1 },
       { t: 0.7, deep: 0.5 },
       { t: 1, hipGo: 1 },
       { t: 2.33, l: -0.18, r: 0.32, deep: 0.5 },
@@ -1152,6 +1155,8 @@ export function buildCapturedSwings(
     out[name] = built.clip;
     stood = built.stood;
   }
+  // The rest have no recording, they are the body's own (`blow-body.ts`): of this one they have the clock.
+  for (const name of Object.keys(PLANS)) out[name] ??= { ...out['forehand']!, name };
   builder.dispose();
   return out;
 }

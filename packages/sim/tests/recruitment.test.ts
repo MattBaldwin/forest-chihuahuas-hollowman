@@ -387,7 +387,8 @@ describe('recruiting by trial (#64)', () => {
         health: number;
         armor: number;
       };
-      s.health = 4;
+      // Two punches.
+      s.health = 7;
       s.armor = 0;
     });
 

@@ -1,8 +1,10 @@
 import { DEFAULT_APPEARANCE, type EntityId } from '@fch/protocol';
 import { Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CharacterView } from '../src/characters/character-view';
 import { PlayerView } from '../src/characters/player-view';
 import { fightStage, type Stage } from './fixtures/fight-stage';
+import { atPause } from './fixtures/paced';
 import { loadRealRig } from './fixtures/real-rig';
 
 /**
@@ -43,6 +45,8 @@ interface Fight extends Stage {
   name: string;
   seconds: number;
   taps: number[];
+  /** See `PAUSES`. */
+  pause?: number;
   dodges?: number[];
   /** A held stick (right, ahead), from this moment. */
   stick?: { at: number; x: number; y: number };
@@ -122,6 +126,20 @@ const FIGHTS: Fight[] = [
   },
 ];
 
+/**
+ * The enemies' pause between two attacks (ms): as their content has it, and at others a build was or
+ * may be tuned to. With 900 a hit came in the first tenth of a second of a dodge, and while a body bent
+ * by the last one struck again; no fight at 200 has either (#393).
+ */
+const PAUSES = [undefined, 200, 500, 900];
+const TIMED = FIGHTS.flatMap((fight) =>
+  PAUSES.map((pause) => ({
+    ...fight,
+    pause,
+    waits: pause === undefined ? 'as made' : `${pause} ms`,
+  })),
+);
+
 interface Jump {
   metres: number;
   what: string;
@@ -129,7 +147,7 @@ interface Jump {
 
 /** The largest step of each kind in a fight, with where it was. */
 async function jumpsIn(fight: Fight) {
-  const stage = await fightStage(fight);
+  const stage = await fightStage({ ...fight, simContent: atPause(fight.pause) });
   const worst = {
     strike: none(),
     hands: none(),
@@ -318,7 +336,7 @@ async function recorded() {
 beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 describe('a fight, frame by frame', () => {
-  it.each(FIGHTS)('$name: nobody changes pose in one frame', async (fight) => {
+  it.each(TIMED)('$name, pause $waits: nobody changes pose in one frame', async (fight) => {
     const worst = await jumpsIn(fight);
     expect(worst.strike.metres, worst.strike.what).toBeLessThan(FASTEST.hands);
     expect(worst.hands.metres, worst.hands.what).toBeLessThan(FASTEST.hands * OFF_STRIKE);
@@ -333,7 +351,9 @@ describe('a fight, frame by frame', () => {
   });
 
   it('holds them to the recorded blows', async () => {
-    const real = await recorded();
+    // The clips themselves, without the blows made from them.
+    CharacterView.fromTheFeet = false;
+    const real = await recorded().finally(() => (CharacterView.fromTheFeet = true));
     expect(real.hands).toBeLessThan(FASTEST.hands);
     expect(real.hands).toBeGreaterThan(FASTEST.hands * 0.9);
     expect(real.trunk).toBeLessThan(FASTEST.trunk);

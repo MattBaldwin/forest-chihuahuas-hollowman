@@ -573,6 +573,7 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
   if (kind === 'stash') return spawnAtStash(sim);
   if (kind === 'clear') return spawnInTheClear(sim, world);
   if (kind === 'campfire') return spawnAtCampfire(sim);
+  if (kind === 'aside') return spawnAside(sim);
   if (kind.startsWith('chihuahua.')) return spawnWildAhead(sim, kind);
   if (kind.startsWith('enemy.')) return spawnEnemyAhead(sim, kind);
   const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
@@ -586,8 +587,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     r: b.radius,
   }));
   const container = kind.startsWith('container.');
-  // A container stands inside its point of interest, so the site's own circle is no obstacle.
+  const poi = kind.startsWith('poi.');
+  // A container stands inside its point of interest, so the site's own circle is no obstacle;
+  // nor is the site itself when it is what the player is stood by (#442: `?spawn=poi.<kind>`).
   for (const site of container ? world.landmarks : [...world.pois, ...world.landmarks]) {
+    if (poi && 'poi' in site && site.poi === kind) continue;
     solids.push({ x: site.x, z: site.z, r: site.radius });
   }
   // Fallen logs along their length: the camera's collider pulls it in front of one.
@@ -614,7 +618,11 @@ function spawnNear(sim: Sim, world: WorldData, kind: string): void {
     ? containerSites(world.pois, gameContent())
         .filter((c) => c.container === kind)
         .map((c) => ({ x: c.x, y: c.y, z: c.z, size: 0.7 }))
-    : world.resourceNodes.filter((n) => n.node === kind);
+    : poi
+      ? world.pois
+          .filter((p) => p.poi === kind)
+          .map((p) => ({ x: p.x, y: p.y, z: p.z, size: p.radius * 2 }))
+      : world.resourceNodes.filter((n) => n.node === kind);
   // Only what can be walked to, where the world ends sooner than its ground (#315).
   const b = world.bounds;
   const near = b
@@ -799,6 +807,21 @@ function spawnAtCampfire(sim: Sim): void {
     vy: 0,
     vz: 0,
   });
+}
+
+/** Where `?spawn=aside` stands, from the camp fire (m): past its light and what it offers. */
+const ASIDE = { x: 2.4, z: 13.8 } as const;
+
+/**
+ * `?spawn=aside`: south of the camp, looking at it (−Z). A Hollowed fights there: nearer to a burning
+ * fire it walks off, and by one that is out the fire's own tag stands in the picture (#310).
+ */
+function spawnAside(sim: Sim): void {
+  const motion = sim.getPlayerMotion(LOCAL_PLAYER_ID);
+  if (!motion) return;
+  const { x, z } = sim.craftingStation;
+  const at = { x: x + ASIDE.x, z: z + ASIDE.z, yaw: 0, vx: 0, vy: 0, vz: 0 };
+  sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...motion, ...at });
 }
 
 /** How far from the camp stash's centre a test spawn stands (m): its edge in reach (1.6 m). */

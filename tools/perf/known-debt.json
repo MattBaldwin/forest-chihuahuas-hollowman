@@ -28,6 +28,13 @@
       "cap": 351431336.8,
       "issue": "#160",
       "note": "Post composer keeps two full-resolution MSAA half-float targets (input and output) plus depth."
+    },
+    {
+      "id": "path.uploadsAtCamp.bytesWorst",
+      "measured": 4003508,
+      "cap": 4203683.4,
+      "issue": "#444",
+      "note": "Merged meshes handed over in the frame they first come into view, circling the camp. Cap 5 % over: flown in fixed steps, it reads the same every time."
     }
   ]
 }

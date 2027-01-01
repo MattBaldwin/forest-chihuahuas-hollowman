@@ -122,7 +122,9 @@ The first second is not recorded (first-use shader compiles and uploads). Dynami
 on, as players get it; add `&dynres=0` for native resolution throughout. Other parameters:
 `&quality=low|medium|high|ultra`, `&standins=0` (no chihuahua or Hollowman stand-ins),
 `?bench=views` (the CI viewpoints instead of the path), `&benchAt=<s>` (hold the camera at that
-moment of the path, for same-view captures; the run then never ends). The JSON also has
+moment of the path, for same-view captures; the run then never ends), `&benchStep=<s>` (move on by
+a fixed step per frame instead of by the clock: `perf:check` does, so its worst frame's uploads
+don't depend on the machine, #439; it counts the flight, and the worst frame of the circle round the camp apart). The JSON also has
 `bufferMB` (peak vertex and index buffers, not part of GPU memory's budget) and `streaming`
 (rings loaded and released, and the longest streaming step on the main thread, #31). The
 chihuahuas and the Hollowman are render-only stand-ins until they exist in the sim: they project
@@ -159,8 +161,19 @@ gates only numbers that do not depend on the GPU's speed, and never frame rate:
   every snapshot ≤ 1.5 KB with 10 players moving, and ≤ 32 kbps average with 10 + 40.
 
 It also runs the 60 s benchmark path at Medium and archives its CPU-side numbers (frame and GPU
-times are dropped; they are meaningless on SwiftShader). Results are in the `perf-results`
-artifact (`results.json`, `report.md`, `bench-path.json`) and in the job's summary.
+times are dropped; they are meaningless on SwiftShader). Its uploads are gated (#412, #439, #444),
+and the path is flown twice for them:
+
+- **As the software renderer it is.** On SwiftShader the game skips its shader warm-up
+  (`isSoftwareRenderer`), so what the warm-up would hand over up front arrives in the frames that
+  first see it. These rows (`path.uploads.*`, `path.uploadsAtCamp.*`) keep their recorded debt.
+- **With a phone's GPU name** (`Apple GPU`, as WebGL's `getParameter` reports it; drawing is still
+  SwiftShader's). The game takes every phone's path and runs the warm-up. These rows
+  (`pathPhone.*`) gate against the same budgets, with no debt.
+
+Neither run loosens the other: each fails on its own.
+Results are in the `perf-results` artifact (`results.json`, `report.md`, `bench-path.json`,
+`bench-path-phone.json`) and in the job's summary.
 
 Locally: `pnpm perf:check` (about 4 minutes; `--skip-build` reuses `apps/client/dist-perf`,
 `--skip-render` runs only the Node part, `--levels=low,medium`, `--no-path`). The browser part
@@ -176,9 +189,10 @@ the report asks for the entry to be deleted. Add an entry only for a reviewed, t
 
 Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027):
 
-| Measurement                    | Today    | Budget | Issue | Cause                                                                                                                                  |
-| ------------------------------ | -------- | ------ | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium GPU memory (every view) | 319.5 MB | 256 MB | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
+| Measurement                         | Today    | Budget  | Issue | Cause                                                                                                                                  |
+| ----------------------------------- | -------- | ------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Medium GPU memory (every view)      | 319.5 MB | 256 MB  | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
+| Uploads round the camp, worst frame | 4.0 MB   | 3.15 MB | #444  | Merged meshes handed over in the frame they first come into view; seen since `perf:check` flies in fixed steps (#439)                  |
 
 #268 corrected the meter, which had counted compressed textures at 4 bytes per texel (BC7, ASTC 4×4
 and ETC2 RGBA8 take 1). Main read 16.2 MB too high on every preset. The Medium caps were lowered by

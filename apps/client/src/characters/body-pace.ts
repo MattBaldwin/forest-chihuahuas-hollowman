@@ -14,6 +14,10 @@ import type { LegRig } from './leg-rig';
 const RISE = 1.9;
 const SINK = 1.9;
 const SIDE = 1.8;
+/** One who falls goes down as fast as that takes them: held to the above they hung in the air (m/s). */
+const FALLS = 7;
+/** ... and as far back as the blow sends them: held to `SIDE` they glided on, sitting, for 0.5 m (m/s). */
+const THROWN = 4;
 /** A blow is not held back: what they still lag behind by dies away this fast in it (1/s). */
 const CATCHES = 20;
 /** ... but even then no body drops or springs up faster than this (m/s). */
@@ -72,12 +76,39 @@ export class BodyPace {
     this.rig = rig;
   }
 
+  /** Something else poses the body: only see where it has it, and go on from there after it. */
+  see(): void {
+    const { root, rig } = this;
+    root.getWorldPosition(here);
+    back.copy(root.getWorldQuaternion(facing)).conjugate();
+    rig.hips.getWorldPosition(this.hung);
+    this.hangs.copy(this.hung).sub(here).applyQuaternion(back);
+    for (let i = 0; i < 2; i++) {
+      rig.legs[i]![2].getWorldPosition(this.stood[i]!);
+      this.under[i]!.copy(this.stood[i]!).sub(here).applyQuaternion(back);
+    }
+    this.behind.set(0, 0, 0);
+    this.was.copy(here);
+    this.inBlow = false;
+    this.lags = false;
+    this.known = true;
+    this.watch[0] = AFTER;
+  }
+
   /**
    * `active`: something moves hips or feet over the animation, or has the body in a blow. `blow`: it
    * is on its way through one, with nothing else at its legs. `reels`: nothing
    * but the blow it took, or the way back from its own, is at them. `drawsBack`: its own is not on its way yet. (One still being thrown takes the quick steps that takes.)
+   * `falls`: it goes down.
    */
-  update(dt: number, active: boolean, blow: boolean, reels = false, drawsBack = false): void {
+  update(
+    dt: number,
+    active: boolean,
+    blow: boolean,
+    reels = false,
+    drawsBack = false,
+    falls = false,
+  ): void {
     const { watch } = this;
     watch[0] = active ? AFTER : Math.max(0, watch[0]! - dt);
     if (watch[0] === 0 && !this.known) return;
@@ -120,12 +151,16 @@ export class BodyPace {
         hips.y =
           here.y + Math.min(hangs.y + IN_BLOW * size, Math.max(hangs.y - IN_BLOW * size, high));
       } else {
-        const most = SIDE * size;
+        const most = (falls ? THROWN : SIDE) * size;
         const world = Math.hypot(hips.x - hung.x, hips.z - hung.z);
         const body = Math.hypot(local.x - hangs.x, local.z - hangs.z);
-        const high = Math.min(hangs.y + RISE * size, Math.max(hangs.y - SINK * size, local.y));
-        if (Math.min(world, body) > most) {
-          if (world < body) hips.lerp(hung, 1 - most / world);
+        const high = Math.min(
+          hangs.y + RISE * size,
+          Math.max(hangs.y - (falls ? FALLS : SINK) * size, local.y),
+        );
+        // (Who falls is thrown by the sim as well: the two together are what is seen, over the ground.)
+        if ((falls ? world : Math.min(world, body)) > most) {
+          if (falls || world < body) hips.lerp(hung, 1 - most / world);
           else
             hips
               .copy(local.lerp(hangs, 1 - most / body))

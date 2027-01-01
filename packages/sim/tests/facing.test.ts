@@ -188,9 +188,10 @@ describe('strafe mode (combat)', () => {
 
   it('an attack turns the body to the aim during the wind-up, and strikes along the body', () => {
     const { drive } = setup();
-    // Running right, then attack with the camera looking the other way (+X → -X).
+    // Running right, then attack with the camera looking the other way, as far as a quick blow's
+    // two ticks turn it (right behind it: `fists.test.ts`).
     drive(10, { moveX: 1 });
-    const aim = Math.PI / 2; // facing -X
+    const aim = RIGHT + 1.95 * AIM_TURN_PER_TICK;
     const trail = drive(6, { yaw: aim, buttons: ['ATTACK_LIGHT'] });
     const first = trail[0]!;
     expect(first.combat.action).toBe('LIGHT_ATTACK');

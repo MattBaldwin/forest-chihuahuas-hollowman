@@ -15,6 +15,8 @@ export const COMBAT_CLIPS = [
   'dodge',
   'stagger',
   'defeated',
+  /** Struck from the front it goes over backwards. */
+  'defeatedBack',
   /** A short flinch on a hit that does not stagger, layered at part weight. */
   'flinch',
 ] as const;

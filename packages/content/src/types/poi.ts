@@ -45,6 +45,12 @@ const PoiType = defineContentType(
     }),
     /** Never repeat the same combination of parts within a world (one session). */
     uniqueVariants: z.boolean().default(false),
+    /**
+     * `SECTOR` (the default): one of a ring's sites, one to a sector. `TRAILSIDE` (#442): a small
+     * find beside a trail, placed wherever a trail would otherwise go too long with nothing to
+     * walk towards; it takes no sector and counts in no ring's variety.
+     */
+    placement: z.enum(['SECTOR', 'TRAILSIDE']).default('SECTOR'),
     /** Extra Scare Director hooks around the site, in its space. */
     hooks: z.array(Hook).default([]),
   }),

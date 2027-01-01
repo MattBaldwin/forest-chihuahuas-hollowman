@@ -12,6 +12,7 @@ export { POI_VARIETY };
 export function poiRoutes(world: WorldData): string[][] {
   const byRing = new Map<number, { poi: string; ux: number; uz: number }[]>();
   for (const p of world.pois) {
+    if (p.trailside) continue; // finds beside a trail are no ring's sites (#442)
     const list = byRing.get(p.ring) ?? [];
     const len = Math.sqrt(p.x * p.x + p.z * p.z);
     list.push({ poi: p.poi, ux: p.x / len, uz: p.z / len });
@@ -55,6 +56,7 @@ export interface PoiVariety {
 export function poiVariety(world: WorldData): PoiVariety {
   const perRing = new Map<number, Map<string, number>>();
   for (const p of world.pois) {
+    if (p.trailside) continue; // finds beside a trail are no ring's sites (#442)
     const m = perRing.get(p.ring) ?? new Map<string, number>();
     m.set(p.poi, (m.get(p.poi) ?? 0) + 1);
     perRing.set(p.ring, m);

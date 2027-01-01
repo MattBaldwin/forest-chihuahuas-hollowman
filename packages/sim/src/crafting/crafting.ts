@@ -59,6 +59,8 @@ export interface Crafting {
   known(eid: number): string[];
   /** A `RECIPES_KNOWN` sync for `eid`'s player (join, reconnect, reload), not emitted. */
   sync(eid: number): SimEvent | undefined;
+  /** The end of a tick: learn for the players whose pack or hands changed in it (#307). */
+  endTick(): void;
 }
 
 interface Job {
@@ -98,6 +100,15 @@ export function createCrafting(deps: CraftingDeps): Crafting {
   /** Per player: the recipes they know, and every item they have held. */
   const knownBy = new Map<string, Set<string>>();
   const heldBy = new Map<string, Set<string>>();
+  /** Players whose pack or hands changed since the last look (learnt from at the tick's end). */
+  const changed = new Set<number>();
+  if (recipes.length > 0) {
+    const mark = (e: { entityId: number }) => {
+      if (c.Player.playerId[e.entityId] !== undefined) changed.add(e.entityId);
+    };
+    events.on('INVENTORY_CHANGED', mark);
+    events.on('EQUIPMENT_CHANGED', mark);
+  }
 
   const playerKey = (eid: number): string => c.Player.playerId[eid] ?? `entity:${eid}`;
   const audience = (eid: number) => {
@@ -257,44 +268,61 @@ export function createCrafting(deps: CraftingDeps): Crafting {
     },
   };
 
-  /** Learn what the players' packs teach them, and tell each player what they learnt. */
+  /** Learn what every connected player's pack teaches them (the regular look). */
   function discover(): void {
+    changed.clear();
     const players = c.Player.playerId
       .map((id, eid) => (id === undefined ? -1 : eid))
       .filter((eid) => eid >= 0 && c.Player.connected[eid] === true);
-    for (const eid of players) {
-      const pack = inventory.get(eid);
-      if (!pack) continue;
-      const key = playerKey(eid);
-      let held = heldBy.get(key);
-      if (!held) heldBy.set(key, (held = new Set()));
-      for (const s of pack.slots) if (s) held.add(s.itemId);
-      for (const item of deps.equipped(eid)) held.add(item);
-      const known = knowledge(eid);
-      const learned: string[] = [];
-      for (const r of recipes) {
-        if (known.has(r.id)) continue;
-        const teach =
-          r.unlock.kind === 'MATERIALS'
-            ? unlockMaterials(r).every((i) => held.has(i))
-            : r.unlock.kind === 'NOTE'
-              ? held.has(r.unlock.note)
-              : false;
-        if (teach) {
-          known.add(r.id);
-          learned.push(r.id);
-        }
+    for (const eid of players) learn(eid);
+  }
+
+  /**
+   * Learn for the players whose pack or hands changed since the last look, at the end of the tick
+   * it happened (#307): a player who picks something up and opens the pack at once (which pauses a
+   * single-player game) finds the recipe there. Nothing a player could not learn on the regular
+   * look is learnt here, only sooner; a tick with no change looks at no one.
+   */
+  function learnChanged(): void {
+    if (changed.size === 0) return;
+    const eids = [...changed].sort((a, b) => a - b);
+    changed.clear();
+    for (const eid of eids) if (c.Player.connected[eid] === true) learn(eid);
+  }
+
+  /** Learn what `eid`'s pack and hands teach them, and tell them what they learnt. */
+  function learn(eid: number): void {
+    const pack = inventory.get(eid);
+    if (!pack) return;
+    const key = playerKey(eid);
+    let held = heldBy.get(key);
+    if (!held) heldBy.set(key, (held = new Set()));
+    for (const s of pack.slots) if (s) held.add(s.itemId);
+    for (const item of deps.equipped(eid)) held.add(item);
+    const known = knowledge(eid);
+    const learned: string[] = [];
+    for (const r of recipes) {
+      if (known.has(r.id)) continue;
+      const teach =
+        r.unlock.kind === 'MATERIALS'
+          ? unlockMaterials(r).every((i) => held.has(i))
+          : r.unlock.kind === 'NOTE'
+            ? held.has(r.unlock.note)
+            : false;
+      if (teach) {
+        known.add(r.id);
+        learned.push(r.id);
       }
-      if (learned.length > 0) {
-        events.emit({
-          type: 'RECIPES_KNOWN',
-          tick: deps.tick(),
-          ...audience(eid),
-          entityId: eid,
-          recipeIds: sortedKnown(eid),
-          learned,
-        });
-      }
+    }
+    if (learned.length > 0) {
+      events.emit({
+        type: 'RECIPES_KNOWN',
+        tick: deps.tick(),
+        ...audience(eid),
+        entityId: eid,
+        recipeIds: sortedKnown(eid),
+        learned,
+      });
     }
   }
 
@@ -321,6 +349,7 @@ export function createCrafting(deps: CraftingDeps): Crafting {
     provider,
     intents,
     known: sortedKnown,
+    endTick: learnChanged,
     sync(eid) {
       if (!deps.on || c.Player.playerId[eid] === undefined) return undefined;
       // Where they stand is told again on the next tick (a reconnect or reload forgot it).

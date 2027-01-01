@@ -1,6 +1,7 @@
 import { Color, type Texture, Vector3, Vector4 } from 'three';
 import { MOON_DIRECTION } from '../../engine/look/night-sky';
 import { DARK_PLACES } from './layout';
+import { GLANCES } from './glances';
 import { OPENINGS } from './openings';
 
 /** The trial's colour script (#315): one value per knob for day and for night, sRGB colours. */
@@ -88,7 +89,12 @@ export const T = {
   ltShade: { value: 1e6 },
   /** The player's chest while the camera follows them, or far below the camera (`BOUGH`). */
   ltWho: { value: new Vector3(0, -1e6, 0) },
+  /** Where the camera and that chest were in the last moments, newest first (`Glances`). */
+  ltGazes: { value: Array.from({ length: GLANCES }, () => new Vector3()) },
+  ltWhos: { value: Array.from({ length: GLANCES }, () => new Vector3(0, -1e6, 0)) },
   ltOpen: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
+  /** The same for what throws a shadow: a tree one looks through still does. */
+  ltShadeless: { value: Array.from({ length: OPENINGS }, () => new Vector3(1e6, 1e6, 1)) },
   /** The watchers' eyes, at night only. */
   ltEyes: { value: new Color(0, 0, 0) },
   /** Which lanterns light what (`lampMap`): none yet. */

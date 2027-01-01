@@ -130,6 +130,34 @@ describe('CombatPresenter', () => {
     expect(x).toBeGreaterThan(nearest);
   });
 
+  it.each([
+    ['blood-drops', fleshGore],
+    ['blood', playerGore('TEEN')],
+  ] as const)(
+    'struck from the front and seen from behind, the %s leave beside the body and never lie on its back (#310)',
+    async (name, gore) => {
+      let seed = 5;
+      const random = () => ((seed = (seed * 16807) % 2147483647) - 1) / 2147483646;
+      const { presenter, camera } = await setup(gore, {}, feedback, random);
+      camera.position.set(3, 1.2, 0);
+      camera.updateMatrixWorld();
+      presenter.update(1 / 60, camera);
+      presenter.handle([hit(30, 70)]); // from x = -1, on one who stands at 0
+      const mesh = presenter.root.getObjectByName(name) as InstancedMesh;
+      let beside = 0;
+      for (let f = 0; f < 30; f++) {
+        presenter.update(1 / 60, camera);
+        const m = mesh.instanceMatrix.array;
+        for (let i = 0; i < mesh.count; i++) {
+          const [x, z] = [m[i * 16 + 12]!, m[i * 16 + 14]!];
+          if (Math.abs(z) > 0.25) beside++;
+          else expect(x, `picture ${f}: in front of its back`).toBeLessThan(0.05);
+        }
+      }
+      expect(beside, 'drops seen beside the body').toBeGreaterThan(0);
+    },
+  );
+
   it('never holds a blow back for long, and thuds only when one lands', async () => {
     const { presenter, attacker, run, sounds } = await setup(fleshGore, {}, feedback);
     Object.defineProperty(attacker.character!, 'striking', { get: () => true });
@@ -493,6 +521,28 @@ describe('CombatPresenter', () => {
         presenter.handle([hit(0, 80)]);
         expect(presenter.stats.flashes).toBe(0);
       }
+    });
+
+    it('flashes a blow the player takes smaller and redder than one they give', async () => {
+      const seen = [];
+      for (const [entityId, sourceId] of [
+        [TARGET, ATTACKER],
+        [ATTACKER, TARGET],
+      ]) {
+        const { presenter, camera } = await setup(fleshGore, {}, feedback);
+        presenter.setViewport(390);
+        camera.position.set(-0.5, 1.6, 4);
+        camera.updateMatrixWorld();
+        presenter.handle([hit(20, 80, { entityId, sourceId } as Partial<SimEvent>)]);
+        presenter.update(0.001, camera);
+        const mesh = presenter.root.getObjectByName('block-flash') as InstancedMesh;
+        const [r, , b] = mesh.instanceColor!.array;
+        seen.push({ wide: widest(presenter, 'block-flash'), red: r! / b! });
+      }
+      const [given, taken] = seen as [(typeof seen)[0], (typeof seen)[0]];
+      expect(taken.wide).toBeGreaterThan(0);
+      expect(taken.wide).toBeLessThan(given.wide * 0.85);
+      expect(taken.red).toBeGreaterThan(given.red * 4);
     });
   });
 });

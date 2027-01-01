@@ -45,19 +45,23 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
+import { FallsClear } from './falls-clear';
 import { Lies } from './lies';
 import { StickPace } from './stick-pace';
+import { ArmsThrown } from './arms-thrown';
 import { HitJolt } from './hit-jolt';
 import { LegRig } from './leg-rig';
 import { LungeFeet } from './lunge-feet';
 import { OnGuard } from './on-guard';
 import { SteadyWeapon } from './steady-weapon';
 import { type NearBody, WeaponTuck } from './weapon-tuck';
+import { FeetDown } from './feet-down';
 import { HitStep } from './hit-step';
 import type { SwingClip } from './swing';
 import { GuardShock } from './guard-shock';
 import { onGuardClip } from './guard-pose';
 import { type GripFrame, gripFrame } from './grip';
+import { BlowBody, type BlowClock } from './blow-body';
 import { JOIN, type SwingAim, type SwingDrive, SwingLayer, type SwingTarget } from './swing-layer';
 import { applyAppearance } from './appearance';
 import { BodySphere } from './body-sphere';
@@ -193,6 +197,12 @@ const PAUSE_AGAIN = 0.16;
  * hand that struck it.)
  */
 const PAUSED_JOLT = 0.5;
+/** Going over backwards, a body keeps this much of the last blow's own bend. */
+const JOLT_IN_A_FALL = 0.35;
+/** ... and of one that lands as it already goes. */
+const FELLED_JOLT = 0.6;
+/** Struck in a blow of its own, a body gives way by this much of what it would. */
+const STRIKING_GIVES = 0.7;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -202,6 +212,19 @@ const RUNS_IN = 2;
 const STOPS = 20;
 
 /** What gives way to a blow, from the waist up (`HitJolt`). */
+/** From this speed on the legs walk under a blow or a guard (m/s); a body is taken over in so long (s). */
+const WALKS = 0.25;
+const dueAt = new Vector3();
+const way = new Vector3();
+/** Out of a blow's reach, somebody within this still counts as whom it was meant for (m). */
+const AHEAD_WITHIN = 2.6;
+const TAKES_OVER = 0.12;
+/** With no more than this until the next one lands (s) it is drawn back, whoever is still to be reached. */
+const DRAWS_BACK_IN = 0.15;
+/** ... or as long as there is until it lands, up to this. */
+const TAKES_OVER_MOST = 0.2;
+/** A fist that has met nobody yet stays out until this phase of its blow. */
+const STAYS_OUT = 1.7;
 const JOLT_BONES = ['Abdomen', 'Torso', 'Chest', 'Neck', 'Head'] as const;
 
 /** What the legs play under a dodge's own steps. */
@@ -221,6 +244,9 @@ const NO_HURRY = 0.45;
 const COMES_DOWN = 0.8;
 /** Fully drawn back, and the blow has gone through (phases of a swing). */
 const DRAWN_BACK = 0.45;
+/** Between these phases of its blow one who claws turns into it; then back towards where it faced. */
+const STRIKES_OUT = 0.45;
+const LANDS = 1.02;
 /** From this phase of its blow one who claws stands up out of it again. */
 const STANDS_UP = 2.05;
 const GONE_THROUGH = 2.05;
@@ -232,6 +258,13 @@ const JOIN_THROUGH = 0.2;
 const LOADED = 0.45;
 /** How far a creature's claws reach past the fist (m). */
 const CLAWS = 0.12;
+/**
+ * ... and how much further off one of a person's size stands to strike (m): its arm goes straight for that,
+ * and the two are not one body. Knee-high it claws at a leg, and a giant's blow ends as far as it reaches.
+ */
+const ARMS_LENGTH = 0.09;
+/** This much taller or shorter than a person (a share), and nothing of that is left. */
+const OTHER_SIZE = 0.2;
 
 /** One rendered character: a skinned clone of the rig with its own mixer. */
 const STRAFE_LEFT = LOCOMOTION_STATES.indexOf('strafeLeft');
@@ -296,12 +329,16 @@ export class CharacterView {
   /** Authored swings (#310); null for a rig without them. */
   private readonly swings: SwingLayer | null = null;
   private weaponLength = 0;
+  /** Strikes with a stick from the feet up (#310), instead of the swings' own poses. */
+  private readonly blows: BlowBody | null = null;
+  static fromTheFeet = true;
   private readonly weaponGrip: GripFrame | null;
   private readonly weaponHand: Object3D | undefined;
   private readonly aimed: SwingTarget = { distance: 0, bearing: 0, after: 0 };
   /** Joins any two animations without a jump (#310). */
   private readonly joins: Inertializer;
   private readonly jolt: HitJolt | null;
+  private readonly thrown: ArmsThrown | null;
   /** How fast it lately went over the ground (m/s), and whether its swing began out of a run. */
   private lastPace = 0;
   private ranIn = false;
@@ -353,11 +390,15 @@ export class CharacterView {
   private clawRaise: ClawRaise | null = null;
   private standsOff: StandsOff | null = null;
   private turnCap: TurnCap | null = null;
+  private readonly turns: LegRig | null;
+  private feetDown: FeetDown | null = null;
   private readonly stickStop: StickStop | null;
   /** Hips to head, for the arms of others to stop at. */
   readonly trunk: Trunk | null;
   /** It sways while it waits (`swayAs`). */
   private sway: Sway | null = null;
+  /** Struck down, it lands clear of who stands there (`fallsClear`). */
+  private clear: FallsClear | null = null;
   /** Struck down, its shade lies under it. */
   private readonly lies: Lies | null;
   /**
@@ -373,6 +414,8 @@ export class CharacterView {
   private posed = false;
   /** The terrain height under a point; null treats the ground as flat at the root's height. */
   groundAt: GroundAt = null;
+  /** Where one looks at it from: on guard both its legs are to show. */
+  seenFrom: Vector3 | null = null;
 
   constructor(
     rig: CharacterRig,
@@ -416,7 +459,7 @@ export class CharacterView {
     const legs = QUATERNIUS_GAIT_BONES.legs.map((leg) => leg.map(named));
     this.step =
       hips && legs.every((leg) => leg.every(Boolean))
-        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']))
+        ? new HitStep(new LegRig(hips, legs as unknown as LegRig['legs']), this.root, this.model)
         : null;
     this.guard = this.step
       ? new OnGuard(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
@@ -437,6 +480,7 @@ export class CharacterView {
     this.pace = this.step
       ? new BodyPace(this.root, new LegRig(hips!, legs as unknown as LegRig['legs']))
       : null;
+    this.turns = this.step ? new LegRig(hips!, legs as unknown as LegRig['legs']) : null;
     const [waist, top] = [named('Abdomen'), named('Head')];
     this.headPace = this.step && waist && top ? new HeadPace(this.root, waist, top) : null;
     const forearm = named('LowerArm.R');
@@ -445,6 +489,12 @@ export class CharacterView {
     this.steady = this.weaponHand ? new SteadyWeapon(this.root, this.weaponHand) : null;
     const arms = ['UpperArm.L', 'UpperArm.R'].map(named);
     this.shock = arms[0] && arms[1] ? new GuardShock(arms[1], arms[0]) : null;
+    const thrown = ['L', 'R'].map((s) =>
+      [`UpperArm.${s}`, `LowerArm.${s}`, `Hand.${s}`].map(named),
+    );
+    this.thrown = thrown.every((arm) => arm.every(Boolean))
+      ? new ArmsThrown(thrown as unknown as ConstructorParameters<typeof ArmsThrown>[0])
+      : null;
     this.dodge =
       this.step && hips && spine.length === JOLT_BONES.length && arms.every(Boolean)
         ? new DodgeStep(
@@ -525,9 +575,36 @@ export class CharacterView {
           }
         : null;
     this.lies = this.trunk && new Lies(this.trunk.hips, this.trunk.head);
-    this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     this.weights[LOCOMOTION_STATES.indexOf('idle')] = 1;
     this.actions.idle.setEffectiveWeight(1);
+    if (
+      swings &&
+      this.step &&
+      this.strikingArm &&
+      this.weaponGrip &&
+      spine.length === JOLT_BONES.length
+    ) {
+      this.mixer.update(0);
+      const ends = findSoles(
+        source,
+        QUATERNIUS_GAIT_BONES.legs.map((l) => l[2]),
+      );
+      this.blows = new BlowBody(
+        this.root,
+        new LegRig(hips!, legs as unknown as LegRig['legs']),
+        {
+          hips: hips!,
+          spine: spine.slice(0, 3),
+          neck: spine[3]!,
+          head: spine[4]!,
+          right: this.strikingArm,
+          left: strikers[0] as unknown as Arm,
+        },
+        this.weaponGrip,
+        ends?.points.map((p, i) => [...p, ends.tips[i]!]),
+      );
+    }
+    this.clearance = rig.armClearance ? ArmClearance.create(source, model, rig.armClearance) : null;
     if (combatClips) {
       for (const clip of COMBAT_CLIPS) {
         const action = this.mixer.clipAction(combatClips[clip]);
@@ -562,6 +639,11 @@ export class CharacterView {
     }
     const action = this.combatActions[i]!;
     action.setEffectiveTimeScale(fitRate(action.getClip().duration, ms));
+  }
+
+  /** From now on it lands clear of whoever it is struck down by. */
+  fallsClear(): void {
+    if (this.trunk) this.clear ??= new FallsClear(this.trunk);
   }
 
   /** From now on it sways from side to side while it stands and waits; `seed`: not in step with others. */
@@ -637,18 +719,24 @@ export class CharacterView {
     if (metres === this.weaponLength) return;
     this.weaponLength = metres;
     if (metres > 0) this.swings?.setWeapon(metres);
+    if (this.blows && metres > 0) this.blows.stick = metres;
   }
 
   /** It strikes with its claws: they reach a little past the fist. */
   useClaws(): void {
-    this.swings?.setWeapon(CLAWS);
+    const size = this.root.getWorldScale(footing).y;
+    if (this.step) this.step.size = Math.min(1, size);
+    const other = Math.abs(size - 1) / OTHER_SIZE;
+    this.swings?.setWeapon(CLAWS + ARMS_LENGTH * Math.max(0, 1 - other));
     if (!this.strikingArm || !this.weaponGrip) return;
     this.clawReach ??= new ClawReach(this.root, this.strikingArm, this.weaponGrip.point);
     if (this.trunk) this.standsOff ??= new StandsOff(this.trunk);
-    const other = this.root.getObjectByName('UpperArmL') ?? null;
-    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, other);
-    if (this.trunk && other)
-      this.turnCap ??= new TurnCap(this.root, this.trunk.hips, [other, this.strikingArm[0]]);
+    const left = this.root.getObjectByName('UpperArmL') ?? null;
+    this.clawRaise ??= new ClawRaise(this.root, this.strikingArm, left);
+    if (this.trunk && left)
+      this.turnCap ??=
+        this.turns && new TurnCap(this.root, this.turns, [left, this.strikingArm[0]]);
+    if (this.turns) this.feetDown ??= new FeetDown(this.root, this.turns);
   }
 
   /** Where on a body its claws land, in the world, while such a blow does; else false. */
@@ -686,14 +774,17 @@ export class CharacterView {
     return true;
   }
 
-  /** The held weapon, `along` from the fist (0) to its tip (1), in the world; false without one. */
+  /** The held weapon, or the fist it strikes with, from the palm (0) to its end (1), in the world; false without one. */
   weaponAt(along: number, out: Vector3): boolean {
     const { weaponGrip: grip, weaponHand: hand } = this;
-    if (!grip || !hand || this.weaponLength <= 0) return false;
+    // (With something in the fist that it strikes with as a fist, it is that.)
+    const punches = this.blows?.active === true && this.blows.bare;
+    const bare = punches || this.weaponLength <= 0;
+    if (!grip || !hand || (bare && !punches)) return false;
     hand.updateWorldMatrix(true, false);
     out.copy(grip.point).applyMatrix4(hand.matrixWorld);
-    weaponAxis.copy(grip.axis).transformDirection(hand.matrixWorld);
-    out.addScaledVector(weaponAxis, along * this.weaponLength);
+    weaponAxis.copy(bare ? grip.along : grip.axis).transformDirection(hand.matrixWorld);
+    out.addScaledVector(weaponAxis, along * (bare ? this.blows!.length : this.weaponLength));
     return true;
   }
 
@@ -712,6 +803,11 @@ export class CharacterView {
     this.swings?.expectHit();
   }
 
+  /** It stands in the pause of a hit, and will go on round from there. */
+  get staysOnHit(): boolean {
+    return this.blows?.staysOnHit === true;
+  }
+
   /** Its weapon still has a blow to land on whom it is not aimed at: asked for frame by frame. */
   goesOnTo(trunk: Trunk): void {
     this.due ??= trunk;
@@ -722,6 +818,24 @@ export class CharacterView {
     const near = this.bodiesNear();
     for (let i = 0; i < near.length; i++) if (near[i]!.id === id) return near[i]!.trunk ?? null;
     return null;
+  }
+
+  /** The nearest about it, in reach or not; `ahead` is the least cosine to where it faces. */
+  private trunkNear(ahead: number): Trunk | null {
+    if (!this.bodiesNear) return null;
+    const { x, z } = this.root.getWorldPosition(dueAt);
+    way.set(0, 0, -1).transformDirection(this.root.matrixWorld);
+    let least = AHEAD_WITHIN;
+    let best: Trunk | null = null;
+    const near = this.bodiesNear();
+    for (let i = 0; i < near.length; i++) {
+      const b = near[i]!;
+      const d = Math.hypot(b.x - x, b.z - z);
+      if (!b.trunk || d >= least || (b.x - x) * way.x + (b.z - z) * way.z < ahead * d) continue;
+      least = d;
+      best = b.trunk;
+    }
+    return best;
   }
 
   /** The hit its weapon was on the way to is being shown. */
@@ -744,9 +858,29 @@ export class CharacterView {
     return this.swings?.playing ?? false;
   }
 
+  /** A light blow has its feet: they stay, and step after the body, and nothing else is to move them (#310). */
+  get steps(): boolean {
+    return this.step?.holds ?? false;
+  }
+
+  /** How far the arm with the light goes along with a blow of the other, armed or not (0..1). */
+  get freesLightArm(): number {
+    return this.swinging ? 1 : 0;
+  }
+
+  /** Its blow is posed whole, from the feet up, and not a stock clip's. */
+  get fromItsFeet(): boolean {
+    return this.blows?.active ?? false;
+  }
+
   /** Whom its swing is aimed at (an entity id). */
   get aimedAt(): number | undefined {
     return this.swings?.at;
+  }
+
+  /** How long the sim still winds up for its blow (s). */
+  get windsUp(): number {
+    return this.swings?.windsUp ?? 0;
   }
 
   /** Its blow goes on through whom it hits, to others in its way. */
@@ -773,12 +907,24 @@ export class CharacterView {
 
   /** A blow landed, travelling along world (x, z), `strength` 0..1: the body gives way. */
   struck(x: number, z: number, strength: number, swing = 0): void {
-    this.jolt?.hit(x, z, strength, swing);
-    this.step?.hit(x, z, Math.min(1, strength), swing);
+    this.turnedBy = swing;
+    this.clear?.struck(x, z);
+    // (Its own weight is on the way into a blow: it is stopped by this one more than it is moved.)
+    // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
+    const moves = this.fallsBack ? FELLED_JOLT : this.swings?.playing === true ? STRIKING_GIVES : 1;
+    this.jolt?.hit(x, z, strength * moves, swing);
+    if (this.step) this.step.groundAt = this.groundAt;
+    if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing);
     this.plant?.hit();
     if (this.step) this.guard?.hit(this.step.gaveWay);
     this.awaiting = 0;
   }
+
+  /** Whether it goes over backwards (null: it stands). */
+  private fallsBack: boolean | null = null;
+
+  /** Which way the last blow turned it (see `struck`). */
+  private turnedBy = 0;
 
   /** It caught the blow just shown on its guard (`strength` 0..1). */
   caught(strength: number): void {
@@ -789,6 +935,11 @@ export class CharacterView {
   stumble(): void {
     this.step?.stagger();
     this.guard?.stagger();
+    // One with a weapon keeps hold of it and of themselves: the next blow comes out of there. And in a
+    // dodge the body is under way already.
+    if (this.weaponLength > 0 || this.dodge?.active) return;
+    this.jolt?.stagger();
+    this.thrown?.hit(this.turnedBy);
   }
 
   /** A blow has landed but its weapon is still on the way: no reeling for up to `seconds`. */
@@ -801,11 +952,14 @@ export class CharacterView {
   /** Hold the pose still for `ms` (hit-stop). */
   hitStop(ms: number): void {
     // One swing through two bodies is one pause, not one after the other (#310).
-    if (this.sincePause < PAUSE_AGAIN) return;
+    // (Nor is a blow stopped a second time on its way through, by one its own fighter takes.)
+    if (this.sincePause < PAUSE_AGAIN || this.blows?.comesThrough) return;
     // Its own blow is due by the sim's clock, which does not stop: held now, it would have to
     // make the time up and be there in two frames. The body still gives (`struck`).
     if (this.swings?.due(DUE)) return;
-    this.frozen = Math.max(this.frozen, ms / 1000);
+    // (What a fist has waited on them already is part of the pause: any longer, and it pushes.)
+    const lain = this.blows?.bare ? this.blows.lain : 0;
+    this.frozen = Math.max(this.frozen, ms / 1000 - lain);
     this.sincePause = 0;
   }
 
@@ -1005,15 +1159,33 @@ export class CharacterView {
     this.sincePause += dt;
     if (this.frozen > 0) {
       this.frozen -= dt;
-      dt = 0;
+      // (A fist is off them in the very picture the pause ends in.)
+      dt = this.blows?.bare === true ? Math.max(0, -this.frozen) : 0;
     }
     this.dodge?.watch(input, this.swings?.playing);
     const layer = this.updateCombatLayer(input, dt, real);
-    const surge = this.swings?.lead(dt) ?? 0;
+    const b =
+      this.blows && !this.blows.active && CharacterView.fromTheFeet ? this.swings?.blow : null;
+    if (b && this.strikesWhole(b.motion) && this.posed && this.blows!.isNew(b)) {
+      // It sets off from the body as it was drawn, whatever drew it; what a hit bends it by is still
+      // to come on top.
+      this.jolt?.without();
+      this.blows!.take(b.motion);
+      this.joins.look();
+    }
+    const blow = this.swings?.blow;
+    const fromTheFeet = CharacterView.fromTheFeet && !!blow && this.strikesWhole(blow.motion);
+    const surge = this.swings?.lead(dt, !fromTheFeet) ?? 0;
     // On the move, the pause is the upper body's: the sim keeps carrying the body, and legs that
     // stopped would be dragged along (#310).
+    const paused = dt;
     if (this.swings?.playing && this.swings.legWeight < 0.02 && this.combatIndex < 0) dt = real;
     const airborne = input.mode === 'AIRBORNE';
+    const standing =
+      !airborne &&
+      (input.speed < 0.25 || this.step?.active === true || this.swings?.playing === true);
+    this.stands += ((standing ? 1 : 0) - this.stands) * (1 - Math.exp(-real * 9));
+    this.shades = 1 - Math.exp(-real * 18);
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
@@ -1133,8 +1305,21 @@ export class CharacterView {
     this.footPlanted = this.plantedNow(gait);
     this.saveAnimatedPose();
     this.swings?.carry();
-    this.swings?.apply();
-    this.joins.update(dt);
+    // (The legs walk on in the hit pause; the blow stays on whoever it struck.)
+    const blows = this.strikeFromTheFeet(input, paused, real);
+    if (!blows) this.swings?.apply();
+    // (A blow from the feet has the body press on in the hit pause: it does not stand still.)
+    this.joins.update(blows ? real : dt);
+    if (blows) {
+      this.jolt?.update(dt > 0 ? dt : real * PAUSED_JOLT);
+      this.blows!.steady(dt, this.jolt?.active === true);
+      this.settleOnGround(input, dt, real, layer, airborne);
+      // What holds the other moves to a pace goes on from here once they are back.
+      this.pace?.see();
+      this.headPace?.update(real, true, 1, false);
+      this.stickPace?.update(real, true, 1);
+      return;
+    }
     this.sway?.update(
       input.speed < 0.2 && (input.action ?? 'NONE') === 'NONE' && !this.swings?.playing,
       dt,
@@ -1150,6 +1335,16 @@ export class CharacterView {
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * PAUSED_JOLT;
     this.step?.goes(input.speed);
+    // One who claws stands on both feet once it has struck.
+    const back =
+      this.feetDown !== null &&
+      this.swings?.playing === true &&
+      this.swings.drawnPhase >= STANDS_UP;
+    const goes = input.speed > 0.25;
+    // (Pushed that fast by a blow, its feet are the blow's.)
+    if (airborne || input.action === 'DEFEATED' || (goes && input.action === 'STAGGER'))
+      this.feetDown?.drop();
+    else this.feetDown?.update(giving, back && !goes, !back && this.swings?.playing === true, goes);
     if (this.step?.active) {
       const action = input.action ?? 'NONE';
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK';
@@ -1166,12 +1361,19 @@ export class CharacterView {
           !this.swings?.playing,
       );
     if (this.swings) this.lunge?.update(this.swings, real);
-    this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne);
+    this.dodge?.update(dt, input.speed < 0.25 && input.action !== 'DEFEATED' && !airborne, real);
     // Struck in a strike of its own at nobody: the two together would throw the head.
     const flails =
       this.swings?.playing === true && !this.swings.aimed && this.swings.drawnPhase < 1;
-    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving);
+    this.jolt?.update(flails ? giving * FLAILING_JOLT : giving, this.swings?.playing === true);
     this.shock?.update(giving);
+    if (this.thrown?.active)
+      this.thrown.update(
+        giving,
+        !this.swings?.playing &&
+          !airborne &&
+          ((input.action ?? 'NONE') === 'NONE' || input.action === 'STAGGER'),
+      );
     const phase = this.swings?.playing ? this.swings.drawnPhase : 4;
     this.pace?.update(
       real,
@@ -1181,6 +1383,7 @@ export class CharacterView {
       phase < GONE_THROUGH && (phase >= DRAWN_BACK || (this.step?.active !== true && !this.ranIn)),
       !this.swings?.playing && this.dodge?.active !== true,
       phase < LOADED,
+      input.action === 'DEFEATED',
     );
     this.headPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
     this.clearance?.update(real);
@@ -1202,7 +1405,8 @@ export class CharacterView {
     this.due = null;
     const held = this.swings?.aimed === true && this.weaponLength > 0 ? this.stickReach : null;
     held?.mark();
-    if (strikes) this.turnCap?.update();
+    if (strikes || this.turnCap?.active)
+      this.turnCap?.update(real, strikes && phase > STRIKES_OUT && phase < LANDS);
     if (this.standsOff && this.bodiesNear)
       this.standsOff.update(
         real,
@@ -1247,10 +1451,106 @@ export class CharacterView {
     }
     if (this.weaponLength > 0)
       this.stickPace?.update(real, !airborne && input.action !== 'DEFEATED', phase);
+    this.settleOnGround(input, dt, real, layer, airborne);
+  }
+
+  /** The whole body has a way of its own for this blow, with what it holds. */
+  private strikesWhole(motion: string): boolean {
+    return BlowBody.knows(motion) && (this.weaponLength > 0 || BlowBody.isBare(motion));
+  }
+
+  /** Its blows with a stick or its fists, posed whole; false while something else has the body. */
+  private strikeFromTheFeet(input: LocomotionInput, dt: number, real: number): boolean {
+    const { blows, swings } = this;
+    if (!blows || !swings) return false;
+    const action = input.action ?? 'NONE';
+    // Somebody it hit is still ahead of the stick: neither a blow it takes nor its own next one takes
+    // it away before it is there. (They bled with the stick a metre off.)
+    const owes = this.due !== null && blows.goesOnRound;
+    const free =
+      CharacterView.fromTheFeet &&
+      (this.weaponLength > 0 || blows.bare || BlowBody.isBare(swings.blow?.motion)) &&
+      input.mode !== 'AIRBORNE' &&
+      (action === 'NONE' ||
+        action === 'LIGHT_ATTACK' ||
+        (action === 'HEAVY_ATTACK' && !!swings.blow && this.strikesWhole(swings.blow.motion)) ||
+        (action === 'STAGGER' && ((swings.playing && blows.landsNext) || owes)));
+    const was = blows.active;
+    if (!free) {
+      // Whatever has it now takes it over from the blow or the guard as it was drawn, legs and all.
+      if (was && action !== 'DEFEATED') {
+        const broken = action === 'STAGGER' || action === 'DODGE';
+        const seconds = action === 'DODGE' ? JOIN.dodge : JOIN.action;
+        this.joins.request(seconds, 1, broken, false, false, NO_HURRY);
+      }
+      blows.drop();
+      blows.follows();
+      return false;
+    }
+    const b = swings.blow;
+    // (A heavy blow on its way back, or one it was knocked out of, is not taken up again.)
+    const next = owes && b !== null && blows.isNew(b);
+    const waits = next && b.left > DRAWS_BACK_IN;
+    const known = b && !waits && BlowBody.knows(b.motion) && (blows.active || b.left > 0);
+    const clock = known ? (b as BlowClock) : null;
+    if (clock) {
+      const c = clock as {
+        trunk: Trunk | null;
+        due: number | undefined;
+        passes: Trunk | null | undefined;
+        nearest: Trunk | null | undefined;
+        holds: boolean;
+      };
+      c.trunk = this.trunkOf(swings.at);
+      c.passes = clock.at ? null : this.trunkNear(0.6);
+      // (A fist before somebody stays out for as long as the sim may still say that it hits.)
+      if (c.passes && BlowBody.isBare(b!.motion) && b!.left === 0)
+        c.holds = swings.drawnPhase < STAYS_OUT;
+      // (With somebody before it, it will be at them.)
+      c.nearest = clock.at || c.passes ? null : this.trunkNear(-1);
+      c.due = undefined;
+      if (this.due && swings.landedOn) {
+        const at = this.root.worldToLocal(this.due.hips.getWorldPosition(dueAt));
+        c.due = Math.atan2(-at.x, -at.z);
+      }
+    }
+    this.due = null;
+    // The legs are a walk's, unless a blow steps in from a stand.
+    // (With the stick that step is the blow's own all the way: taken for a walk, a third of its lunge was gone.)
+    const own = b && swings.ownStep && !BlowBody.isBare(b.motion) ? 1 : swings.legWeight;
+    const walks = clock || waits ? 1 - own : input.speed > WALKS ? 1 : 0;
+    // (Struck itself meanwhile it does not hang in the pause: there is no time left for that.)
+    const goes = owes && action === 'STAGGER' ? real : dt;
+    blows.groundAt = this.groundAt;
+    blows.seenFrom = this.seenFrom;
+    const began = blows.update(clock, goes, real, walks, input.speed);
+    if (blows.active) {
+      this.joins.cancel();
+      if (began) {
+        const time = Math.max(TAKES_OVER, Math.min(TAKES_OVER_MOST, (clock?.left ?? 0) - 0.01));
+        // (The feet of a fist begin from where they stand, and lift before they travel.)
+        this.joins.request(time, BlowBody.isBare(b?.motion) ? Infinity : 1, false, false, true);
+        // (Reeling back, it has a way of its own to go on with.)
+        if (blows.wasUpright) this.joins.atOnce();
+      }
+      return true;
+    }
+    if (was) this.joins.request(JOIN.locomotion, 1, false, false, false, NO_HURRY);
+    return false;
+  }
+
+  /** The soles on the ground, whoever posed the body; then what hangs off it. */
+  private settleOnGround(
+    input: LocomotionInput,
+    dt: number,
+    real: number,
+    layer: number,
+    airborne: boolean,
+  ): void {
     let authored = 0;
     for (let i = 0; i < STATE_COUNT; i++) if (this.authoredGait[i]) authored += this.weights[i]!;
     // A swing's legs are authored on flat ground too, heels and steps included.
-    let swingLegs = this.swings?.legWeight ?? 0;
+    let swingLegs = this.blows?.active ? this.blows.legWeight : (this.swings?.legWeight ?? 0);
     if (this.dodge?.active) swingLegs = Math.max(swingLegs, this.dodge.share);
     authored += (1 - authored) * swingLegs;
     // A roll or a fall is fitted to the ground already (`body-ground.ts`): the soles stand aside.
@@ -1258,7 +1558,27 @@ export class CharacterView {
       this.combatIndex >= 0 &&
       this.bodyContact[this.combatIndex] === true &&
       this.combatWeight > 0.5;
-    this.contact?.update(this.model, !airborne && !onBody, this.groundAt, dt, authored);
+    let rests = 0;
+    if (onBody && !airborne && this.trunk && this.groundAt) {
+      // (Where the body is: that is a step or two from where it stood.)
+      this.trunk.hips.getWorldPosition(footing);
+      const under = this.groundAt(footing.x, footing.z);
+      if (Number.isFinite(under))
+        rests = (under - this.root.getWorldPosition(footing).y) / this.root.scale.y;
+    }
+    // A blow stands its feet on the ground itself: settled as well, the one worked against the other.
+    const stands = this.blows?.active && !airborne ? this.blows.legWeight : 0;
+    this.contact?.update(
+      this.model,
+      !airborne && !onBody,
+      this.groundAt,
+      dt,
+      authored,
+      rests,
+      stands,
+    );
+    if (this.clear && this.bodiesNear)
+      this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
     this.lies?.update(
       input.action === 'DEFEATED' && !airborne,
       this.root.scale.y,
@@ -1276,7 +1596,22 @@ export class CharacterView {
       else {
         this.root.getWorldPosition(footing);
         const ground = this.groundAt?.(footing.x, footing.z) ?? footing.y;
-        this.plant.update(real, ground, this.root.scale.y, input.speed);
+        const strikes = this.blows?.active === true && this.blows.bare;
+        // (Or the one it catches itself with, struck: held where it stood, it caught nothing.)
+        const own = this.blows?.active === true;
+        const steps = own ? this.blows!.stepsWith : (this.step?.stepsWith ?? -1);
+        const lasts = steps < 0 ? 0 : own ? this.blows!.stepsFor(steps) : this.step!.stepsFor;
+        const thrown = own || steps < 0 ? 0 : this.step!.stepsAt;
+        this.plant.update(
+          real,
+          ground,
+          this.root.scale.y,
+          input.speed,
+          steps,
+          lasts,
+          strikes,
+          thrown,
+        );
       }
     }
     for (let i = 0; i < this.severed.length; i++) this.severed[i]!.scale.setScalar(SEVERED_SCALE);
@@ -1308,15 +1643,31 @@ export class CharacterView {
     }
   }
 
+  /** 1 while it stands or strikes, 0 on the move; eased, for its shade (`GroundContact.footprint`). */
+  private stands = 1;
+  /** How long its shade is for its width, and how much nearer to now's it comes this frame. */
+  private shade = 1;
+  private shades = 1;
+
   /** Where the feet stand now, for the contact shadow (`height` Infinity for a rig without feet). */
   footprint(out: Footprint): Footprint {
     if (!this.contact) {
       out.height = Number.POSITIVE_INFINITY;
       return out;
     }
-    this.contact.footprint(this.model, this.groundAt, this.drawnMode === 'AIRBORNE', out);
+    this.contact.footprint(
+      this.model,
+      this.groundAt,
+      this.drawnMode === 'AIRBORNE',
+      out,
+      this.stands,
+    );
+    // (A foot is set out in two or three pictures; the shade must not jump after it.)
+    this.shade += (out.long! - this.shade) * this.shades;
+    this.shades = 0;
+    out.long = this.shade;
     this.lies?.footprint(this.groundAt, out);
-    out.shown = this.inTheWay;
+    out.shown = this.inTheWay * (this.lies?.dark ?? 1);
     return out;
   }
 
@@ -1425,7 +1776,17 @@ export class CharacterView {
       (action === 'STAGGER' && (this.step?.active || this.awaiting > 0)) ||
       (action === 'DODGE' && this.springs);
     const clip = own ? null : combatClipFor(action);
-    const wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    let wanted = clip === null ? -1 : COMBAT_CLIPS.indexOf(clip);
+    // Struck down from the front it goes over backwards, and does not change its mind on the way.
+    if (action !== 'DEFEATED') this.fallsBack = null;
+    else {
+      if (this.fallsBack === null) {
+        this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.()) ?? false;
+        // (The fall bends its back as well: together they broke it.)
+        if (this.fallsBack) this.jolt?.leaves(JOLT_IN_A_FALL);
+      }
+      if (this.fallsBack) wanted = COMBAT_CLIPS.indexOf('defeatedBack');
+    }
     const changed = wanted !== this.wantedIndex;
     if (changed) {
       this.wantedIndex = wanted;

@@ -105,7 +105,10 @@ export class StickStop {
         want += by;
         this.wristBy(by);
         this.at(1, end);
-        this.aim(right);
+        // (On round the same way: past `right`, towards it would be back again, and taking the turn
+        // back below would double it.)
+        along.subVectors(end, from).normalize();
+        out.crossVectors(axis, along).normalize();
       }
       skin.legsOnly = false;
     }

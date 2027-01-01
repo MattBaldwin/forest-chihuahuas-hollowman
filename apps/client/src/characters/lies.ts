@@ -19,6 +19,11 @@ const KNEELS = 0.6;
 const RATE = 14;
 /** A lying body's shade: how much longer than wide. */
 const LONG = 2;
+/**
+ * ... and how much of the darkness under two boots there is under it: that wide, on grass, as dark as
+ * under a boot it was a hole in the meadow (#310).
+ */
+const DARK = 0.7;
 
 /** The tip of what is held lies this far over the ground (m). */
 const TIP = 0.04;
@@ -67,6 +72,11 @@ export class Lies {
     if (!down && this.share < 0.002 && this.kneels < 0.002) this.share = this.kneels = 0;
   }
 
+  /** How dark its shade is, against the one between its feet. */
+  get dark(): number {
+    return 1 + (DARK - 1) * this.share;
+  }
+
   /** The shade under it, from the one between its feet. */
   footprint(groundAt: GroundAt, out: Footprint): void {
     const w = this.share;
@@ -74,9 +84,15 @@ export class Lies {
     if (under === 0) return;
     hips.setFromMatrixPosition(this.hips.matrixWorld);
     head.setFromMatrixPosition(this.head.matrixWorld);
-    out.alongX = head.x - hips.x;
-    out.alongZ = head.z - hips.z;
-    out.long = 1 + (LONG - 1) * w;
+    // Out of a wide stance it is long already, from foot to foot: from that way it turns into this.
+    const [ax, az] = [out.alongX ?? 0, out.alongZ ?? 0];
+    const [bx, bz] = [head.x - hips.x, head.z - hips.z];
+    const a = (((out.long ?? 1) - 1) * (1 - under)) / Math.max(1e-6, Math.sqrt(ax * ax + az * az));
+    const b = ((LONG - 1) * w) / Math.max(1e-6, Math.sqrt(bx * bx + bz * bz));
+    const same = ax * bx + az * bz < 0 ? -a : a;
+    out.alongX = ax * same + bx * b;
+    out.alongZ = az * same + bz * b;
+    out.long = 1 + Math.sqrt(out.alongX * out.alongX + out.alongZ * out.alongZ);
     out.x += (hips.x - out.x) * under;
     out.z += (hips.z - out.z) * under;
     if (groundAt) out.ground = groundAt(out.x, out.z);

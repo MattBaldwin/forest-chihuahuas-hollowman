@@ -34,14 +34,13 @@ const hips = new Vector3();
 const head = new Vector3();
 const theirHips = new Vector3();
 const theirHead = new Vector3();
-const out = new Vector3();
 const from = new Vector3();
 const to = new Vector3();
 const left = new Vector3();
 const right = new Vector3();
 
 /** How far `out` leads to their back (0..1): square to the line between their thighs. */
-function behind({ legs }: Trunk): number {
+function behind({ legs }: Trunk, out: Vector3): number {
   if (!legs || legs.length < 2) return 0;
   left.setFromMatrixPosition(legs[0]![0].matrixWorld);
   left.sub(right.setFromMatrixPosition(legs[1]![0].matrixWorld)).setY(0).normalize();
@@ -55,6 +54,12 @@ export class StandsOff {
   /** [0]: how far its head is drawn back (m), [1]: how fast. */
   private readonly by = new Float64Array(2);
   private air = AIR;
+  /**
+   * The way back off whom it stands off from (world, level). Its own: with nobody there any more it still
+   * comes back along it. Shared by all of them, it was another's by then, and the head went 0.24 m in a
+   * 30th of a second as the player fell (#393).
+   */
+  private readonly out = new Vector3();
 
   constructor(own: Trunk) {
     this.own = own;
@@ -85,12 +90,12 @@ export class StandsOff {
     if (by[0] === 0) return;
     this.own.head.getWorldPosition(head);
     back.getWorldPosition(from);
-    aimBone(back, from, head, to.copy(head).addScaledVector(out, by[0]));
+    aimBone(back, from, head, to.copy(head).addScaledVector(this.out, by[0]));
   }
 
   /** How far (m) the head has to go back, for the worst of them. Leaves the way in `out`. */
   private short(bodies: readonly { readonly trunk?: Trunk | null }[]): number {
-    const { own } = this;
+    const { own, out } = this;
     own.hips.getWorldPosition(hips);
     own.head.getWorldPosition(head);
     let nearest = NEAR * NEAR;
@@ -111,7 +116,7 @@ export class StandsOff {
     const size = Math.max(1, hips.distanceTo(head) / PERSON);
     // (Low down it bends over nobody: one knee-high claws at a leg.)
     if (head.y < theirHips.y) return 0;
-    const pack = PACK * behind(whom);
+    const pack = PACK * behind(whom, out);
     // (It ends under the neck: a head may come nearer over it.)
     let short = this.lacks(head, theirHead, HEAD * (size + 1) + this.air + pack / 2);
     from.copy(hips).lerp(head, 0.5);
@@ -124,6 +129,7 @@ export class StandsOff {
 
   /** How far `a` has to go along `out` to be `room` from `b` over the ground. */
   private lacks(a: Vector3, b: Vector3, room: number): number {
+    const { out } = this;
     const dx = a.x - b.x;
     const dz = a.z - b.z;
     const along = dx * out.x + dz * out.z;

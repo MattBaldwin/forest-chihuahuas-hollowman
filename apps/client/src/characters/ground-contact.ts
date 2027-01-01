@@ -56,6 +56,10 @@ export function findSoles(model: Object3D, feet: readonly string[]): Soles | nul
   model.traverse((o) => {
     if ((o as SkinnedMesh).isSkinnedMesh) meshes.push(o as SkinnedMesh);
   });
+  // One body worn over another (#310): the one put away, on no layer, is not what stands there. Its
+  // thicker soles held the drawn boots 3 cm off the ground.
+  const drawn = meshes.filter((mesh) => mesh.layers.mask !== 0);
+  if (drawn.length) meshes.splice(0, meshes.length, ...drawn);
   for (const mesh of meshes) mesh.skeleton.update();
   const found: string[] = [];
   const points: [Vector3, Vector3][] = [];
@@ -138,6 +142,12 @@ export const GROUND_RATE = 30;
  */
 export const GROUND_RISE_RATE = 60;
 
+/**
+ * A sole that is suddenly under the ground hoists the body no faster than this (m/s): struck twice in a
+ * row, a body shot up 14 cm in one picture (#310).
+ */
+const HOISTS_AT = 3.6;
+
 /** Furthest a foot reaches down for the ground on its own (metres, `plantFeet`). */
 const FOOT_REACH = 0.2;
 /** A foot closer to the ground than this stands on it; a shin shorter than this is severed. */
@@ -152,6 +162,8 @@ export type GroundAt = ((x: number, z: number) => number) | null;
  * feet: a runner's swelled to twice its size and shrank again with every stride (#310).
  */
 const FOOTPRINT_RADIUS = 0.3;
+/** Feet this far from the middle (m, a grown body) still stand in the dark of a round shade. */
+const IN_THE_SHADE = 0.22;
 
 /** One character's ground contact. */
 export class GroundContact {
@@ -240,8 +252,18 @@ export class GroundContact {
    * Where the feet stand, as posed now, for the contact shadow: the soles' centre, the ground
    * there, the body's width and, in the air, the lowest sole's height above the ground. A stride
    * whose feet both leave the ground for a moment is not in the air.
+   *
+   * `wide` (0..1): how far the shade stretches from one foot to the other in a wide stance (#310).
+   * Round and midway between them it left the front foot of a lunge in the light, and that foot,
+   * flat on the ground, looked lifted off it. (Not in a stride: the shade would throb with it.)
    */
-  footprint(model: Object3D, groundAt: GroundAt, airborne: boolean, out: Footprint): Footprint {
+  footprint(
+    model: Object3D,
+    groundAt: GroundAt,
+    airborne: boolean,
+    out: Footprint,
+    wide = 0,
+  ): Footprint {
     if (!model.parent) {
       out.height = Infinity;
       return out;
@@ -253,21 +275,30 @@ export class GroundContact {
     let cx = 0;
     let cz = 0;
     let low = Infinity;
+    // From the last foot to the first.
+    let dx = 0;
+    let dz = 0;
     for (let f = 0; f < this.feet.length; f++) {
       this.worldOf(this.feet[f]!, this.m);
+      const sign = f === 0 ? 0.5 : -0.5;
       for (const point of this.points[f]!) {
         const p = this.p.copy(point).applyMatrix4(this.m);
         const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
         low = Math.min(low, p.y - ground);
         cx += p.x;
         cz += p.z;
+        dx += sign * p.x;
+        dz += sign * p.z;
         n++;
       }
     }
     out.x = cx / n;
     out.z = cz / n;
     out.radius = FOOTPRINT_RADIUS * this.scale.y;
-    out.long = 1;
+    const apart = this.feet.length === 2 ? Math.sqrt(dx * dx + dz * dz) : 0;
+    out.long = 1 + Math.max(0, apart / 2 / (IN_THE_SHADE * this.scale.y) - 1) * wide;
+    out.alongX = dx;
+    out.alongZ = dz;
     const reach = out.radius;
     out.slopeX = groundAt
       ? (groundAt(out.x + reach, out.z) - groundAt(out.x - reach, out.z)) / (2 * reach)
@@ -285,9 +316,19 @@ export class GroundContact {
    * character is in the air: the offset then eases back to zero, so a jump keeps the sim's arc.
    * `keepFlight` (0..1): the share of the pose from clips authored true to flat ground (the gait
    * cycles, #231), whose feet leave the ground on purpose; only the terrain is settled for it.
+   * `rests`: how far under the model the ground is that it lies on (m), when it is not on its feet.
+   * `stands` (0..1): how far something else has put its feet on the ground: so far it stays.
    */
-  update(model: Object3D, grounded: boolean, groundAt: GroundAt, dt: number, keepFlight = 0): void {
-    let target = 0;
+  update(
+    model: Object3D,
+    grounded: boolean,
+    groundAt: GroundAt,
+    dt: number,
+    keepFlight = 0,
+    rests = 0,
+    stands = 0,
+  ): void {
+    let target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, rests));
     let sunk = false;
     if (grounded) {
       const gap = this.gap(model, groundAt, keepFlight);
@@ -297,7 +338,8 @@ export class GroundContact {
         target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, -gap));
     }
     const k = dt > 0 ? 1 - Math.exp(-(sunk ? GROUND_RISE_RATE : GROUND_RATE) * dt) : 1;
-    this.offset += (target - this.offset) * k;
+    const by = (target - this.offset) * k * (1 - stands);
+    this.offset += dt > 0 ? Math.min(by, HOISTS_AT * dt) : by;
     model.position.y = this.offset;
   }
 

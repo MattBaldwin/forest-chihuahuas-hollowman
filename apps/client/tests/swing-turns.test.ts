@@ -2,6 +2,7 @@ import { loadGameContent, MovesetType, movesetMove } from '@fch/content';
 import { BODY_FRAMES, type BodyFrame } from '@fch/protocol';
 import { Quaternion, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
+import { BlowBody } from '../src/characters/blow-body';
 import { CharacterView } from '../src/characters/character-view';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import type { SwingDrive } from '../src/characters/swing-layer';
@@ -113,7 +114,8 @@ async function turns(c: Case) {
       last[k]!.copy(q);
       return angle;
     });
-    const stick = dir.angleTo(was) * DEG;
+    // (A fist's blow has no stick to turn: the hand is what strikes.)
+    const stick = BlowBody.isBare(m.motion) ? 0 : dir.angleTo(was) * DEG;
     was.copy(dir);
     if (f < 10) continue;
     const most = Math.max(stick, turned[1]!);

@@ -3,7 +3,7 @@
  * session, prediction and touch input, the real bodies and the combat presenter, joined as the game
  * scene joins them. For tests that ask what a viewer sees, frame by frame.
  */
-import { combatFeedbackFor } from '@fch/content';
+import { combatFeedbackFor, type ContentRegistry } from '@fch/content';
 import {
   type Appearance,
   DEFAULT_APPEARANCE,
@@ -21,11 +21,12 @@ import { PlayerView } from '../../src/characters/player-view';
 import { HOLLOWED_STAND_IN } from '../../src/characters/stand-ins';
 import { CombatPresenter } from '../../src/combat-fx/combat-presenter';
 import { DrawnFighter, GoreLookup } from '../../src/combat-fx/fighters';
-import { type AimTarget, aimStrike, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
-import { strikeFor, swingFor } from '../../src/combat-fx/swing-for';
+import { type AimTarget, aimStrike, runsIn, PLAYER_HEIGHT } from '../../src/combat-fx/swing-aim';
+import { seversWith, strikeFor, swingFor } from '../../src/combat-fx/swing-for';
 import { gameContent } from '../../src/content';
 import { TickClock } from '../../src/engine/tick-clock';
 import { PlayerInput } from '../../src/input/player-input';
+import { touchMeleeAssist } from '../../src/input/touch/assist-source';
 import type { Trunk } from '../../src/characters/arm-stop';
 import { attackStep } from '../../src/net/attack-step';
 import { dodgePast } from '../../src/net/dodge-past';
@@ -35,15 +36,26 @@ import { SnapshotReceiver } from '../../src/net/snapshot-receiver';
 import type { GameTransport } from '../../src/net/transport';
 import { EntityDrawer } from '../../src/scenes/entity-drawer';
 import { gameStore } from '../../src/state/game-store';
+import { playedContent } from './tuning';
 import { loadRealRig } from './real-rig';
 
 export interface Stage {
   /** Where the enemies stand (m ahead of the player, and to the right). */
   foes: { ahead: number; right: number }[];
   foe?: string;
+  /** The target's: how hard a hit reads, and how long its pause is, goes by it. */
+  health?: number;
   appearance?: Appearance;
+  /**
+   * The player's light, switched right after spawn: on, as these fights were made (the default), or off.
+   */
+  light?: boolean;
   weapon?: string | null;
   fps?: number;
+  /** Blows turn to whoever is at hand, as they do for a thumb in the game (`touchMeleeAssist`). */
+  assist?: boolean;
+  /** Content for the sim alone (the game's otherwise), e.g. an enemy at another pace. */
+  simContent?: ContentRegistry;
 }
 
 export interface Seen {
@@ -54,9 +66,21 @@ export interface Seen {
 }
 
 const LATENCY_MS = 8;
+/** How far what is held reaches past the fist, where that is not a stick's (m). */
+const LENGTHS: Readonly<Record<string, number>> = { 'item.rock': 0.1 };
 
 export async function fightStage(stage: Stage) {
-  const { foes, foe, appearance = DEFAULT_APPEARANCE, weapon = 'item.stick', fps = 30 } = stage;
+  const {
+    foes,
+    foe,
+    appearance = DEFAULT_APPEARANCE,
+    weapon = 'item.stick',
+    fps = 30,
+    assist = false,
+    simContent = playedContent(),
+    light = true,
+    health = 1000,
+  } = stage;
   const rigs = {
     MASCULINE: await loadRealRig('MASCULINE'),
     FEMININE: await loadRealRig('FEMININE'),
@@ -77,7 +101,7 @@ export async function fightStage(stage: Stage) {
       staticWorld: FLAT_GROUND,
       ...(weapon ? { starterKit: [{ itemId: weapon, count: 1 }] } : {}),
       sparring: {
-        targetHealth: 1000,
+        targetHealth: health,
         targetAhead: foes[0]!.ahead,
         others: foes.slice(1),
         ...(foe ? { foe } : {}),
@@ -91,7 +115,10 @@ export async function fightStage(stage: Stage) {
   const never = () => () => {};
   const transport: GameTransport = {
     connect: async () => {
-      await host.start({ initSim, createSim }, false);
+      const create: typeof createSim = simContent
+        ? (options) => createSim({ content: simContent, ...options })
+        : createSim;
+      await host.start({ initSim, createSim: create }, false);
       pump(Infinity);
       return welcome!;
     },
@@ -145,6 +172,7 @@ export async function fightStage(stage: Stage) {
     settings: () => ({ reduceGore: false, impactEffects: 'FULL', reducedMotion: false }),
     feedback: combatFeedbackFor(content),
     swingFor: (move, step) => swingFor(content, move, step),
+    seversWith: (move) => seversWith(content, move),
     strikeFor: (e) => strikeFor(content, e),
     random: () => 0.5,
   });
@@ -159,7 +187,11 @@ export async function fightStage(stage: Stage) {
       const trunk = f.character?.trunk ?? null;
       const at = { x: 0, y: 0, z: 0, yaw: 0 };
       const truth = f.id === session.welcome?.entityId ? session.transformInto(f.id, at) : null;
-      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? null }];
+      const own = id === session.welcome?.entityId ? fighters.get(id)! : null;
+      const mine = own?.root.position;
+      const soon =
+        mine && runsIn(mine, e?.transform, e?.velocity, { x: 0, z: 0 }, own?.character?.windsUp);
+      return [{ id: f.id, x, y, z, radius, height, reeling, trunk, truth: truth ?? soon }];
     });
   };
   const sync = () => {
@@ -183,7 +215,7 @@ export async function fightStage(stage: Stage) {
       if (e.kind !== 'PLAYER' && e.combat?.body)
         view.root.scale.setScalar(e.combat.body.height / PLAYER_HEIGHT);
       if (e.kind !== 'PLAYER') view.character?.useClaws();
-      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(0.61);
+      if (e.kind === 'PLAYER' && weapon) view.character?.setWeaponLength(LENGTHS[weapon] ?? 0.61);
       drawer.add(id, view);
       fighters.set(id, new DrawnFighter(id, view, (i) => session.mirror.get(i), gores));
     }
@@ -191,6 +223,7 @@ export async function fightStage(stage: Stage) {
   session.onEvents((e) => presenter.handle(e));
   session.enablePrediction((spawn) => new Predictor({ staticWorld: FLAT_GROUND }, spawn));
   await session.start();
+  transport.sendIntent({ type: 'TOGGLE_FLASHLIGHT', on: light });
   const input = new PlayerInput(
     Object.assign(new EventTarget(), {
       ownerDocument: Object.assign(new EventTarget(), { defaultView: new EventTarget() }),
@@ -199,7 +232,10 @@ export async function fightStage(stage: Stage) {
     () => {},
     {
       swingAhead: () => session.prediction?.swingAhead ?? false,
-      meleeAssist: () => Number.NaN,
+      meleeAssist: (yaw, stick) =>
+        assist
+          ? touchMeleeAssist(yaw, session.prediction?.stepReach, stick, session.prediction?.blowYaw)
+          : Number.NaN,
       dodgedYaw: () => Number.NaN,
     },
   );
@@ -233,7 +269,7 @@ export async function fightStage(stage: Stage) {
       before = cmd.buttons;
       session.sendInput(cmd);
     }
-    session.prediction?.press(input.pending);
+    session.prediction?.press(input.pending, input.pendingYaw);
     drawer.draw(session, clock.alpha, dt);
     presenter.update(dt, camera);
     for (const f of fighters.values()) f.root.updateMatrixWorld(true);

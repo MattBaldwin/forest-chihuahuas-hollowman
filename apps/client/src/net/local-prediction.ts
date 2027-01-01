@@ -27,6 +27,9 @@ export const SMOOTHING_SECONDS = 0.1;
 /** A body turns to whom it strikes at this many rad/s, and faster the further it has to go (1/e in s). */
 const TURNS = 11;
 const TURN_EASE = 0.075;
+/** Back to where it walks it has more time: the blow is still coming through. */
+const TURNS_BACK = 5;
+const TURN_BACK_EASE = 0.12;
 /** After its last blow the turn eases on for so long (s). */
 const TURN_SECONDS = 0.25;
 
@@ -115,6 +118,7 @@ export class LocalPrediction {
   };
   /** Buttons pressed since the last command was sampled (`press`). */
   private pressing = 0;
+  private aim = Number.NaN;
 
   /** Read once a tick: the predictor copies its state to answer. */
   private waiting = false;
@@ -144,10 +148,11 @@ export class LocalPrediction {
   /**
    * The buttons down now, the last command's or not: a tap that will start an attack on the next
    * tick shows at once (#310), up to a tick before it. Only drawing: the attack itself starts
-   * with its command, in prediction and on the authority alike.
+   * with its command, in prediction and on the authority alike. `aim`: the way it will face (rad).
    */
-  press(buttons: number): void {
+  press(buttons: number, aim = Number.NaN): void {
     this.pressing = buttons;
+    this.aim = aim;
   }
 
   /** A new input: predict one tick now. */
@@ -222,13 +227,17 @@ export class LocalPrediction {
     out.transform.x = a.x + (b.x - a.x) * t + this.offset.x;
     out.transform.y = a.y + (b.y - a.y) * t + this.offset.y;
     out.transform.z = a.z + (b.z - a.z) * t + this.offset.z;
-    out.transform.yaw = this.turned(lerpAngle(a.yaw, b.yaw, t), b.combat?.attack != null, dt);
+    // Asked for and not sent yet, it is under way already: the body goes round with it (#393).
+    const asked = this.pressing ? (this.predictor.previewAttack?.(this.pressing) ?? null) : null;
+    const early = asked?.motion === undefined ? null : asked;
+    if (early && Number.isFinite(this.aim)) out.transform.yaw = this.turned(this.aim, true, dt);
+    else out.transform.yaw = this.turned(lerpAngle(a.yaw, b.yaw, t), b.combat?.attack != null, dt);
     out.mode = b.grounded ? b.mode : 'AIRBORNE';
     out.speed = Math.sqrt(b.vx * b.vx + b.vz * b.vz);
     out.vy = b.vy;
     out.heading = headingOf(b.vx, b.vz, out.transform.yaw);
     out.action = b.combat?.action ?? 'NONE';
-    out.swing = this.swingNow(b, t);
+    out.swing = this.swingNow(b, t, early);
     return out;
   }
 
@@ -242,8 +251,8 @@ export class LocalPrediction {
     else this.turning = Math.max(0, this.turning - dt);
     const off = wrapAngle(to - this.facing);
     const size = Math.abs(off);
-    const share = 1 - Math.exp(-Math.max(0, dt) / TURN_EASE);
-    const most = Math.max(TURNS * Math.max(0, dt), size * share);
+    const share = 1 - Math.exp(-Math.max(0, dt) / (strikes ? TURN_EASE : TURN_BACK_EASE));
+    const most = Math.max((strikes ? TURNS : TURNS_BACK) * Math.max(0, dt), size * share);
     this.facing = this.turning > 0 && size > most ? this.facing + Math.sign(off) * most : to;
     return this.facing;
   }
@@ -280,9 +289,12 @@ export class LocalPrediction {
     return this.waiting;
   }
 
-  private swingNow(b: PlayerMotionState, alpha: number): SwingDrive | null {
-    const early = this.pressing ? this.predictor.previewAttack?.(this.pressing) : null;
-    if (early?.motion !== undefined) return this.fill(early, early.motion, 0, b.lastSeq + 1, true);
+  private swingNow(
+    b: PlayerMotionState,
+    alpha: number,
+    early: ResolvedAttack | null,
+  ): SwingDrive | null {
+    if (early) return this.fill(early, early.motion!, 0, b.lastSeq + 1, true);
     const queued = this.queued(b, alpha);
     if (queued) return this.fill(queued, queued.motion!, 0, b.lastSeq + 1, true);
     const attack = b.combat?.attack;
@@ -321,6 +333,8 @@ export class LocalPrediction {
     d.elapsed = elapsed;
     d.id = id;
     d.early = early;
+    const faces = early && Number.isFinite(this.aim) ? this.aim : this.current.yaw;
+    d.turns = wrapAngle(faces - this.facing);
     d.strike = a;
     return d;
   }

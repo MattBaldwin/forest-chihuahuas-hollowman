@@ -127,7 +127,47 @@ for (const [who, extra] of [
       return others.map(([id]) => w.__FCH_COMBAT__.opacity(id));
     });
     expect(faded.length).toBeGreaterThan(0);
-    for (const o of faded) expect(o).toBeCloseTo(0.4);
+    // (Scripted players walk about: one who comes near the lens is fainter still.)
+    for (const o of faded) {
+      expect(o).toBeGreaterThan(0);
+      expect(o).toBeLessThan(0.405);
+    }
     await frames(10);
     expect(await programs(page), 'after the fade').toBe(start);
   });
+
+/**
+ * Alone, with a real graphics card's lights and shadows: by day a flashlight throws none, so its
+ * shadows' programs would link the first time it is on (#412).
+ */
+test('no shader compiles from day through night, with the look trial', async ({ browser }) => {
+  test.setTimeout(300_000);
+  const page = await openPlayer(browser, 'Warm', '/?quality=medium&look=trial');
+  opened.push(page);
+  await page.evaluate(() => {
+    // SwiftShader's own name would switch the warm-up and nearly all lights off.
+    const gl = WebGL2RenderingContext.prototype;
+    const { getParameter } = gl;
+    gl.getParameter = function (name: number) {
+      const asked = name === 0x9246 || name === gl.RENDERER;
+      return asked ? 'Some GPU' : (getParameter.call(this, name) as unknown);
+    };
+    Object.assign(window, { __FCH_PHASE__: 'DAY' });
+  });
+  await page.getByTestId('menu-single-player').click();
+  await expect(page.getByTestId('game-hud')).toBeVisible({ timeout: 90_000 });
+  await page.waitForFunction(() => '__FCH_SHADERS__' in window, null, { timeout: 60_000 });
+  const warm = await page.evaluate(
+    () => (window as unknown as { __FCH_SHADERS__: ShaderHandle }).__FCH_SHADERS__.warmUp,
+  );
+  if (!warm) throw new Error('the warm-up did not run');
+  for (const phase of ['DAY', 'DUSK', 'NIGHT', 'DAWN'] as const) {
+    await page.evaluate((now) => Object.assign(window, { __FCH_PHASE__: now }), phase);
+    // Long enough for the light to change and a flashlight to come on, and at least ten pictures.
+    await page.waitForTimeout(3000);
+    await page.evaluate(async () => {
+      for (let i = 0; i < 10; i++) await new Promise((r) => requestAnimationFrame(r));
+    });
+    expect(await programs(page), phase).toBe(warm.programs);
+  }
+});

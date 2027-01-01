@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color, Mesh, type Texture } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Mesh } from 'three';
 import {
   clearing,
   closing,
@@ -12,7 +12,7 @@ import {
   worn,
 } from './layout';
 import { type Extra, trialMaterial } from './material';
-import { dirtDetail, litterDetail, turfDetail } from './textures';
+import type { Painted } from './textures';
 
 /** Grid lines: fine where the player walks, coarse at the far edge. */
 function lines(from: number, to: number, fineFrom: number, fineTo: number, fine: number): number[] {
@@ -188,14 +188,12 @@ export function groundMesh(): BufferGeometry {
 
 export interface Ground {
   mesh: Mesh;
-  textures: Texture[];
   /** Darkens the earth where something stands on it: `gap` is metres to the nearest thing. */
   press(gap: (x: number, z: number) => number): void;
 }
 
-export function createGround(): Ground {
+export function createGround({ dirt, litter, turf }: Painted): Ground {
   const g = groundMesh();
-  const textures = [dirtDetail(), litterDetail(), turfDetail()];
   const u = (hex: string) => ({ value: new Color(hex) });
   const extra: Extra = {
     key: 'ground',
@@ -205,8 +203,8 @@ export function createGround(): Ground {
     pars: PARS,
     surface: SURFACE,
     uniforms: {
-      ltLitter: { value: textures[1]! },
-      ltTurf: { value: textures[2]! },
+      ltLitter: { value: litter },
+      ltTurf: { value: turf },
       ltEarthA: u('#e9bd80'),
       ltEarthB: u('#a0744a'),
       ltLeafA: u('#8c8148'),
@@ -219,7 +217,7 @@ export function createGround(): Ground {
       ltBladeB: u('#3a5c35'),
     },
   };
-  const mesh = new Mesh(g, trialMaterial({ detail: textures[0]!, soft: 0.8 }, extra));
+  const mesh = new Mesh(g, trialMaterial({ detail: dirt, soft: 0.8 }, extra));
   mesh.name = 'look-trial-ground';
   mesh.receiveShadow = true;
   const press = (gap: (x: number, z: number) => number) => {
@@ -228,5 +226,5 @@ export function createGround(): Ground {
     for (let i = 0; i < splat.count; i++)
       splat.setW(i, splat.getW(i) * (1 - 0.42 * smooth(0.5, -0.1, gap(at.getX(i), at.getZ(i)))));
   };
-  return { mesh, textures, press };
+  return { mesh, press };
 }
