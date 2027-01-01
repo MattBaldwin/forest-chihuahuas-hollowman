@@ -57,6 +57,8 @@ interface Life {
   goneAt: number | null;
   beaten: boolean;
   seenLast: string[];
+  /** And in the picture before that. */
+  seenBefore: string[];
   /** The longest he stayed in the world, sent off and seen by nobody (not at night), seconds. */
   unseenFor: number;
   unseenNow: number;
@@ -97,6 +99,7 @@ function play(world: WorldData, seconds: number) {
         goneAt: null,
         beaten: false,
         seenLast: [],
+        seenBefore: [],
         unseenFor: 0,
         unseenNow: 0,
         wave: false,
@@ -138,6 +141,8 @@ function play(world: WorldData, seconds: number) {
       seq: ++seq,
       tick: sim.tick + 1,
     });
+    // The player's last picture of each, before the tick that may remove it.
+    for (const life of live.values()) life.seenBefore = sim.observedBy(life.eid);
     sim.tickOnce();
     const now = (t + 1) / TPS;
     const phase = sim.snapshot().phase;
@@ -223,6 +228,7 @@ describe('a straggler who gives up at the fire (#400)', () => {
   it('leaves the world once nobody sees him, at any distance and in any phase, never in view', () => {
     for (const l of sentOff()) {
       expect(l.goneAt, `${l.enemyId} sent off at ${l.leftAt} s is gone`).not.toBeNull();
+      expect(l.seenBefore, `nobody saw ${l.enemyId} just before ${l.goneAt} s`).toEqual([]);
       expect(l.seenLast, `nobody saw ${l.enemyId} go at ${l.goneAt} s`).toEqual([]);
       // The pace looks once a second.
       expect(l.unseenFor, `${l.enemyId} sent off at ${l.leftAt} s, unseen`).toBeLessThanOrEqual(
