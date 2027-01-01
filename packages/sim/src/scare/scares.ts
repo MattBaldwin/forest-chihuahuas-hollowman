@@ -1,0 +1,243 @@
+import type { ScareDef } from '@fch/content';
+import type { Phase } from '@fch/protocol';
+import type { Rng } from '@fch/shared';
+import { VIEW_BACK } from '../ai/states/wait';
+
+/**
+ * Staged scares (#491): a real enemy put where a player will come on it, lying in wait
+ * (`ai/states/wait.ts`), that bursts out and runs at them. This decides when, which and where;
+ * the AI does the rest. Written to be taken over by the Scare Director (#76): `tick` is its whole
+ * say, and everything it reads comes through `ScareDeps`.
+ *
+ * Paced per player: none in the first `FIRST_CALM_SECONDS` of a game, none until the player has
+ * had `CALM_SECONDS` of calm (no fight, not hurt below `HURT_BELOW`, not at the lit fire), then
+ * `GAP_SECONDS` apart, never the same scare twice in a row.
+ *
+ * Where: never in a player's view when it is put there, never closer than `NEAREST` to anyone,
+ * never in firelight, on ground it can stand on.
+ */
+
+export const FIRST_CALM_SECONDS = 60;
+export const CALM_SECONDS = 90;
+export const GAP_SECONDS: readonly [number, number] = [180, 360];
+export const HURT_BELOW = 0.3;
+/** Never put nearer a player than this, metres. */
+export const NEAREST = 5;
+/** Tries at a place before it waits `RETRY_SECONDS` and tries again. */
+const TRIES = 24;
+const RETRY_SECONDS = 10;
+/** One waiting this long, or this far behind its player, is given up (taken away unseen), s / m. */
+const GIVE_UP_SECONDS = 240;
+const GIVE_UP_METRES = 90;
+/** Room between a trunk and the body behind it, metres. */
+const BEHIND_GAP = 0.1;
+/**
+ * How much wider than the body a trunk must be to hide it, metres of radius: the player sees from
+ * their eyes and from camera places up to 0.6 m to either side behind them (observation), so a
+ * trunk only as wide as the body shows its edges. Measured (#491): 0.1 more is seen seconds early.
+ */
+export const COVER_MARGIN = 0.2;
+
+export interface ScarePlayer {
+  readonly eid: number;
+  readonly x: number;
+  readonly z: number;
+  /** Which way they look (yaw 0 looks along -Z). */
+  readonly yaw: number;
+  /** Health, 0 to 1. */
+  readonly health: number;
+  /** A fight is on: an enemy is at them. */
+  readonly fighting: boolean;
+  /** At the lit camp fire. */
+  readonly atFire: boolean;
+}
+
+export interface ScareDeps {
+  readonly rng: Rng;
+  readonly hz: number;
+  readonly scares: readonly ScareDef[];
+  readonly trunks: readonly { x: number; z: number; r: number }[];
+  players(): readonly ScarePlayer[];
+  phase(): Phase;
+  /** The body of enemy `enemyId`, metres. */
+  body(enemyId: string): { radius: number; height: number };
+  /** Whether any player sees any part of a body of `enemyId` standing at `x, z` now. */
+  seen(x: number, z: number, enemyId: string): boolean;
+  /** Whether an enemy can stand at `x, z` (ground, no wall, no deep water). */
+  standable(x: number, z: number): boolean;
+  /** Whether `x, z` is in a camp fire's light. */
+  inFirelight(x: number, z: number): boolean;
+  /** Whether an enemy of this kind has come into this game yet. */
+  everSpawned(enemyId: string): boolean;
+  /** Which enemy `eid` is, or null. */
+  kindOf(eid: number): string | null;
+  /** Where enemy `eid` stands, or null. */
+  position(eid: number): { x: number; z: number } | null;
+  /** Whether `eid` still waits (lies in wait, up). */
+  waiting(eid: number): boolean;
+  spawn(enemyId: string, x: number, z: number, yaw: number): number | null;
+  lieInWait(
+    eid: number,
+    def: ScareDef,
+    player: number,
+    cover: { x: number; z: number; r: number } | null,
+  ): void;
+  /** Take away one that waited for nothing (only when nobody sees it). */
+  remove(eid: number): void;
+  started(scareId: string, eid: number, player: number, at: { x: number; z: number }): void;
+}
+
+interface Pace {
+  calmSince: number;
+  nextAt: number;
+  lastId: string | null;
+  /** The one waiting, and the last one before it (it counts for nothing if it is given up). */
+  waiting: { eid: number; since: number; before: string | null } | null;
+}
+
+export interface Scares {
+  tick(t: number): void;
+}
+
+export function createScares(deps: ScareDeps): Scares {
+  const paces = new Map<number, Pace>();
+  const secs = (s: number) => Math.round(s * deps.hz);
+
+  function pick(player: ScarePlayer, pace: Pace): ScareDef | null {
+    const phase = deps.phase();
+    const can = deps.scares.filter(
+      (s) =>
+        s.phases.includes(phase) &&
+        s.id !== pace.lastId &&
+        !(s.firstOnly && deps.everSpawned(s.enemy)),
+    );
+    // The first of its kind, while it can still be the first, comes before any other.
+    const firsts = can.filter((s) => s.firstOnly);
+    if (firsts.length > 0) return firsts[0]!;
+    const total = can.reduce((n, s) => n + s.weight, 0);
+    if (total <= 0) return null;
+    let roll = deps.rng.next() * total;
+    for (const s of can) {
+      roll -= s.weight;
+      if (roll < 0) return s;
+    }
+    return can[can.length - 1] ?? null;
+  }
+
+  function fair(x: number, z: number, enemyId: string, players: readonly ScarePlayer[]): boolean {
+    if (!deps.standable(x, z) || deps.inFirelight(x, z) || deps.seen(x, z, enemyId)) return false;
+    return players.every((p) => Math.hypot(p.x - x, p.z - z) >= NEAREST);
+  }
+
+  function place(
+    def: ScareDef,
+    p: ScarePlayer,
+    players: readonly ScarePlayer[],
+  ): { x: number; z: number; yaw: number; cover?: { x: number; z: number; r: number } } | null {
+    const fx = -Math.sin(p.yaw);
+    const fz = -Math.cos(p.yaw);
+    const between = ([a, b]: readonly [number, number]) => a + deps.rng.next() * (b - a);
+    if (def.waits === 'IN_THE_OPEN') {
+      for (let i = 0; i < TRIES; i++) {
+        const ahead = between(def.ahead);
+        const aside = between(def.aside) * (deps.rng.next() < 0.5 ? -1 : 1);
+        const x = p.x + fx * ahead - fz * aside;
+        const z = p.z + fz * ahead + fx * aside;
+        // Its back to them: it looks the way they would come on it.
+        if (fair(x, z, def.enemy, players))
+          return { x, z, yaw: Math.atan2(-(x - p.x), -(z - p.z)) };
+      }
+      return null;
+    }
+    // BEHIND_COVER: a trunk beside the way ahead wide enough to hide it; it stands close on its
+    // far side from them.
+    const body = deps.body(def.enemy).radius;
+    const trunks = deps.trunks.filter((t) => {
+      if (t.r < body + COVER_MARGIN) return false;
+      const dx = t.x - p.x;
+      const dz = t.z - p.z;
+      const ahead = dx * fx + dz * fz;
+      const aside = Math.abs(dx * -fz + dz * fx);
+      return (
+        ahead >= def.ahead[0] &&
+        ahead <= def.ahead[1] &&
+        aside >= def.aside[0] &&
+        aside <= def.aside[1]
+      );
+    });
+    for (let i = 0; i < Math.min(TRIES, trunks.length); i++) {
+      const t = trunks[Math.floor(deps.rng.next() * trunks.length)]!;
+      // Away from the middle of where they see from (as `WAIT` keeps it), not from their feet.
+      const dx = t.x - (p.x - fx * VIEW_BACK);
+      const dz = t.z - (p.z - fz * VIEW_BACK);
+      const d = Math.hypot(dx, dz);
+      const off = t.r + body + BEHIND_GAP;
+      const x = t.x + (dx / d) * off;
+      const z = t.z + (dz / d) * off;
+      if (fair(x, z, def.enemy, players)) return { x, z, yaw: Math.atan2(dx, dz), cover: t };
+    }
+    return null;
+  }
+
+  return {
+    tick(t) {
+      if (t % deps.hz !== 0) return;
+      const players = deps.players();
+      for (const p of players) {
+        let pace = paces.get(p.eid);
+        if (!pace) {
+          pace = { calmSince: t, nextAt: secs(FIRST_CALM_SECONDS), lastId: null, waiting: null };
+          paces.set(p.eid, pace);
+        }
+        // One still waiting for them: nothing new; one left far behind or long forgotten goes.
+        if (pace.waiting) {
+          const w = pace.waiting;
+          if (!deps.waiting(w.eid)) {
+            pace.waiting = null;
+          } else {
+            continue;
+          }
+        }
+        if (p.fighting || p.health < HURT_BELOW || p.atFire) {
+          pace.calmSince = t;
+          continue;
+        }
+        if (t < pace.nextAt || t - pace.calmSince < secs(CALM_SECONDS)) continue;
+        const def = pick(p, pace);
+        if (!def) continue;
+        const at = place(def, p, players);
+        if (!at) {
+          pace.nextAt = t + secs(RETRY_SECONDS);
+          continue;
+        }
+        const eid = deps.spawn(def.enemy, at.x, at.z, at.yaw);
+        if (eid === null) {
+          pace.nextAt = t + secs(RETRY_SECONDS);
+          continue;
+        }
+        deps.lieInWait(eid, def, p.eid, at.cover ?? null);
+        deps.started(def.id, eid, p.eid, { x: at.x, z: at.z });
+        pace.waiting = { eid, since: t, before: pace.lastId };
+        pace.lastId = def.id;
+        const [a, b] = GAP_SECONDS;
+        pace.nextAt = t + secs(a + deps.rng.next() * (b - a));
+      }
+      // Ones that waited for nothing: too long, or their player went far off. Taken unseen.
+      for (const [player, pace] of paces) {
+        const w = pace.waiting;
+        if (!w || !deps.waiting(w.eid)) continue;
+        const at = deps.position(w.eid);
+        const p = players.find((q) => q.eid === player);
+        const far = !p || !at || Math.hypot(p.x - at.x, p.z - at.z) > GIVE_UP_METRES;
+        const kind = deps.kindOf(w.eid);
+        const unseen = !at || !kind || !deps.seen(at.x, at.z, kind);
+        if ((far || t - w.since > secs(GIVE_UP_SECONDS)) && unseen) {
+          deps.remove(w.eid);
+          // Never seen, never sprung: as if it had not been.
+          pace.lastId = w.before;
+          pace.waiting = null;
+        }
+      }
+    },
+  };
+}

@@ -125,6 +125,7 @@ export {
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
+export { default as ScareType, SCARE_WAITS, type ScareDef, type ScareWait } from './types/scare';
 export {
   default as DeathRulesType,
   DEATH_LOSSES,

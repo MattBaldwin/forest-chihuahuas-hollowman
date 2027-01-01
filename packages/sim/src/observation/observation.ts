@@ -233,7 +233,7 @@ export interface Observation {
    * creature never appears or disappears where a screen could show it, however dim). Someone down
    * still sees theirs.
    */
-  pointObserved(p: Vec3, range?: number): boolean;
+  pointObserved(p: Sighted, range?: number): boolean;
   /**
    * Whether player `viewer` could see fighter `eid` now, by its hit capsule, by the same rule as
    * any observable (#465: what a crew member growls at is what its owner cannot see). Asked on

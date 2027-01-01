@@ -1,3 +1,4 @@
+import { createScares } from './scare/scares';
 import {
   type StatusEffect,
   DAMAGE_TYPES,
@@ -37,6 +38,7 @@ import {
   ChihuahuaType,
   NameFilterType,
   EnemyType,
+  ScareType,
   ItemType,
   ProgressionType,
   CampfireType,
@@ -254,6 +256,11 @@ export interface SimOptions {
    * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
    */
   nightWaveAtLeast?: number;
+  /**
+   * Staged scares (#491): a real enemy lying in wait where a player will come on it, paced per
+   * player (`scare/scares.ts`). Off unless asked for (a rough cut: the playable turns it on).
+   */
+  scares?: boolean;
   /**
    * In place of both, night by night (#482): `byNight[0]` on night one, the next on night two, the
    * last on every night after, and `halfNightExtra` more join half-way through each night.
@@ -970,7 +977,18 @@ export function createSim(options: SimOptions): Sim {
   // defence instead, without damage: the AI's `defend`).
   events.on('ENTITY_DAMAGED', (e) => opensPace(e.sourceId ?? -1, e.entityId));
   events.on('ATTACK_PARRIED', (e) => opensPace(e.entityId, e.sourceId));
+  // Kinds of enemy this game has shown (#491: the first one).
+  const kindsMet = new Set<string>();
   const ai = createAiRuntime({
+    scareBurst: (eid, scareId, player, distance) =>
+      events.emit({
+        type: 'SCARE_BURST',
+        tick,
+        scareId,
+        entityId: eid,
+        playerId: player,
+        distance: Math.round(distance * 100) / 100,
+      }),
     crewPace: (leader, fought) => {
       const rules = preset.chihuahuaEncounters.crew.inWorld;
       const window = rules.biteWindowSeconds;
@@ -2009,6 +2027,7 @@ export function createSim(options: SimOptions): Sim {
     spawnEnemy(enemyId, at, yaw = 0) {
       const def = content.get(EnemyType, enemyId);
       if (!def) throw new Error(`spawnEnemy: no enemy "${enemyId}"`);
+      kindsMet.add(enemyId);
       return spawnBody(def, at, yaw, 'ENEMY');
     },
 
@@ -2801,6 +2820,72 @@ export function createSim(options: SimOptions): Sim {
   });
   crewMembers = companions;
   Object.assign(intentHandlers, companions.intents);
+  if (options.scares) {
+    const trunks = (staticData.primitives ?? []).flatMap((p) => {
+      const upright = !p.rotation || Math.abs(p.rotation.x) + Math.abs(p.rotation.z) < 0.05;
+      const r = p.shape.type === 'CYLINDER' || p.shape.type === 'CAPSULE' ? p.shape.radius : null;
+      return r !== null && upright ? [{ x: p.position.x, z: p.position.z, r }] : [];
+    });
+    const lit = (x: number, z: number, r: number) =>
+      fireBars(campfire?.zone() ?? null, true, x, z, r);
+    const scares = createScares({
+      rng: rootRng.fork('scares'),
+      hz: SERVER_TICK_HZ,
+      scares: content.all(ScareType),
+      trunks,
+      players: () =>
+        [...players.values()]
+          .filter((eid) => Player.connected[eid] === true && isTargetable(c, eid))
+          .map((eid) => ({
+            eid,
+            x: Transform.x[eid] as number,
+            z: Transform.z[eid] as number,
+            yaw: (Look.yaw[eid] ?? Transform.yaw[eid] ?? 0) as number,
+            health: (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
+            fighting: ai.enemyIds().some(({ entity }) => {
+              const v = ai.view(entity);
+              return v?.target === eid && (v.state === 'CHASE' || v.state === 'ATTACK');
+            }),
+            atFire: lit(Transform.x[eid] as number, Transform.z[eid] as number, 3),
+          })),
+      phase: () => clock.state.phase,
+      body: (enemyId) => content.require(EnemyType, enemyId).body,
+      // The whole of its body out of sight (#491: never in the picture).
+      seen: (x, z, enemyId) => {
+        const { radius, height } = content.require(EnemyType, enemyId).body;
+        const y = (physics.groundHeightAt(x, z) ?? 0) + height / 2;
+        return ai.watched({ x, y, z, radius, top: height / 2 });
+      },
+      kindOf: (eid) => (ai.has(eid) ? (ai.view(eid)?.enemyId ?? null) : null),
+      standable: (x, z) => ai.grid.walkableAt(x, z, 0),
+      inFirelight: (x, z) => lit(x, z, 0.5),
+      everSpawned: (enemyId) => kindsMet.has(enemyId),
+      position: (eid) =>
+        ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+      waiting: (eid) => ai.has(eid) && ai.view(eid)?.state === 'WAIT',
+      spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
+      lieInWait: (eid, def, player, cover) =>
+        ai.lieInWait(eid, {
+          cover,
+          scareId: def.id,
+          player,
+          within: def.within,
+          whenLit: def.whenLit,
+          beatMs: def.beatMs,
+        }),
+      remove: (eid) => sim.despawnCombatant(eid),
+      started: (scareId, eid, player, at) =>
+        events.emit({
+          type: 'SCARE_STARTED',
+          tick,
+          scareId,
+          entityId: eid,
+          playerId: player,
+          position: at,
+        }),
+    });
+    ai.useSpawner((t) => scares.tick(t));
+  }
   // Trials first: a duel's yield is a win before encounters see a retreat.
   ai.useSpawner((t) => {
     recruitment.step(t);

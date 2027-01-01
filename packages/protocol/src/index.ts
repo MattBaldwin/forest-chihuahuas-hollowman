@@ -20,6 +20,7 @@ export * from './stash';
 export * from './thieves';
 export * from './shrieks';
 export * from './rushes';
+export * from './scares';
 export * from './enemies';
 export * from './downed';
 export * from './loot';

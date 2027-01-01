@@ -118,6 +118,8 @@ export interface AiDeps {
   /** Fixed timestep, seconds. */
   readonly dt: number;
   readonly phase: () => Phase;
+  /** A staged scare's enemy burst out at `player` (#491). */
+  readonly scareBurst?: (eid: number, scareId: string, player: number, distance: number) => void;
   /** How far a fighter's swing reaches from its centre: its REACH plus its moveset's hit radius. */
   readonly strikeReach: (eid: number) => number;
   /** The caches thieves raid (#50); none without it. */
@@ -225,6 +227,18 @@ export interface AiRuntime {
   enemies(): number[];
   /** Send it off to (x, z) for good (#394): it heeds no one, unless it is struck on the way. */
   sendAway(eid: number, x: number, z: number): void;
+  /** Put enemy `eid` to lie in wait for `player` (#491, a staged scare: `states/wait.ts`). */
+  lieInWait(
+    eid: number,
+    wait: {
+      scareId: string;
+      player: number;
+      within: number;
+      whenLit: boolean;
+      beatMs: number;
+      cover?: { x: number; z: number; r: number } | null;
+    },
+  ): void;
   /** Whether it is on its way out (`sendAway`). */
   leaving(eid: number): boolean;
   /**
@@ -245,8 +259,11 @@ export interface AiRuntime {
    * encounters, #64). Each one given runs, in the order given.
    */
   useSpawner(spawner: (tick: number) => void): void;
-  /** Whether a player looks at the point (the stalker rule's test; the spawner uses it too). */
-  watched(at: { x: number; y: number; z: number }): boolean;
+  /**
+   * Whether a player looks at the point, or at any part of a body there when `radius` or `top` is
+   * given (the stalker rule's test; the spawner and the scares use it too).
+   */
+  watched(at: { x: number; y: number; z: number; radius?: number; top?: number }): boolean;
   /** Before combat: perceive, answer light, decide, and press buttons (`enemy-ai` system). */
   think(tick: number): void;
   /** After combat control: steer the bodies (`enemy-movement` system). */
@@ -573,6 +590,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (b.leader !== null || b.def.ai.temperament === 'GUARDED' || b.leaving) return false;
     if (!isTargetable(c, b.eid) || !hostile(c, b.eid, owner)) return false;
     if (b.state === 'FLEE' || b.state === 'RETREAT' || b.state === 'STUNNED') return false;
+    if (b.state === 'WAIT') return false;
     if (b.def.ai.fleeBelowHealth > 0 && view.healthShare(b.eid) <= b.def.ai.fleeBelowHealth)
       return false;
     // A rush out of the dark is already on the player it is on (#482).
@@ -756,6 +774,25 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     rng,
     ticks: ticksIn,
     position: at,
+    seenBy: (eid, player) => deps.observation.observedBy(eid).has(player),
+    scream(b, target) {
+      b.rushing = target;
+      voices.started(b.eid, target, tickNow, true);
+    },
+    burst(b, player, distance) {
+      // It knows where they are: it has watched them come.
+      const there = at(player);
+      if (there) {
+        b.awareness.set(player, Math.max(b.awareness.get(player) ?? 0, config.alertAwareness));
+        b.lastKnown = { x: there.x, z: there.z };
+        b.lastKnownAt = tickNow;
+        b.seenAt = tickNow;
+      }
+      const w = b.lying;
+      if (w) deps.scareBurst?.(b.eid, w.scareId, player, distance);
+      if (!b.def.ai.movesOnlyWhenUnseen) deps.observation.forget(b.eid);
+    },
+    night: () => deps.phase() === 'NIGHT',
     looks: (eid) =>
       c.Player.playerId[eid] === undefined ? null : (c.Look.yaw[eid] ?? Transform.yaw[eid] ?? null),
     yaw: (eid) => (Transform.yaw[eid] as number | undefined) ?? 0,
@@ -1226,6 +1263,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     for (const o of brains.values()) {
       if (o === b || o.leaving || Combat.faction[o.eid] !== Combat.faction[b.eid]) continue;
       if (o.state === 'CHASE' || o.state === 'ATTACK' || o.state === 'STUNNED') continue;
+      if (o.state === 'WAIT') continue;
       if (o.state === 'FLEE' || Combat.state[o.eid]?.action === 'DEFEATED') continue;
       const p = at(o.eid);
       if (!p || Math.hypot(p.x - me.x, p.z - me.z) > radius) continue;
@@ -1357,6 +1395,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   ): void {
     b.tauntedBy = null;
     if (b.leader !== null || b.def.ai.temperament === 'GUARDED') return;
+    // One lying in wait (#491) heeds no taunt: it waits for the one it waits for.
+    if (b.state === 'WAIT') return;
     // The one kept on a crew's owner: no taunt or draw takes it off him.
     if ((b.keptOn ?? null) !== null) {
       b.drawnBy = null;
@@ -2281,6 +2321,21 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.summoned = true;
       b.returning = true;
       enter(b, 'PATROL');
+    },
+    lieInWait(eid, w) {
+      const b = brains.get(eid);
+      if (!b) return;
+      b.lying = { ...w, cover: w.cover ?? null, setOffAt: null, seenAt: null, screamAt: null };
+      // Who looks at it decides when it may run (fairness): a stalker is watched already.
+      if (!b.def.ai.movesOnlyWhenUnseen) {
+        deps.observation.watch(eid, {
+          range: config.playerViewRange,
+          height: b.def.body.height * CHEST_HEIGHT,
+          radius: b.def.body.radius,
+          top: b.def.body.height * (1 - CHEST_HEIGHT),
+        });
+      }
+      enter(b, 'WAIT');
     },
     sendAway(eid, x, z) {
       const b = brains.get(eid);

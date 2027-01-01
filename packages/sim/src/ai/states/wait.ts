@@ -1,0 +1,81 @@
+import { goTo, type AiState } from '../brain';
+
+/** Fairness (#491): from the moment it can be seen or heard to its first possible blow, seconds. */
+export const FAIR_DAY = 1.2;
+export const FAIR_NIGHT = 1.0;
+/** Lit this much, a kind with no light rule of its own counts as lit (#491 `whenLit`). */
+const LIT = 0.25;
+/** Room between its body and the trunk it hides behind, and how far off that spot it may stand, m. */
+const COVER_GAP = 0.1;
+const COVER_SLACK = 0.12;
+/** The middle of where a player sees from, behind their eyes (observation's camera points), m. */
+export const VIEW_BACK = 2.5;
+
+/**
+ * Lying in wait for one player (#491, a staged scare): it stands still, heeding no one, until the
+ * player it waits for comes within its `within` (or light falls on it). Then it turns to them, a
+ * beat of silence (its `beatMs`), screams and runs: a normal enemy from then on. However short its
+ * beat, it never runs so soon that its first blow could land less than `FAIR_DAY` (by day) or
+ * `FAIR_NIGHT` (at night) after it could first be seen or heard. Generic: the wait is data
+ * (`Brain.lying`), set by whoever staged it.
+ */
+export const wait: AiState = {
+  name: 'WAIT',
+  enter(b) {
+    goTo(b, null, 'STOP');
+    b.target = null;
+  },
+  tick(b, v) {
+    const w = b.lying;
+    if (!w) return 'IDLE';
+    const me = v.position(b.eid);
+    const them = v.position(w.player);
+    if (!me || !them || !v.targetable(w.player)) return undefined;
+    const d = Math.hypot(them.x - me.x, them.z - me.z);
+    // Behind a trunk it keeps the trunk between itself and them, creeping round it as they come.
+    // It hides from the middle of where they see from: their eyes and the camera behind them.
+    if (w.cover && w.setOffAt === null) {
+      const c = w.cover;
+      const yaw = v.looks(w.player) ?? 0;
+      const from = {
+        x: them.x + Math.sin(yaw) * VIEW_BACK,
+        z: them.z + Math.cos(yaw) * VIEW_BACK,
+      };
+      const away = Math.hypot(c.x - from.x, c.z - from.z) || 1;
+      const off = c.r + b.def.body.radius + COVER_GAP;
+      const spot = {
+        x: c.x + ((c.x - from.x) / away) * off,
+        z: c.z + ((c.z - from.z) / away) * off,
+      };
+      const far = Math.hypot(spot.x - me.x, spot.z - me.z);
+      goTo(b, far > COVER_SLACK ? spot : null, far > COVER_SLACK ? 'WALK' : 'STOP');
+    }
+    if (v.seenBy(b.eid, w.player)) w.seenAt ??= v.tick;
+    if (w.setOffAt === null) {
+      const light = b.def.light;
+      const lit = w.whenLit && b.lit >= ('threshold' in light ? light.threshold : LIT);
+      // Behind a trunk, once they catch sight of it, it does not stand there to be looked at.
+      const spotted = w.cover !== null && w.seenAt !== null;
+      if (d > w.within && !lit && !spotted) return undefined;
+      w.setOffAt = v.tick;
+    }
+    // Set off: it turns to them and holds the beat.
+    if (w.cover) goTo(b, null, 'STOP');
+    b.target = w.player;
+    b.face = { x: them.x, z: them.z };
+    if (v.tick < w.setOffAt + v.ticks(w.beatMs / 1000)) return undefined;
+    // The scream: they hear it now if they have not seen it yet (the warning fairness counts from).
+    if (w.screamAt === null) {
+      w.screamAt = v.tick;
+      v.scream(b, w.player);
+    }
+    const warned = Math.min(w.seenAt ?? Infinity, w.screamAt);
+    const reach = v.attackReach(b) + 0.3;
+    const running = Math.max(0, d - reach) / b.def.runSpeed;
+    const fair = v.night() ? FAIR_NIGHT : FAIR_DAY;
+    if (v.tick < warned + v.ticks(Math.max(0, fair - running))) return undefined;
+    v.burst(b, w.player, d);
+    b.lying = null;
+    return 'CHASE';
+  },
+};

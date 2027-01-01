@@ -25,6 +25,8 @@ export const AI_STATES = [
   'RETREAT',
   /** A crew member (#465) keeps beside the player it belongs to. */
   'FOLLOW',
+  /** Lying in wait for one player (#491, a staged scare). */
+  'WAIT',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -147,6 +149,22 @@ export interface Brain {
   waryUntil: number;
   /** The last tick a blow held it, staggered or pushed back: it runs up again from there (#310). */
   heldAt: number;
+  /**
+   * Lying in wait (#491, a staged scare), or null: for whom, when it sets off, and when it was
+   * first seen by them and screamed (ticks).
+   */
+  lying?: {
+    scareId: string;
+    player: number;
+    within: number;
+    whenLit: boolean;
+    beatMs: number;
+    setOffAt: number | null;
+    seenAt: number | null;
+    screamAt: number | null;
+    /** The trunk it keeps between itself and them while it waits, or null (in the open). */
+    cover: { x: number; z: number; r: number } | null;
+  } | null;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
   /** The tick that attack began: another one starts from nothing, however the last one ended. */
@@ -328,6 +346,14 @@ export interface AiCache {
 
 /** What a state may read and do (`runtime.ts` builds it each tick). */
 export interface AiView {
+  /** Whether player `player` sees enemy `eid` now (#491; only enemies the sim watches). */
+  seenBy(eid: number, player: number): boolean;
+  /** `b` screams at `target` now, leading (#491: a scare bursts). */
+  scream(b: Brain, target: number): void;
+  /** `b`'s scare bursts at `player`, `distance` metres off (#491). */
+  burst(b: Brain, player: number, distance: number): void;
+  /** Whether it is night. */
+  night(): boolean;
   readonly tick: number;
   readonly config: AiConfig;
   readonly rng: Rng;

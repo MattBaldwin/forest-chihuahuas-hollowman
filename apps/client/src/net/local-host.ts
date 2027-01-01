@@ -178,6 +178,8 @@ export interface LocalGameOptions {
    * only). Absent: the session preset decides (off in all).
    */
   nightWavesOn?: boolean;
+  /** Stage scares for this game (#491: `?scares=on`, `SimOptions.scares`). */
+  scaresOn?: boolean;
   /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
   nightWaveAtLeast?: number;
   /** Night by night in place of that (`SimOptions.nightWaveLadder`, #482). */
@@ -297,6 +299,7 @@ export class LocalGameHost {
       ...(this.options.crewInWorld ? { crewInWorld: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
+      ...(this.options.scaresOn ? { scares: true } : {}),
       ...(this.options.nightWaveAtLeast === undefined
         ? {}
         : { nightWaveAtLeast: this.options.nightWaveAtLeast }),

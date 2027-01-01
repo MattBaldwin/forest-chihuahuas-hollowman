@@ -12,6 +12,7 @@ import { steal } from './steal';
 import { perch } from './perch';
 import { retreat } from './retreat';
 import { stunned } from './stunned';
+import { wait } from './wait';
 
 /** Every state, by name. One file per state: add a file and its line here. */
 export const AI_STATE_TABLE: Readonly<Record<AiStateName, AiState>> = {
@@ -28,4 +29,5 @@ export const AI_STATE_TABLE: Readonly<Record<AiStateName, AiState>> = {
   DIVE: dive,
   RETREAT: retreat,
   FOLLOW: follow,
+  WAIT: wait,
 };
