@@ -981,6 +981,11 @@ export class SwingLayer {
         rate *= Math.min(1, RELEASE + (1 - RELEASE) * (this.since / RELEASE_SECONDS));
     }
     this.time += dt * rate;
+    // (In one long picture it went past that pose, and was there before the sim had begun it.)
+    if (this.early) {
+      const drawn = contact * Math.max(EARLY_REACH, this.entry + EARLY_START);
+      this.time = Math.max(before, Math.min(this.time, drawn));
+    }
     // (At nothing, there is nothing to wait: it stays with the sim.)
     if (before < contact && this.follows && this.target !== null)
       this.noFaster(before, dt, gap < IN_STEP);

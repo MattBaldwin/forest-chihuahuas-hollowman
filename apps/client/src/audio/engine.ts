@@ -27,6 +27,13 @@ const KNEE = 0.8;
 const CEILING = 0.95;
 const SPAN = 8;
 
+/**
+ * Web Audio throws at a number that is not finite, and what throws in a frame ends it: the picture went
+ * black (#310). Such a sound is left out.
+ */
+export const finite = (a: number, b: number, c = 0): boolean =>
+  Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(c);
+
 export function guardCurve(points = 8193): Float32Array<ArrayBuffer> {
   return Float32Array.from({ length: points }, (_, i) => {
     const x = ((i / (points - 1)) * 2 - 1) * SPAN;
@@ -123,7 +130,7 @@ export class AudioEngine {
   /** Music and ambience go down to `to` of their level at once, and come back over `seconds`. */
   duck(to: number, seconds: number): void {
     const gain = this.way?.gain;
-    if (!gain || !this.ctx) return;
+    if (!gain || !this.ctx || !finite(to, seconds)) return;
     const now = this.ctx.currentTime;
     const from = Math.min(gain.value, to);
     gain.cancelScheduledValues(now);
@@ -134,7 +141,7 @@ export class AudioEngine {
   /** Music and ambience fall to `to` of their level and stay there, back again after `seconds` (#492). */
   hush(to: number, seconds: number): void {
     const gain = this.way?.gain;
-    if (!gain || !this.ctx) return;
+    if (!gain || !this.ctx || !finite(to, seconds)) return;
     const now = this.ctx.currentTime;
     gain.cancelScheduledValues(now);
     gain.setValueAtTime(gain.value, now);
@@ -179,7 +186,7 @@ export class AudioEngine {
     uz: number,
   ): void {
     const l = this.ctx?.listener;
-    if (!l) return;
+    if (!l || !finite(px, py, pz) || !finite(fx, fy, fz) || !finite(ux, uy, uz)) return;
     if (l.positionX) {
       l.positionX.value = px;
       l.positionY.value = py;
