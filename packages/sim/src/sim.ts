@@ -1,4 +1,4 @@
-import { createScares } from './scare/scares';
+import { createScares, type Scares } from './scare/scares';
 import {
   type StatusEffect,
   DAMAGE_TYPES,
@@ -979,8 +979,11 @@ export function createSim(options: SimOptions): Sim {
   events.on('ATTACK_PARRIED', (e) => opensPace(e.entityId, e.sourceId));
   // Kinds of enemy this game has shown (#491: the first one).
   const kindsMet = new Set<string>();
+  // Staged scares (#491), once made: told when one bursts, asked which kinds it holds back.
+  let scaresNow: Scares | null = null;
   const ai = createAiRuntime({
-    scareBurst: (eid, scareId, player, distance) =>
+    scareBurst: (eid, scareId, player, distance) => {
+      scaresNow?.burst(scareId);
       events.emit({
         type: 'SCARE_BURST',
         tick,
@@ -988,7 +991,8 @@ export function createSim(options: SimOptions): Sim {
         entityId: eid,
         playerId: player,
         distance: Math.round(distance * 100) / 100,
-      }),
+      });
+    },
     crewPace: (leader, fought) => {
       const rules = preset.chihuahuaEncounters.crew.inWorld;
       const window = rules.biteWindowSeconds;
@@ -2225,7 +2229,8 @@ export function createSim(options: SimOptions): Sim {
         (zones.get(zoneId)?.enemyTables ?? [])
           .map((id) => content.get(EnemyTableType, id))
           .filter((t) => t !== undefined),
-      enemy: (enemyId) => content.get(EnemyType, enemyId),
+      // A kind a first-of-its-kind scare still waits to show is held back (#491, #505).
+      enemy: (enemyId) => (scaresNow?.holds(enemyId) ? undefined : content.get(EnemyType, enemyId)),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
       insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
@@ -2884,6 +2889,7 @@ export function createSim(options: SimOptions): Sim {
           position: at,
         }),
     });
+    scaresNow = scares;
     ai.useSpawner((t) => scares.tick(t));
   }
   // Trials first: a duel's yield is a win before encounters see a retreat.

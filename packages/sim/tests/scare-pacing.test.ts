@@ -2,9 +2,12 @@ import { loadGameContent, ScareType, type ScareDef } from '@fch/content';
 import { createRng } from '@fch/shared';
 import { describe, expect, it } from 'vitest';
 import {
+  AGAIN_AFTER_SECONDS,
+  AGAIN_APART,
   CALM_SECONDS,
   createScares,
   FIRST_CALM_SECONDS,
+  FIRST_HOLD_SECONDS,
   GAP_SECONDS,
   HURT_BELOW,
   NEAREST,
@@ -27,6 +30,7 @@ interface Put {
   x: number;
   z: number;
   player: ScarePlayer;
+  cover: { x: number; z: number; r: number } | null;
 }
 
 function world(opts: {
@@ -38,6 +42,7 @@ function world(opts: {
   burstsAfter?: number;
 }) {
   const put: Put[] = [];
+  let cover: { x: number; z: number; r: number } | null = null;
   const alive = new Map<number, number>();
   let tick = 0;
   let next = 100;
@@ -77,12 +82,16 @@ function world(opts: {
       alive.set(eid, tick);
       return eid;
     },
-    lieInWait: () => {},
+    lieInWait: (_eid, _def, _player, c) => {
+      cover = c;
+    },
     remove: (eid) => void alive.delete(eid),
-    started: (scareId, _eid, _player, at) => put.push({ tick, scareId, ...at, player: player() }),
+    started: (scareId, _eid, _player, at) =>
+      put.push({ tick, scareId, ...at, player: player(), cover }),
   });
   return {
     put,
+    scares,
     run(seconds: number) {
       for (let i = 0; i < seconds * HZ; i++) {
         tick++;
@@ -109,13 +118,45 @@ describe('scare pacing (#491)', () => {
     }
   });
 
-  it('never the same one twice in a row', () => {
-    const two = [...SCARES.map((s) => ({ ...s, firstOnly: false }))];
-    const w = world({ scares: two });
+  it('with three or more to choose from, never the same one twice in a row', () => {
+    const three = [...AGAIN, { ...AGAIN[1]!, id: 'scare.behind-trunk-too' }];
+    const w = world({ scares: three });
     w.run(60 * 60);
     expect(w.put.length).toBeGreaterThan(6);
     for (let i = 1; i < w.put.length; i++)
       expect(w.put[i]!.scareId).not.toBe(w.put[i - 1]!.scareId);
+  });
+
+  it('with fewer, one may come again: 5 minutes on at the least, from cover 25 m from the last', () => {
+    // Met already: only the trunk scare can come, again and again.
+    const w = world({ met: true });
+    w.run(60 * 60);
+    expect(w.put.length).toBeGreaterThanOrEqual(4);
+    for (let i = 1; i < w.put.length; i++) {
+      const [a, b] = [w.put[i - 1]!, w.put[i]!];
+      expect(b.scareId).toBe('scare.behind-trunk');
+      expect((b.tick - a.tick) / HZ).toBeGreaterThanOrEqual(AGAIN_AFTER_SECONDS);
+      expect(Math.hypot(b.cover!.x - a.cover!.x, b.cover!.z - a.cover!.z)).toBeGreaterThanOrEqual(
+        AGAIN_APART,
+      );
+    }
+  });
+
+  it('holds the first one’s kind back from other spawns until it springs, or for 4 minutes', () => {
+    const w = world({ met: false });
+    expect(w.scares.holds('enemy.hollowed')).toBe(true);
+    expect(w.scares.holds('enemy.rattler')).toBe(false);
+    w.run(100);
+    expect(w.put[0]?.scareId).toBe('scare.first-one');
+    expect(w.scares.holds('enemy.hollowed')).toBe(true);
+    w.scares.burst('scare.first-one');
+    expect(w.scares.holds('enemy.hollowed')).toBe(false);
+    // Never sprung: let go after 4 minutes all the same.
+    const late = world({ met: false, seenWithin: 1e9 });
+    late.run(FIRST_HOLD_SECONDS - 1);
+    expect(late.scares.holds('enemy.hollowed')).toBe(true);
+    late.run(2);
+    expect(late.scares.holds('enemy.hollowed')).toBe(false);
   });
 
   it('the first one only while its kind has not been met', () => {

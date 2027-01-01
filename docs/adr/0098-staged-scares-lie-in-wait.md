@@ -37,8 +37,11 @@ Scare Director (#76) can take them over.
 
 ## Consequences
 
-- With only two scares, and the first one once a game, "never the same twice running" leaves one
-  scare from behind a trunk per game until a third scare (or the issue's false scares) exists.
-- The first one is a game's first Hollowed only if nothing else brought one first (zone spawns).
+- Repeats (the supervisor, #505): while fewer than three scares can be chosen, the last one may come
+  again, no sooner than 5 minutes after it and from cover at least 25 m from its last. With three
+  or more, never the same one twice running.
+- The first one is the first of its enemy a new player meets (the supervisor, #505): while a
+  first-of-its-kind scare has not sprung, the zone spawner does not bring that enemy, for at most
+  4 minutes of the game. Generic: it holds whatever enemy such a scare names.
 - Not in this cut: false scares, menus (the sim does not know them), the forest's silence before a
   scare (client audio), and the Scare Director's own tension model (#76).

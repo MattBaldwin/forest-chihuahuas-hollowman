@@ -11,7 +11,8 @@ import { VIEW_BACK } from '../ai/states/wait';
  *
  * Paced per player: none in the first `FIRST_CALM_SECONDS` of a game, none until the player has
  * had `CALM_SECONDS` of calm (no fight, not hurt below `HURT_BELOW`, not at the lit fire), then
- * `GAP_SECONDS` apart, never the same scare twice in a row.
+ * `GAP_SECONDS` apart, never the same scare twice in a row while there are `FEW` or more to
+ * choose from (with fewer, the last may come again after a while, from other cover).
  *
  * Where: never in a player's view when it is put there, never closer than `NEAREST` to anyone,
  * never in firelight, on ground it can stand on.
@@ -29,6 +30,20 @@ const RETRY_SECONDS = 10;
 /** One waiting this long, or this far behind its player, is given up (taken away unseen), s / m. */
 const GIVE_UP_SECONDS = 240;
 const GIVE_UP_METRES = 90;
+/**
+ * While fewer than `FEW` scares can be chosen, the last one may come again (the supervisor, #505),
+ * but no sooner than `AGAIN_AFTER_SECONDS` after it, and from cover at least `AGAIN_APART` m from
+ * the last one's.
+ */
+export const FEW = 3;
+export const AGAIN_AFTER_SECONDS = 300;
+export const AGAIN_APART = 25;
+/**
+ * A scare that is a game's first of its enemy (`firstOnly`) holds that enemy back from every other
+ * spawn (the zone spawner) until it has sprung or this long into the game (the supervisor, #505:
+ * the first Hollowed a new player meets by day is the first one), s.
+ */
+export const FIRST_HOLD_SECONDS = 240;
 /** Room between a trunk and the body behind it, metres. */
 const BEHIND_GAP = 0.1;
 /**
@@ -91,26 +106,42 @@ interface Pace {
   calmSince: number;
   nextAt: number;
   lastId: string | null;
+  /** When the last one was put in wait, and the cover it hid behind. */
+  lastAt: number;
+  lastCover: { x: number; z: number } | null;
   /** The one waiting, and the last one before it (it counts for nothing if it is given up). */
-  waiting: { eid: number; since: number; before: string | null } | null;
+  waiting: {
+    eid: number;
+    since: number;
+    before: string | null;
+    beforeAt: number;
+    beforeCover: { x: number; z: number } | null;
+  } | null;
 }
 
 export interface Scares {
   tick(t: number): void;
+  /** Scare `scareId`'s enemy burst out. */
+  burst(scareId: string): void;
+  /** Whether enemy `enemyId` is held back from other spawns now (a first one still to come). */
+  holds(enemyId: string): boolean;
 }
 
 export function createScares(deps: ScareDeps): Scares {
   const paces = new Map<number, Pace>();
   const secs = (s: number) => Math.round(s * deps.hz);
+  /** First-of-their-kind scares that have sprung. */
+  const sprung = new Set<string>();
+  let now = 0;
 
-  function pick(player: ScarePlayer, pace: Pace): ScareDef | null {
+  function pick(player: ScarePlayer, pace: Pace, t: number): ScareDef | null {
     const phase = deps.phase();
-    const can = deps.scares.filter(
-      (s) =>
-        s.phases.includes(phase) &&
-        s.id !== pace.lastId &&
-        !(s.firstOnly && deps.everSpawned(s.enemy)),
+    const open = deps.scares.filter(
+      (s) => s.phases.includes(phase) && !(s.firstOnly && deps.everSpawned(s.enemy)),
     );
+    // Too few to keep from repeating: the last may come again, once enough time has gone by.
+    const again = open.length < FEW && t - pace.lastAt >= secs(AGAIN_AFTER_SECONDS);
+    const can = open.filter((s) => s.id !== pace.lastId || again);
     // The first of its kind, while it can still be the first, comes before any other.
     const firsts = can.filter((s) => s.firstOnly);
     if (firsts.length > 0) return firsts[0]!;
@@ -133,6 +164,7 @@ export function createScares(deps: ScareDeps): Scares {
     def: ScareDef,
     p: ScarePlayer,
     players: readonly ScarePlayer[],
+    pace: Pace,
   ): { x: number; z: number; yaw: number; cover?: { x: number; z: number; r: number } } | null {
     const fx = -Math.sin(p.yaw);
     const fz = -Math.cos(p.yaw);
@@ -152,8 +184,10 @@ export function createScares(deps: ScareDeps): Scares {
     // BEHIND_COVER: a trunk beside the way ahead wide enough to hide it; it stands close on its
     // far side from them.
     const body = deps.body(def.enemy).radius;
+    const last = def.id === pace.lastId ? pace.lastCover : null;
     const trunks = deps.trunks.filter((t) => {
       if (t.r < body + COVER_MARGIN) return false;
+      if (last && Math.hypot(t.x - last.x, t.z - last.z) < AGAIN_APART) return false;
       const dx = t.x - p.x;
       const dz = t.z - p.z;
       const ahead = dx * fx + dz * fz;
@@ -180,13 +214,28 @@ export function createScares(deps: ScareDeps): Scares {
   }
 
   return {
+    burst(scareId) {
+      if (deps.scares.some((s) => s.id === scareId && s.firstOnly)) sprung.add(scareId);
+    },
+    holds(enemyId) {
+      if (now >= secs(FIRST_HOLD_SECONDS)) return false;
+      return deps.scares.some((s) => s.firstOnly && s.enemy === enemyId && !sprung.has(s.id));
+    },
     tick(t) {
+      now = t;
       if (t % deps.hz !== 0) return;
       const players = deps.players();
       for (const p of players) {
         let pace = paces.get(p.eid);
         if (!pace) {
-          pace = { calmSince: t, nextAt: secs(FIRST_CALM_SECONDS), lastId: null, waiting: null };
+          pace = {
+            calmSince: t,
+            nextAt: secs(FIRST_CALM_SECONDS),
+            lastId: null,
+            lastAt: -Infinity,
+            lastCover: null,
+            waiting: null,
+          };
           paces.set(p.eid, pace);
         }
         // One still waiting for them: nothing new; one left far behind or long forgotten goes.
@@ -203,9 +252,9 @@ export function createScares(deps: ScareDeps): Scares {
           continue;
         }
         if (t < pace.nextAt || t - pace.calmSince < secs(CALM_SECONDS)) continue;
-        const def = pick(p, pace);
+        const def = pick(p, pace, t);
         if (!def) continue;
-        const at = place(def, p, players);
+        const at = place(def, p, players, pace);
         if (!at) {
           pace.nextAt = t + secs(RETRY_SECONDS);
           continue;
@@ -217,8 +266,16 @@ export function createScares(deps: ScareDeps): Scares {
         }
         deps.lieInWait(eid, def, p.eid, at.cover ?? null);
         deps.started(def.id, eid, p.eid, { x: at.x, z: at.z });
-        pace.waiting = { eid, since: t, before: pace.lastId };
+        pace.waiting = {
+          eid,
+          since: t,
+          before: pace.lastId,
+          beforeAt: pace.lastAt,
+          beforeCover: pace.lastCover,
+        };
         pace.lastId = def.id;
+        pace.lastAt = t;
+        pace.lastCover = at.cover ? { x: at.cover.x, z: at.cover.z } : null;
         const [a, b] = GAP_SECONDS;
         pace.nextAt = t + secs(a + deps.rng.next() * (b - a));
       }
@@ -235,6 +292,8 @@ export function createScares(deps: ScareDeps): Scares {
           deps.remove(w.eid);
           // Never seen, never sprung: as if it had not been.
           pace.lastId = w.before;
+          pace.lastAt = w.beforeAt;
+          pace.lastCover = w.beforeCover;
           pace.waiting = null;
         }
       }
