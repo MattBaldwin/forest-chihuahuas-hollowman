@@ -50,6 +50,7 @@ import { HeadPace } from './head-pace';
 import { crumplesFrom } from './fall-clip';
 import { FallsClear } from './falls-clear';
 import { Lies } from './lies';
+import { BodyRests } from './body-rests';
 import { StickPace } from './stick-pace';
 import { ArmsThrown } from './arms-thrown';
 import { HitJolt } from './hit-jolt';
@@ -409,6 +410,8 @@ export class CharacterView {
   private sway: Sway | null = null;
   /** Struck down, it lands clear of who stands there (`fallsClear`). */
   private clear: FallsClear | null = null;
+  /** Struck down, it is the legs, the trunk and the head that come to lie on the ground. */
+  private readonly rests: BodyRests | null;
   /** Struck down, its shade lies under it. */
   private readonly lies: Lies | null;
   /**
@@ -560,6 +563,9 @@ export class CharacterView {
     );
     this.armStop = strikers.every((a) => a.every(Boolean))
       ? new ArmStop(strikers as unknown as Arm[])
+      : null;
+    this.rests = strikers.every((a) => a.every(Boolean))
+      ? new BodyRests(model, strikers as unknown as Arm[])
       : null;
     this.strikingArm = this.armStop ? (strikers[1] as unknown as Arm) : null;
     this.stickStop =
@@ -1679,6 +1685,11 @@ export class CharacterView {
     );
     if (this.clear && this.bodiesNear)
       this.clear.update(dt, input.action === 'DEFEATED', this.model, this.bodiesNear());
+    if (this.rests && this.trunk) {
+      this.trunk.hips.getWorldPosition(footing);
+      const under = this.groundAt?.(footing.x, footing.z) ?? this.root.getWorldPosition(footing).y;
+      this.rests.update(input.action === 'DEFEATED' && !airborne, this.model, under, dt);
+    }
     this.lies?.update(
       input.action === 'DEFEATED' && !airborne,
       this.root.scale.y,

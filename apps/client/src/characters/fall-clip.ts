@@ -40,10 +40,13 @@ const HEAD_AT = [
 ] as const;
 /** They are bent double with their head lower than this (m). */
 const BENT = 1.38;
+/** ... and they begin it this much lower: on the way into it the legs straighten (m). */
+const ON_DOWN = 0.05;
 
 /** One with their head at `height` falls over their knees from here on (s); null: they stand. */
 export function crumplesFrom(height: number): number | null {
   if (!(height < BENT)) return null;
+  height -= ON_DOWN;
   for (let i = 1; i < HEAD_AT.length; i++) {
     const [t, high] = HEAD_AT[i]!;
     const [was, higher] = HEAD_AT[i - 1]!;

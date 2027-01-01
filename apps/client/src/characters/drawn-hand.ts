@@ -35,15 +35,15 @@ export function drawnHand(root: Object3D, hand: Object3D): readonly Vector3[] {
       all.push(new Vector3().fromBufferAttribute(position, v).applyMatrix4(into));
     }
   });
-  return jointed ? [] : spread(all);
+  return jointed ? [] : spread(all, PLACES);
 }
 
-/** Those furthest from each other, from the one furthest out on. */
-function spread(all: readonly Vector3[]): readonly Vector3[] {
+/** `most` of `all` that are furthest from each other, from the one furthest out on. */
+export function spread(all: readonly Vector3[], most: number): readonly Vector3[] {
   const out: Vector3[] = [];
   const apart = all.map(() => Infinity);
   let next = all.reduce((best, v, i) => (v.lengthSq() > all[best]!.lengthSq() ? i : best), 0);
-  while (out.length < Math.min(PLACES, all.length)) {
+  while (out.length < Math.min(most, all.length)) {
     const at = all[next]!;
     out.push(at);
     next = 0;
