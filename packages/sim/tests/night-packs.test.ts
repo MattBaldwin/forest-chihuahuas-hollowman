@@ -20,7 +20,9 @@ const RULES = CONTENT.all(MarkRulesType)[0]!.waves;
 const PACKS = RULES.packs!;
 const TPS = 20;
 
-function harness(o: { packsOn?: boolean; rules?: Partial<MarkRulesDef['waves']> } = {}) {
+function harness(
+  o: { packsOn?: boolean; rules?: Partial<MarkRulesDef['waves']>; seed?: string } = {},
+) {
   const h = {
     phase: 'DAY' as Phase,
     night: 2,
@@ -41,7 +43,7 @@ function harness(o: { packsOn?: boolean; rules?: Partial<MarkRulesDef['waves']> 
       replace: { afterSeconds: [30, 45], firstNightSlower: 10, notInLastSeconds: 40, mostTimes: 4 },
       ...o.rules,
     },
-    rng: createRng('packs'),
+    rng: createRng(o.seed ?? 'packs'),
     dt: 1 / TPS,
     phase: () => h.phase,
     night: () => h.night,
@@ -89,9 +91,11 @@ function harness(o: { packsOn?: boolean; rules?: Partial<MarkRulesDef['waves']> 
   return { h, w, run, packs, wave, nightfall };
 }
 
-const sizes = PACKS.kinds.map((k) => k.size);
-const least = Math.min(...sizes.map((s) => s.min));
-const most = Math.max(...sizes.map((s) => s.max));
+/** The sizes packs may be on a night (`early` on the first nights, #486). */
+const sizesOn = (night: number) =>
+  PACKS.kinds.map((k) => (k.early && night <= k.early.throughNight ? k.early.size : k.size));
+const least = (night: number) => Math.min(...sizesOn(night).map((s) => s.min));
+const most = (night: number) => Math.max(...sizesOn(night).map((s) => s.max));
 
 describe('a pack between the wave’s attacks (#486)', () => {
   it('none sooner than `firstAfterSeconds` into the night, even with the wave short', () => {
@@ -118,12 +122,39 @@ describe('a pack between the wave’s attacks (#486)', () => {
     h.dead.add(wave()[0]!.eid);
     run(1);
     const p = packs();
-    expect(p.length).toBeGreaterThanOrEqual(least);
-    expect(p.length).toBeLessThanOrEqual(most);
+    expect(p.length).toBeGreaterThanOrEqual(least(h.night));
+    expect(p.length).toBeLessThanOrEqual(most(h.night));
     expect(new Set(p.map((s) => s.tick)).size).toBe(1);
     for (const s of p) expect(Math.hypot(s.x - p[0]!.x, s.z - p[0]!.z)).toBeLessThanOrEqual(1.6);
     // At once: it comes in the wave's gap, before the one down is replaced.
     expect(p[0]!.tick / TPS).toBeGreaterThanOrEqual(PACKS.firstAfterSeconds);
+  });
+
+  it('the first nights’ packs are smaller: on nights 2 and 3 three, from night 4 three to five', () => {
+    expect(sizesOn(2)).toEqual([{ min: 3, max: 3 }]);
+    expect(sizesOn(3)).toEqual([{ min: 3, max: 3 }]);
+    expect(sizesOn(4)).toEqual([{ min: 3, max: 5 }]);
+    const seen = new Map<number, Set<number>>();
+    for (const night of [2, 3, 4, 6]) {
+      for (const seed of ['s1', 's2', 's3', 's4', 's5', 's6']) {
+        const { h, run, nightfall } = harness({ seed });
+        h.night = night;
+        nightfall();
+        // (The wave may itself hold Rattlers, from the zone's table: the pack is what comes at
+        // once when one of it is down.)
+        const before = h.spawned.length;
+        h.dead.add(h.spawned[0]!.eid);
+        run(1);
+        const n = h.spawned.length - before;
+        if (!seen.has(night)) seen.set(night, new Set());
+        seen.get(night)!.add(n);
+      }
+    }
+    expect([...seen.get(2)!]).toEqual([3]);
+    expect([...seen.get(3)!]).toEqual([3]);
+    const later = [...seen.get(4)!, ...seen.get(6)!];
+    expect(Math.min(...later)).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...later)).toBeGreaterThan(3);
   });
 
   it('while it is about, the wave’s replacement waits; once it is down, the wave comes again', () => {

@@ -968,6 +968,7 @@ export function createSim(options: SimOptions): Sim {
     fireZone: () => campfire?.zone() ?? null,
     fireRing: () => campfire?.ring() ?? null,
     foesPreferOwnerWithin: preset.chihuahuaEncounters.crew.inWorld.foesPreferOwnerWithin,
+    foesOnOwnerAtLeast: preset.chihuahuaEncounters.crew.inWorld.foesOnOwnerAtLeast,
     fireStrikers: (x, z) => {
       if (!campfire) return null;
       const f = campfire.state();

@@ -312,6 +312,11 @@ describe('Rattlers (#49)', () => {
   });
 
   it('keeps out of firelight like every minion', () => {
-    expect(RATTLER.light).toEqual({ kind: 'AVOID', threshold: 0.25 });
+    // A beam only makes it flinch aside (#486).
+    expect(RATTLER.light).toEqual({
+      kind: 'AVOID',
+      threshold: 0.25,
+      beams: { flinchMs: 500, againMs: 4000 },
+    });
   });
 });

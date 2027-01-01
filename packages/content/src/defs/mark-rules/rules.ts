@@ -9,7 +9,15 @@ export default MarkRulesType.define({
   id: 'mark-rules.default',
   waves: {
     packs: {
-      kinds: [{ enemy: 'enemy.rattler', weight: 1, size: { min: 3, max: 5 } }],
+      // The first nights' packs are three; from night four, three to five (#486).
+      kinds: [
+        {
+          enemy: 'enemy.rattler',
+          weight: 1,
+          size: { min: 3, max: 5 },
+          early: { throughNight: 3, size: { min: 3, max: 3 } },
+        },
+      ],
       fromNight: 2,
       firstAfterSeconds: 60,
       gapSeconds: [90, 150],

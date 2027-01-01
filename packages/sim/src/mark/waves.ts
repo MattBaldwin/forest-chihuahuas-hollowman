@@ -247,7 +247,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
   const packs = (tick: number) => {
     const p = rules.packs;
     if (!p || !deps.packsOn) return;
-    if (Math.max(1, deps.night?.() ?? 1) < p.fromNight) return;
+    const night = Math.max(1, deps.night?.() ?? 1);
+    if (night < p.fromNight) return;
     const seconds = (ticks: number) => ticks * deps.dt;
     if (packAt >= 0) {
       if (seconds(tick - packAt) >= p.staySeconds) {
@@ -283,7 +284,8 @@ export function createWaves(deps: WaveDeps): WaveRuntime {
     const at = pointFor(def);
     if (!at) return;
     current.clear();
-    const n = kind.size.min + Math.floor(rng.next() * (kind.size.max - kind.size.min + 1));
+    const size = kind.early && night <= kind.early.throughNight ? kind.early.size : kind.size;
+    const n = size.min + Math.floor(rng.next() * (size.max - size.min + 1));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * 2 * Math.PI;
       const x = at.x + (i === 0 ? 0 : Math.cos(a) * 1.5);

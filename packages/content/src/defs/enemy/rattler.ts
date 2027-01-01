@@ -46,5 +46,7 @@ export default EnemyType.define({
     hearing: 3,
     memorySeconds: 10,
   },
-  light: { kind: 'AVOID', threshold: 0.25 },
+  // Out of firelight (and a torch's, a lantern's); a flashlight's beam only makes it flinch aside
+  // for a moment, and a pack splits round it (#486).
+  light: { kind: 'AVOID', threshold: 0.25, beams: { flinchMs: 500, againMs: 4000 } },
 });

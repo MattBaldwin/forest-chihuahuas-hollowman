@@ -25,6 +25,8 @@ export const AI_STATES = [
   'RETREAT',
   /** A crew member (#465) keeps beside the player it belongs to. */
   'FOLLOW',
+  /** A beam on it (#486): it flinches aside for a moment, then comes on. */
+  'FLINCH',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -143,6 +145,11 @@ export interface Brain {
   fleeTry: number;
   /** Cornered, it does not flee again before this tick (#393). */
   fleeAgainAt: number;
+  /** Where it flinches to out of a beam, and not again before this tick (#486). */
+  flinchTo?: PathPoint | null;
+  flinchAgainAt?: number;
+  /** Turned to a crew's owner (#486: `foesOnOwnerAtLeast`): no taunt takes it before this tick. */
+  onOwnerUntil?: number;
   /** When its flight is next checked for ground gained, and how far from the threat it was (#393). */
   fleeCheckAt: number;
   fleeCheckAway: number;

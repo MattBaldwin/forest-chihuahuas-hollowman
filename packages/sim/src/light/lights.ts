@@ -261,7 +261,13 @@ export interface LightActions {
     position: { x: number; y: number; z: number },
     exclude?: number,
     clear?: LightLineCheck,
+    only?: LightShape,
   ): number;
+  /**
+   * The brightest beam (a light narrower than all round: a flashlight) lighting a point, where it
+   * comes from and which way it points, or null (#486).
+   */
+  beamAt(position: { x: number; y: number; z: number }, exclude?: number): LightBeam | null;
   /**
    * Whether an entity stands in light: the level at its chest reaches `litThreshold`. Its own
    * beam does not count (it lights what it points at), but its own torch or lantern does.
@@ -272,6 +278,19 @@ export interface LightActions {
   /** The entity's light as a `LIGHT_CHANGED` with reason `SYNC`, not emitted. */
   sync(eid: number): SimEvent | undefined;
   readonly intents: IntentHandlers;
+}
+
+/** Which lights a level counts (#486): all of them, only all-round ones, or only beams. */
+export type LightShape = 'ALL_ROUND' | 'BEAM';
+
+/** A beam lighting a point: its source, where it stands, which way it points, and how bright. */
+export interface LightBeam {
+  readonly eid: number;
+  readonly x: number;
+  readonly z: number;
+  readonly aimX: number;
+  readonly aimZ: number;
+  readonly level: number;
 }
 
 export function createLightActions(deps: LightDeps): LightActions {
@@ -296,10 +315,18 @@ export function createLightActions(deps: LightDeps): LightActions {
   };
 
   type Point = { x: number; y: number; z: number };
-  const sum = (p: Point, from: number, exclude?: number, clear?: LightLineCheck): number => {
+  const beam = (eid: number) => (L.cone[eid] as number) < FULL_TURN - 1e-9;
+  const sum = (
+    p: Point,
+    from: number,
+    exclude?: number,
+    clear?: LightLineCheck,
+    only?: LightShape,
+  ): number => {
     let level = from;
     for (const eid of query(world, [L])) {
       if (eid === exclude || level >= 1) continue;
+      if (only && beam(eid) !== (only === 'BEAM')) continue;
       const add = lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
       // Only a source that lights the point costs a ray, and only when the caller asks.
       if (
@@ -322,8 +349,31 @@ export function createLightActions(deps: LightDeps): LightActions {
   };
   const levelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
     sum(p, config.ambient[deps.phase()] ?? 0, exclude, clear);
-  const sourceLevelAt = (p: Point, exclude?: number, clear?: LightLineCheck): number =>
-    sum(p, 0, exclude, clear);
+  const sourceLevelAt = (
+    p: Point,
+    exclude?: number,
+    clear?: LightLineCheck,
+    only?: LightShape,
+  ): number => sum(p, 0, exclude, clear, only);
+  const beamAt = (p: Point, exclude?: number): LightBeam | null => {
+    let best: LightBeam | null = null;
+    for (const eid of query(world, [L])) {
+      if (eid === exclude || !beam(eid)) continue;
+      const level = lightFrom(c, eid, p.x, p.y, p.z, config.coneSoftness);
+      if (level <= 0 || (best && level <= best.level)) continue;
+      const aim = aimOf(c, eid);
+      const flat = Math.hypot(aim.x, aim.z) || 1;
+      best = {
+        eid,
+        x: c.Transform.x[eid] as number,
+        z: c.Transform.z[eid] as number,
+        aimX: aim.x / flat,
+        aimZ: aim.z / flat,
+        level,
+      };
+    }
+    return best;
+  };
 
   const toggle = (eid: number, on?: boolean): IntentOutcome => {
     const result = switchLight(c, eid, on, deps.tick());
@@ -371,6 +421,7 @@ export function createLightActions(deps: LightDeps): LightActions {
     toggle,
     levelAt,
     sourceLevelAt,
+    beamAt,
     isInLight(eid) {
       const T = c.Transform;
       if (T.x[eid] === undefined) return false;

@@ -76,6 +76,21 @@ const MarkRulesType = defineContentType(
                       max: z.number().int().min(1).max(12),
                     })
                     .refine((s) => s.max >= s.min, 'size.max must be at least size.min'),
+                  /**
+                   * The first nights it comes smaller (#486): through night `throughNight`, this
+                   * size instead.
+                   */
+                  early: z
+                    .object({
+                      throughNight: z.number().int().min(1).max(99),
+                      size: z
+                        .object({
+                          min: z.number().int().min(1).max(12),
+                          max: z.number().int().min(1).max(12),
+                        })
+                        .refine((s) => s.max >= s.min, 'size.max must be at least size.min'),
+                    })
+                    .optional(),
                 }),
               )
               .min(1),

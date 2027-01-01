@@ -20,7 +20,8 @@ import { ItemStat } from './item';
  *
  * - `NONE`: light changes nothing.
  * - `AVOID`: never steps where the level reaches `threshold`, and backs out of light it is caught
- *   in. The campfire rule is this response against the fire's light.
+ *   in. The campfire rule is this response against the fire's light. With `beams`, a beam is no
+ *   such light to it: it flinches aside from one and comes on.
  * - `STUNNED_BY`: light at or over `threshold` stuns it for `stunMs`, then it cannot be stunned
  *   again for `cooldownMs`.
  * - `VULNERABLE_ONLY_IN`: blows do no damage unless the level reaches `threshold`.
@@ -32,7 +33,21 @@ const Threshold = z.number().min(0).max(1);
 
 export const LightResponse = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('NONE') }),
-  z.object({ kind: z.literal('AVOID'), threshold: Threshold.default(0.25) }),
+  z.object({
+    kind: z.literal('AVOID'),
+    threshold: Threshold.default(0.25),
+    /**
+     * With this (#486), it keeps out of all-round light only (a fire, a torch, a lantern), not out
+     * of a beam: a beam on it at `threshold` makes it flinch aside, out of the beam's way, for
+     * `flinchMs`, at most once per `againMs`; then it comes on. A pack splits round the beam.
+     */
+    beams: z
+      .object({
+        flinchMs: z.number().int().min(50).max(5000),
+        againMs: z.number().int().min(0).max(60_000).default(4000),
+      })
+      .optional(),
+  }),
   z.object({
     kind: z.literal('STUNNED_BY'),
     threshold: Threshold.default(0.5),
