@@ -59,8 +59,7 @@ async function learntFrames(page: Page) {
                 '[data-touch-button], [data-testid="touch-stick"], [data-keep-clear], ' +
                   '[data-testid="downed-stack"], [data-testid="interact-prompt"], ' +
                   '[data-testid="reticle"], [data-testid="open-inventory"], [data-testid="menu"], ' +
-                  '[data-testid="xp-bar"], [data-testid="vitals"], ' +
-                  '[data-testid="touch-revive-name"]',
+                  '[data-testid="xp-bar"], [data-testid="vitals"]',
               ),
             )
               .filter((o) => {
@@ -135,9 +134,11 @@ for (const [name, device] of [
       await expect(page.getByTestId('xp-bar')).toHaveAttribute('data-shown', 'false');
       // With the teammate named on screen (#397: the note once kept off the tag's svg, which covers
       // the whole screen, so with any name up it never showed). Since #397 rule 2 a downed teammate
-      // in reach has no tag over the body: REVIVE names them, in the pill by the button, and the
-      // note keeps off that too.
-      await expect(page.getByTestId('touch-revive-name')).toBeVisible({ timeout: 60_000 });
+      // in reach has no tag over the body, and since the blind review of 6b8eaa8b no name by
+      // REVIVE either: the row at the top names them, and the note keeps off it.
+      await expect(page.locator('[data-touch-button="interact"]')).toContainText(/revive/i, {
+        timeout: 60_000,
+      });
       const frames = await learntFrames(page);
       note(`${name}: frames ${frames.map((f) => (f.note ? 'N' : f.mounted ? 'h' : '.')).join('')}`);
       // Drawn within a few frames, and from then on, every frame until it is gone (its 2.6 s):

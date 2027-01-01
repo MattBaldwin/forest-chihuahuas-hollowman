@@ -13,7 +13,6 @@ import styles from './GameHud.module.css';
  */
 export function FoeMark({ armed }: { armed: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const stemRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const off = onFoeMark((p) => {
       const el = ref.current;
@@ -24,17 +23,6 @@ export function FoeMark({ armed }: { armed: boolean }) {
       setFoeMarkShown(drop !== null);
       el.dataset.covered = p?.covered ? 'true' : 'false';
       if (p) el.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0)).toFixed(1)}px`;
-      // #397 G: lifted over the player, a stem from its tip down toward the foe.
-      const stem = stemRef.current;
-      if (stem) {
-        const len = drop !== null && p ? Math.max(0, p.stem ?? 0) : 0;
-        stem.dataset.shown = len >= 1 ? 'true' : 'false';
-        stem.dataset.covered = el.dataset.covered;
-        if (p && len >= 1) {
-          stem.style.translate = `${p.x.toFixed(1)}px ${(p.y + (drop ?? 0) + DIAMOND_HALF).toFixed(1)}px`;
-          stem.style.height = `${len.toFixed(1)}px`;
-        }
-      }
     });
     return () => {
       off();
@@ -43,13 +31,6 @@ export function FoeMark({ armed }: { armed: boolean }) {
   }, []);
   return (
     <>
-      <div
-        ref={stemRef}
-        data-testid="foe-mark-stem"
-        className={styles.foeStem}
-        data-shown="false"
-        aria-hidden="true"
-      />
       <div
         ref={ref}
         data-testid="foe-mark"

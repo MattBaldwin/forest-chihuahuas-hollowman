@@ -23,7 +23,7 @@ import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
 import { glyphSvg, type StatusIcon } from './ping-glyphs';
-import { ARROW_HALF, ARROW_LEN, chooseForm, type Form } from './marker-form';
+import { ARROW_HALF, ARROW_LEN, ARROW_SHAFT, chooseForm, type Form } from './marker-form';
 import styles from './ping-markers.module.css';
 import { setReviveBodies } from '../state/revive-bodies';
 
@@ -667,9 +667,13 @@ export class PingMarkerLayer {
       behind,
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },
-      // A ring marker's disc is larger (44 px across); every arrow is the same (`ARROW_LEN`).
+      // A ring marker's disc is larger (44 px across); every head is the same (`ARROW_LEN`), and
+      // all but the guide's stand `ARROW_SHAFT` out on a shaft from the rim.
       disc: (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale,
-      arrow: { len: ARROW_LEN * scale, half: ARROW_HALF * scale },
+      arrow: {
+        len: (ARROW_LEN + (m.root.dataset.pingType === 'status.guide' ? 0 : ARROW_SHAFT)) * scale,
+        half: ARROW_HALF * scale,
+      },
       label: { w: 2 * size(m.labelHalf) * scale, h: size(m.labelHeight) * scale },
       controls,
       cards,

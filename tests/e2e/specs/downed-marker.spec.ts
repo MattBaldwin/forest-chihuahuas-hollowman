@@ -256,6 +256,163 @@ for (const [name, device] of [
     }
   });
 
+  // #397 blind review of 6b8eaa8b, point 1: the teen is drawn at 0.88 and the pink ring behind
+  // them shone through. Their torso looks the same with the ring drawn and hidden, at every step
+  // of the turn.
+  test(`${name}: the pink ring never shows through the downed body`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    const { defaultBrowserType: _b, ...dev } = device;
+    const context = await browser.newContext({ ...dev });
+    const page = await context.newPage();
+    try {
+      await page.goto('/?kit=1&spar=1');
+      await acceptContentWarning(page);
+      await page.getByTestId('menu-single-player').tap();
+      await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+      await expect(
+        page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
+      ).toBeAttached({ timeout: 90_000 });
+      const vp = page.viewportSize()!;
+      const cdp = await context.newCDPSession(page);
+      const y = Math.round(vp.height * 0.42);
+      const x0 = Math.round(vp.width * 0.45);
+      const stroke = Math.round(vp.width * 0.25);
+      let checked = 0;
+      for (let turn = 0; turn <= 8; turn++) {
+        if (turn > 0) {
+          await touch(cdp, 'touchStart', x0, y);
+          for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', x0 + (stroke * i) / 6, y);
+          await touch(cdp, 'touchEnd', 0, 0);
+        }
+        await page.waitForTimeout(400);
+        const [f] = await frames(page, 1);
+        if (f?.mode !== 'ground' || f.look !== 'ring') continue;
+        // Where the torso is on the screen: the chest, and halfway from the hips to it.
+        const spots = await page.evaluate(() => {
+          const w = window as unknown as {
+            __FCH__: {
+              game: {
+                getState(): {
+                  entities: Record<string, { kind?: string; player?: { name?: string } }>;
+                  localEntityId?: number | null;
+                };
+              };
+            };
+            __FCH_COMBAT__: {
+              downedProbe(id: number): { hips: number[] | null; chest: number[] | null } | null;
+            };
+          };
+          const s = w.__FCH__.game.getState();
+          const teen = Object.entries(s.entities).find(
+            ([id, e]) => +id !== s.localEntityId && e.kind === 'PLAYER',
+          );
+          const probe = teen ? w.__FCH_COMBAT__.downedProbe(+teen[0]) : null;
+          if (!probe?.chest || !probe.hips) return [];
+          const [cx, cy] = probe.chest as [number, number];
+          const [hx, hy] = probe.hips as [number, number];
+          return [
+            [cx, cy],
+            [(cx + hx) / 2, (cy + hy) / 2],
+            [(cx + 3 * hx) / 4, (cy + 3 * hy) / 4],
+          ];
+        });
+        // The game alone: every page element hidden but the canvas.
+        const hide = await page.addStyleTag({
+          content:
+            '* { visibility: hidden !important; } canvas { visibility: visible !important; }',
+        });
+        await page.waitForTimeout(100);
+        // Each spot with the ring drawn, then the same frame with it hidden: behind a body at
+        // 0.88 it showed as a faint pink shift (red and blue up, green not), not as pure pink.
+        const ring = (v: number) =>
+          page.evaluate(async (o) => {
+            (
+              window as unknown as { __FCH_TAGS__: { downedRingOpacity(v: number): void } }
+            ).__FCH_TAGS__.downedRingOpacity(o);
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+          }, v);
+        const half = 4;
+        const shown = spots.filter(
+          ([sx, sy]) =>
+            sx! - half >= 0 && sy! - half >= 0 && sx! + half <= vp.width && sy! + half <= vp.height,
+        );
+        const clips = async () =>
+          Promise.all(
+            shown.map(async ([sx, sy]) =>
+              (
+                await page.screenshot({
+                  clip: { x: sx! - half, y: sy! - half, width: 2 * half, height: 2 * half },
+                })
+              ).toString('base64'),
+            ),
+          );
+        // Ring on, off, on, off: a pixel counts only where both "on" shots agree and both "off"
+        // shots agree (a swinging arm over the spot between shots is not the ring).
+        const on = await clips();
+        await ring(0);
+        const off = await clips();
+        await ring(1);
+        const again = await clips();
+        await ring(0);
+        const offAgain = await clips();
+        await ring(1);
+        for (const [k, [sx, sy]] of shown.entries()) {
+          const shift = await page.evaluate(
+            async ([a, b, c2, d2]) => {
+              const read = async (b64: string) => {
+                const img = new Image();
+                img.src = `data:image/png;base64,${b64}`;
+                await img.decode();
+                const c = document.createElement('canvas');
+                c.width = img.width;
+                c.height = img.height;
+                const g = c.getContext('2d')!;
+                g.drawImage(img, 0, 0);
+                return g.getImageData(0, 0, c.width, c.height).data;
+              };
+              const [p, q, p2, q2] = [
+                await read(a!),
+                await read(b!),
+                await read(c2!),
+                await read(d2!),
+              ];
+              const same = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number) =>
+                Math.abs(x[i]! - y[i]!) < 5 &&
+                Math.abs(x[i + 1]! - y[i + 1]!) < 5 &&
+                Math.abs(x[i + 2]! - y[i + 2]!) < 5;
+              let n = 0;
+              for (let i = 0; i < p.length; i += 4) {
+                // Both "on" shots alike and both "off" shots alike: nothing moved over it.
+                if (!same(p, p2, i) || !same(q, q2, i)) continue;
+                const dr = p[i]! - q[i]!;
+                const dg = p[i + 1]! - q[i + 1]!;
+                const db = p[i + 2]! - q[i + 2]!;
+                // Toward the ring's pink (240, 116, 111): red and blue up, well over green (a
+                // flicker of the fire's warm light lifts red and green together).
+                // Measured (#397 blind review of 6b8eaa8b, point 1): through the 0.88 body the
+                // ring lifted a torso pixel by up to (6, 2, 4); drawn after the body's depth,
+                // never more than (2, 1, 1).
+                if (dr >= 4 && db >= 2 && dr - dg >= 3) n++;
+              }
+              return n;
+            },
+            [on[k], off[k], again[k], offAgain[k]] as const,
+          );
+          checked++;
+          expect(
+            shift,
+            `turn ${turn}: the ring shows through the torso at ${sx!.toFixed(0)},${sy!.toFixed(0)}`,
+          ).toBe(0);
+        }
+        await hide.evaluate((el) => (el as Element).remove());
+      }
+      note(`${name}: ${checked} torso spots checked`);
+      expect(checked, 'the torso was checked with the ring drawn').toBeGreaterThan(2);
+    } finally {
+      await context.close();
+    }
+  });
+
   // Round 12 blind review: sideways at 7 m the stem's foot stood on empty ground, moved aside off
   // the local player whose body hid the teammate's. A foot is only ever drawn on the body.
   test(`${name}: walking away, the stem's foot is always on the teammate's body`, async ({

@@ -41,6 +41,11 @@ describe('a thing that needs a tool the player lacks (#397, playing 13)', () => 
     const touch = css('ui/touch/TouchControls.module.css');
     for (const part of ['', '::before', '::after', ' .caption'])
       expect(touch).toContain(`.button[data-blocked='true'][data-ready='true']${part}`);
+    // Blind review of 6b8eaa8b, point 4: greyed as an unusable control, not the calm warm look.
+    const rule = /\.button\[data-blocked='true'\]\[data-ready='true'\] \{([^}]*)\}/.exec(touch);
+    const opacity = Number(/opacity:\s*([\d.]+)/.exec(rule?.[1] ?? '')?.[1] ?? 1);
+    expect(opacity).toBeLessThan(0.75);
+    expect(touch).not.toMatch(/data-guide='calm'\]\[data-ready='true'\],\s*\.button\[data-blocked/);
   });
 
   it('labels "Needs a tool" on its own line, and names break only between words', () => {

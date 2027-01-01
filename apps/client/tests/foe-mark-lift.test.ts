@@ -15,8 +15,8 @@ import { attackHot } from '../src/ui/touch/TouchControls';
  * #397 G (the supervisor): sideways the foe straight behind the player had its head covered by
  * the player's own figure, so no diamond (0 of 80 samples, upright 80 of 80), and ATTACK, tied to
  * the diamond, went white though a blow would land. Now ATTACK follows the blow, and the covered
- * diamond is lifted at the foe's own x until it clears the player's outline, a stem down to the
- * foe, eased, with hysteresis.
+ * diamond is lifted at the foe's own x until it clears the player's outline, eased, with
+ * hysteresis. Since the blind review of 6b8eaa8b (point 5) with no stem: it ended on the player.
  */
 const player: PlayerShape = {
   head: { x: 420, y: 200, r: 16 },
@@ -24,7 +24,7 @@ const player: PlayerShape = {
 };
 
 describe('the diamond over a foe the player covers (#397 G)', () => {
-  it('covered: lifted until its tip clears the outline (hair included) by the stem', () => {
+  it('covered: lifted until its tip clears the outline (hair included) by LIFT_CLEAR', () => {
     const head = { x: 424, y: 205 };
     const markY = 190; // its own place, on the player's head
     const l = coveredLift(head, markY, player, false);
@@ -65,5 +65,15 @@ describe('the diamond over a foe the player covers (#397 G)', () => {
   it('ATTACK is gold whenever a blow would land, diamond drawn or not', () => {
     expect(attackHot(true, false)).toBe(true);
     expect(attackHot(false, false)).toBe(false);
+  });
+});
+
+describe('no stem from a lifted diamond (#397 blind review of 6b8eaa8b, point 5)', () => {
+  it('the mark neither draws nor carries a stem', async () => {
+    const { readFileSync } = await import('node:fs');
+    const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+    expect(read('ui/screens/FoeMark.tsx')).not.toMatch(/stem/i);
+    expect(read('ui/screens/GameHud.module.css')).not.toMatch(/foeStem/);
+    expect(read('state/foe-mark.ts')).not.toMatch(/stem/);
   });
 });

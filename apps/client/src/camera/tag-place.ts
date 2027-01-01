@@ -82,8 +82,6 @@ const SIDE_GAP = 8;
 export const TAIL_MAX = 8;
 /** Half the tail's root, px (#296 round 6: a larger tail than round 4's 6). */
 export const TAIL_HALF = 8;
-/** How far the tail's tip runs onto the ring's line, px (so it reads as touching). */
-const RING_TOUCH = 1;
 /** Beside the object, the tail's line stays this far or more inside the tag's top and bottom, px. */
 const BESIDE_INSET = 10;
 /** Beside the object, the step of a slide up or down to clear a button, px. */
@@ -93,6 +91,53 @@ const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
 /** Kept clear round the ring's drawn line (its band and dark edges), px. */
 const RING_CLEAR = 6;
+/**
+ * How far outside its ring a tag's tail tip ends, px: the nearest and the farthest tried (#397
+ * blind review of 6b8eaa8b, point 6: 6 to 10 px at DPR 3, so 2 to 3.3 CSS px; the tip once
+ * stopped 42 device px short, and a label over a log stood 245 px above it).
+ */
+export const TIP_OUT = [8 / 3, 10 / 3] as const;
+/**
+ * A thing drawn this many times wider than tall lies on the ground (a log, a plank): whatever
+ * sticks up from it (a branch stub) does not lift its tag off the ring (the same review, point 4).
+ */
+export const FLAT_RATIO = 1.6;
+
+/**
+ * Whether the tag's tip goes to the ring itself: the thing does not stand above its ring's top
+ * (its keep-clear line), or lies flat. Otherwise the tag goes above the thing's drawn top.
+ */
+/** How far along a wide ring's top arc a tag may slide: this share of its half width. */
+const RING_SLIDE = 0.6;
+
+/** How far a tag may slide along `ring`'s top arc, px: none on a ring narrower than a tag. */
+function ringSlide(ring: { rx: number }): number {
+  return RING_SLIDE * ring.rx;
+}
+
+/** The top of the ring's line at screen `x`, px. */
+function arcTop(ring: { x: number; y: number; rx: number; ry: number }, x: number): number {
+  const u = ring.rx > 0 ? (x - ring.x) / ring.rx : 0;
+  return ring.y - ring.ry * Math.sqrt(Math.max(0, 1 - u * u));
+}
+
+/** Where the tail's tip falls under a tag at `left`, `w` wide, aimed at `aimX` (`tagPath`). */
+function tipOver(left: number, w: number, aimX: number): number {
+  const r = 6;
+  const root = Math.min(left + w - r - TAIL_HALF, Math.max(left + r + TAIL_HALF, aimX));
+  const reach = TAIL_MAX - 2;
+  return Math.min(root + reach, Math.max(root - reach, aimX));
+}
+
+function tipToRing(
+  target: ScreenRect,
+  ring: TagLayout['ring'],
+): ring is NonNullable<TagLayout['ring']> & { rx: number; ry: number } {
+  if (!ring || ring.rx === undefined || ring.ry === undefined) return false;
+  const w = target.right - target.left;
+  const h = target.bottom - target.top;
+  return target.top >= ring.y - ring.ry - RING_CLEAR || w >= FLAT_RATIO * h;
+}
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -116,7 +161,14 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
       right: cx + AIM_CLEAR,
       bottom: l.crosshairY + AIM_CLEAR,
     },
-    grow(target, BODY_GAP),
+    // A thing whose tag points into its ring keeps the tag off only what stands below the ring's
+    // keep-clear line (a log's branch stub may lie under the tag).
+    tipToRing(target, l.ring)
+      ? {
+          ...grow(target, BODY_GAP),
+          top: Math.max(target.top - BODY_GAP, l.ring.y - l.ring.ry - RING_CLEAR),
+        }
+      : grow(target, BODY_GAP),
   ];
   const ring = l.ring;
   if (ring && ring.rx !== undefined && ring.ry !== undefined) {
@@ -177,6 +229,13 @@ export function placeTag(
   const topOf = fullRing
     ? Math.min(target.top, fullRing.y - fullRing.ry! - RING_CLEAR)
     : target.top;
+  // The tag's bottoms tried above the thing, best first: with the tip going to the ring, so that
+  // it ends `TIP_OUT` outside the ring's line; else the gaps over the thing's drawn top.
+  const reach = TAIL_MAX - 2;
+  const toRing = tipToRing(target, fullRing);
+  const bottoms: readonly number[] = toRing
+    ? TIP_OUT.map((out) => fullRing!.y - fullRing!.ry! - out - reach)
+    : TAG_GAPS.map((gap) => topOf - gap);
   const clampX = (left: number) => Math.min(rightEdge - w, Math.max(leftEdge, left));
   const box = (left: number, t: number): Box => ({ left, top: t, right: left + w, bottom: t + h });
   const clear = (b: Box): boolean =>
@@ -221,17 +280,35 @@ export function placeTag(
     switch (kind) {
       case 'ABOVE': {
         const left = clampX(tcx - w / 2);
-        for (const gap of TAG_GAPS) {
-          const b = box(left, topOf - gap - h);
+        for (const bottom of bottoms) {
+          const b = box(left, bottom - h);
           if (clear(b)) return spot('ABOVE', b);
         }
         return null;
       }
       case 'SHIFTED': {
-        const t = topOf - TAG_GAPS[0] - h;
+        const t = bottoms[0]! - h;
         const cx = l.crosshairX ?? l.width / 2;
         // Smallest slide first; at a tie, away from the crosshair.
         const away = tcx >= cx ? 1 : -1;
+        if (toRing) {
+          // #397 blind review of 6b8eaa8b, point 4: over a wide ring (a fallen log's) the tag may
+          // slide along its top arc, its tip `TIP_OUT` over the arc below it, not only over the
+          // ring's middle (where a thumb button stood, and the tag fell beside the player).
+          const reachX = ringSlide(fullRing!);
+          for (let d = SHIFT_STEP; d <= Math.min(MAX_SHIFT, reachX); d += SHIFT_STEP) {
+            for (const dir of [away, -away]) {
+              const left = tcx - w / 2 + dir * d;
+              if (left !== clampX(left)) continue;
+              const tip = tipOver(left, w, fullRing!.x);
+              for (const out of TIP_OUT) {
+                const b = box(left, arcTop(fullRing!, tip) - out - reach - h);
+                if (clear(b)) return spot('SHIFTED', b);
+              }
+            }
+          }
+          return null;
+        }
         // Only while the object's middle stays under the tag (12 px in from its ends), so the
         // tail still drops straight onto it.
         const maxShift = Math.min(MAX_SHIFT, w / 2 - 12);
@@ -253,7 +330,6 @@ export function placeTag(
           // leaning down into the ring. #296 round 12 review: only where the short tail reaches
           // the ring's line (sideways, with the item at the player's feet, the spot beside the
           // player stood 35 px over the ring and its tail stopped short).
-          const reach = TAIL_MAX - 2;
           const t = topOf - TAG_GAPS[0] - h;
           for (const left of right
             ? [fullRing.x - reach - 12, target.right + SIDE_GAP]
@@ -270,8 +346,11 @@ export function placeTag(
           // review, rule 2: tall reeds, the player just left of them sideways, and the name went
           // to the Use button 184 pt away), beside the thing's box, still level with the ring.
           const lefts = right
-            ? [fullRing.x + fullRing.rx! + RING_CLEAR, target.right + BODY_GAP + 0.5]
-            : [fullRing.x - fullRing.rx! - RING_CLEAR - w, target.left - BODY_GAP - 0.5 - w];
+            ? [fullRing.x + fullRing.rx! + reach + TIP_OUT[0], target.right + BODY_GAP + 0.5]
+            : [
+                fullRing.x - fullRing.rx! - reach - TIP_OUT[0] - w,
+                target.left - BODY_GAP - 0.5 - w,
+              ];
           for (const left of lefts) {
             if (left !== clampX(left)) continue;
             for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
@@ -291,12 +370,11 @@ export function placeTag(
         const tries: { left: number; t: number }[] = [];
         if (ring) {
           const t = Math.min(target.bottom - h / 2, ring.y - h / 2);
-          // Close enough that the tail's tip lands on the ring's line, when that is clear.
+          // Close enough that the tail's tip ends just outside the ring's line, when that is clear.
           if (ring.rx !== undefined) {
-            const reach = TAIL_MAX - 2;
             const edge = right ? ring.x + ring.rx : ring.x - ring.rx;
             tries.push({
-              left: right ? edge + reach - RING_TOUCH : edge - reach + RING_TOUCH - w,
+              left: right ? edge + reach + TIP_OUT[0] : edge - reach - TIP_OUT[0] - w,
               t,
             });
           }

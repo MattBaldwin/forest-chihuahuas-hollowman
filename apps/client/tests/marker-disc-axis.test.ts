@@ -63,3 +63,20 @@ describe('one spelling of a name (#397 review)', () => {
     expect(css).not.toMatch(/text-transform:\s*uppercase/);
   });
 });
+
+describe('#397 blind review of 6b8eaa8b, point 7: the crew arrow is shafted like the gold one', () => {
+  it('every edge arrow but the guide gets a shaft from the rim, and the layout knows its length', async () => {
+    const { readFileSync } = await import('node:fs');
+    const css = readFileSync(
+      new URL('../src/comms/ping-markers.module.css', import.meta.url),
+      'utf8',
+    );
+    expect(css).toMatch(
+      /\.marker\[data-edge='true'\]:not\(\[data-ping-type='status\.guide'\]\) \.arrow::after \{[^}]*width: 10px/,
+    );
+    const ts = readFileSync(new URL('../src/comms/ping-markers.ts', import.meta.url), 'utf8');
+    expect(ts).toMatch(
+      /ARROW_LEN \+ \(m\.root\.dataset\.pingType === 'status\.guide' \? 0 : ARROW_SHAFT\)/,
+    );
+  });
+});

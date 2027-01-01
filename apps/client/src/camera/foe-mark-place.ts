@@ -91,7 +91,10 @@ export function foeHeadCovered(
 
 /** The diamond's drawn half-height, px (14 px turned 45 degrees and scaled 1.3: `.foeMark`). */
 export const DIAMOND_TIP = 13;
-/** How far over the player's outline a lifted diamond's tip stands, px (its stem fills it). */
+/**
+ * How far over the player's outline a lifted diamond's tip stands, px. No stem fills the gap (#397
+ * blind review of 6b8eaa8b, point 5: no stem may end on the player).
+ */
 export const LIFT_CLEAR = 14;
 /** Hysteresis: a lifted diamond comes down only once the head is this far clear, px. */
 export const LIFT_EXIT = 8;
@@ -124,8 +127,8 @@ function within(head: { x: number; y: number }, p: PlayerShape, pad: number): bo
 /**
  * #397 G (the supervisor): with the foe's head covered by the player's own figure (sideways, the
  * foe straight behind them), the diamond stays at the foe's own x and is lifted only until its tip
- * clears the player's outline by `LIFT_CLEAR`, a stem down toward the foe in that gap, so it never
- * reads as a mark on the player. Not covered: as before (no lift). `wasLifted` gives hysteresis:
+ * clears the player's outline by `LIFT_CLEAR`, so it never reads as a mark on the player. No stem
+ * (blind review of 6b8eaa8b, point 5: a stem down from it ended on the player). Not covered: as before (no lift). `wasLifted` gives hysteresis:
  * once lifted, it stays so until the head is `LIFT_EXIT` px clear of the outline.
  * Returns the lift wanted, px upward from the mark's own place (0: none).
  */

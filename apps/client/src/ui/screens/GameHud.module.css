@@ -111,30 +111,6 @@
   opacity: 1;
 }
 
-/* #397 G: the diamond lifted over the player's own figure, a stem from its tip down toward the
-   foe behind them, so it never reads as a mark on the player. */
-.foeStem {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 2.5px;
-  margin-left: -1.25px;
-  background: var(--color-ember);
-  box-shadow: 0 0 0 1px rgb(9 12 16 / 70%);
-  border-radius: 1px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 100ms ease-out;
-}
-
-.foeStem[data-shown='true'] {
-  opacity: 1;
-}
-
-.foeStem[data-shown='true'][data-covered='true'] {
-  opacity: 0.35;
-}
-
 /* Its foe hidden behind something (#397 blind review): there, but not drawn as if on it. */
 .foeMark[data-shown='true'][data-covered='true'] {
   opacity: 0.35;

@@ -60,6 +60,13 @@ export const SIDE_ARROW_TILT = Math.PI / 3;
  */
 export const ARROW_LEN = 17;
 export const ARROW_HALF = 10;
+/**
+ * The shaft between the disc's rim and the head of every edge arrow but the guide's, px (#397 blind
+ * review of 6b8eaa8b, point 7: the crew marker had a bare head; now the same shafted arrow as the
+ * gold one). The guide's shaft runs across its disc, whose glyph is hidden on the edge; the others
+ * keep their glyph, so theirs runs out from the rim and the head stands this much farther out.
+ */
+export const ARROW_SHAFT = 7;
 /** The whole arrow stays this far inside the safe area, CSS px (the reviewer: tips were cut). */
 export const ARROW_SCREEN_GAP = 6;
 /** The arrow keeps this far off every control, CSS px (DEADFALL PILE's point lay on CROUCH). */

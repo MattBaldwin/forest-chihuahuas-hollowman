@@ -1,6 +1,6 @@
 import { type Camera, Vector3 } from 'three';
 import { projectBounds, type ScreenRect } from '../../camera/prompt-place';
-import { RING_OUT, ringMeetsPlayer } from './target-marker';
+import { RING_OUTER, ringMeetsPlayer, type TargetOval } from './target-marker';
 
 /** A ground ring drawn on screen: its centre, and half its drawn width and height, CSS px. */
 export interface RingOnScreen {
@@ -11,17 +11,15 @@ export interface RingOnScreen {
 }
 
 const centre = new Vector3();
-const side = new Vector3();
-const near = new Vector3();
 
 /**
- * Where a ground ring round `b` (radius `b.radius`, drawn `RING_OUT` outside it) falls on a
- * `width` × `height` screen drawn by `camera`; null behind the camera. Its half width is the ring's
- * line to the camera's right of the centre (#296 round 7); its half height its front edge, toward
- * the camera on the ground (#296 round 10). Writes `out` and returns it. Presentation only.
+ * Where a ground ring round `b` (radius `b.radius`, its outer line `RING_OUTER` outside it) falls on a
+ * `width` × `height` screen drawn by `camera`; null behind the camera. The box of its outer line as
+ * drawn: `x`, `y` its middle, `rx`, `ry` half its width and height. Writes `out` and returns it.
+ * Presentation only.
  */
 export function projectGroundRing(
-  b: { x: number; y: number; z: number; radius: number },
+  b: { x: number; y: number; z: number; radius: number; oval?: TargetOval | undefined },
   camera: Camera,
   width: number,
   height: number,
@@ -29,26 +27,56 @@ export function projectGroundRing(
 ): RingOnScreen | null {
   centre.set(b.x, b.y, b.z).project(camera);
   if (centre.z > 1) return null; // behind the camera
-  out.x = ((centre.x + 1) / 2) * width;
-  out.y = ((1 - centre.y) / 2) * height;
-  const r = b.radius + RING_OUT;
-  side.setFromMatrixColumn(camera.matrixWorld, 0);
-  side.y = 0;
-  side
-    .normalize()
-    .multiplyScalar(r)
-    .add(centre.set(b.x, b.y, b.z));
-  side.project(camera);
-  out.rx = Math.abs(((side.x + 1) / 2) * width - out.x);
-  near.setFromMatrixColumn(camera.matrixWorld, 2);
-  near.y = 0;
-  if (near.lengthSq() < 1e-6) near.set(0, 0, 1);
-  near
-    .normalize()
-    .multiplyScalar(r)
-    .add(centre.set(b.x, b.y, b.z));
-  near.project(camera);
-  out.ry = Math.abs(((1 - near.y) / 2) * height - out.y);
+  // The box of its outline as drawn (#397 blind review of 6b8eaa8b, point 4): taken as its near
+  // half mirrored, a large ring close by reached ~40 px over its far side (perspective draws the
+  // far half smaller), and the label's tip pointed at empty ground over a fallen log.
+  return projectOval(
+    b,
+    b.oval ?? { dx: 1, dz: 0, along: b.radius, across: b.radius },
+    camera,
+    width,
+    height,
+    out,
+  );
+}
+
+/** Points round an oval ring sampled for its box on screen. */
+const OVAL_SAMPLES = 32;
+
+/**
+ * A ring (round, or an oval round a downed body) as drawn (`TargetMarker`): the box of its outer
+ * line on screen, with `x`, `y` that box's middle.
+ */
+function projectOval(
+  b: { x: number; y: number; z: number },
+  o: TargetOval,
+  camera: Camera,
+  width: number,
+  height: number,
+  out: RingOnScreen,
+): RingOnScreen | null {
+  let left = Infinity;
+  let right = -Infinity;
+  let top = Infinity;
+  let bottom = -Infinity;
+  for (let i = 0; i < OVAL_SAMPLES; i++) {
+    const a = (i / OVAL_SAMPLES) * Math.PI * 2;
+    const u = Math.cos(a) * (o.along + RING_OUTER);
+    const w = Math.sin(a) * (o.across + RING_OUTER);
+    centre.set(b.x + o.dx * u - o.dz * w, b.y, b.z + o.dz * u + o.dx * w).project(camera);
+    if (centre.z > 1) continue; // a point behind the camera
+    const sx = ((centre.x + 1) / 2) * width;
+    const sy = ((1 - centre.y) / 2) * height;
+    left = Math.min(left, sx);
+    right = Math.max(right, sx);
+    top = Math.min(top, sy);
+    bottom = Math.max(bottom, sy);
+  }
+  if (!Number.isFinite(left)) return null;
+  out.x = (left + right) / 2;
+  out.y = (top + bottom) / 2;
+  out.rx = (right - left) / 2;
+  out.ry = (bottom - top) / 2;
   return out;
 }
 

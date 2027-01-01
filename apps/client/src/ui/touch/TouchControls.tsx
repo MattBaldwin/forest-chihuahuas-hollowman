@@ -30,7 +30,6 @@ import {
   handIcon,
   stickHome,
   nameBesideUseWidth,
-  placeReviveName,
   placeUseName,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
@@ -68,6 +67,7 @@ import { useGameState } from '../../state/game-store';
 import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 import { FadePlaces } from '../../input/touch/fade-place';
+import { matesOnScreen } from '../../state/mates-on-screen';
 import { onABody, reviveBodies } from '../../state/revive-bodies';
 
 /**
@@ -260,7 +260,6 @@ export function TouchOverlay() {
   // A teammate to revive is named on the button itself (#397 rule 2): never beside it, where room
   // ran out upright and the name went.
   const useNameNow = useNameText(promptName, nameOnUse && !channeling && !reviving, where);
-  const reviveName = reviving ? promptName : null;
   const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -302,14 +301,27 @@ export function TouchOverlay() {
     const tick = () => {
       const armed = reviveArmedRef.current;
       const bodies = armed ? reviveBodies() : [];
+      // #397 blind review of 6b8eaa8b, point 2: the pink ring round the body too (BLOCK lay on it
+      // at full strength in 25 upright), and REVIVE itself, while on the body, only rim, hand and
+      // word: no solid disc over the teammate.
+      const ring = armed && bodies.length > 0 ? namedRingBox() : null;
+      const under = ring ? [...bodies, ring] : bodies;
       for (const [id, el] of buttonRefs.current) {
+        const box = el.getBoundingClientRect();
         const yields =
           armed &&
           id !== 'interact' &&
-          (bodies.length > 0
-            ? onABody(el.getBoundingClientRect(), bodies)
-            : yieldsToRevive(id, true));
+          (bodies.length > 0 ? onABody(box, under) : yieldsToRevive(id, true));
         mark(el, yields);
+        // Point 46: on a teammate standing there, half strength while nobody touches it.
+        const overMate = onABody(box, matesOnScreen());
+        if (overMate) {
+          if (el.dataset.overMate !== 'true') el.dataset.overMate = 'true';
+        } else if (el.dataset.overMate !== undefined) delete el.dataset.overMate;
+        const hollow = armed && id === 'interact' && onABody(box, bodies);
+        if (hollow) {
+          if (el.dataset.hollow !== 'true') el.dataset.hollow = 'true';
+        } else if (el.dataset.hollow !== undefined) delete el.dataset.hollow;
       }
       const base = baseRef.current;
       if (base) {
@@ -619,10 +631,6 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
-            {use && reviveName && (
-              // #397 rule 2: lit REVIVE always says whom, as its second line, on its rim.
-              <ReviveName>{reviveName}</ReviveName>
-            )}
             {use && channel && <UseProgress channel={channel} now={performance.now()} />}
             {CANT_BY_BUTTON[def.id] !== undefined && (
               <span className={styles.tiredWord} aria-hidden="true">
@@ -747,47 +755,6 @@ const STEM_SELECTOR = ['stem', 'badge']
   .join(', ');
 const STEM_CLEAR = 6;
 
-/**
- * The teammate a lit REVIVE is for (#397 rule 2), directly by the button where no other control
- * is (`placeReviveName`), measured each frame: the controls round Use change with the fight.
- */
-function ReviveName({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const button = el?.parentElement;
-    if (!el || !button) return;
-    let raf = 0;
-    let last = '';
-    const place = () => {
-      raf = requestAnimationFrame(place);
-      const b = button.getBoundingClientRect();
-      const others = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
-      )
-        .filter((o) => o !== button)
-        .map((o) => o.getBoundingClientRect());
-      const at = placeReviveName(b, { width: el.offsetWidth, height: el.offsetHeight }, others, {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-      const key = `${at.place} ${Math.round(at.box.left - b.left)} ${Math.round(at.box.top - b.top)}`;
-      if (key === last) return;
-      last = key;
-      el.dataset.place = at.place;
-      el.style.left = `${at.box.left - b.left}px`;
-      el.style.top = `${at.box.top - b.top}px`;
-    };
-    place();
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  return (
-    <span ref={ref} className={styles.reviveName} data-testid="touch-revive-name">
-      {children}
-    </span>
-  );
-}
-
 function UseName({
   children,
   leaving,
@@ -866,6 +833,19 @@ function UseName({
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');
+        // #397 blind review of 6b8eaa8b, point 8: with its thing in view ("Your pack" by TAKE, the
+        // pack's ring across the screen), the name points at the ring.
+        const pointer = el.querySelector<HTMLElement>('[data-part="pointer"]');
+        if (pointer) {
+          const aim =
+            ring && at.place !== 'NONE' ? useNamePointer(el.getBoundingClientRect(), ring) : null;
+          pointer.dataset.shown = aim ? 'true' : 'false';
+          if (aim) {
+            pointer.style.left = `${aim.left.toFixed(1)}px`;
+            pointer.style.top = `${aim.top.toFixed(1)}px`;
+            pointer.style.rotate = `${aim.angle.toFixed(3)}rad`;
+          }
+        }
       }
       raf = requestAnimationFrame(place);
     };
@@ -881,8 +861,37 @@ function UseName({
       style={{ maxWidth: max }}
     >
       {withWhere(children)}
+      <span
+        data-part="pointer"
+        className={styles.useNamePointer}
+        data-shown="false"
+        aria-hidden="true"
+      />
     </span>
   );
+}
+
+/**
+ * Where the Use name's pointer sits (#397 blind review of 6b8eaa8b, point 8): on the name's edge,
+ * where the line from its middle to the middle of its thing's ring leaves it, turned along that
+ * line. Px from the name's top left; null when the ring's middle lies inside the name.
+ */
+export function useNamePointer(
+  name: { left: number; top: number; right: number; bottom: number },
+  ring: { left: number; top: number; right: number; bottom: number },
+): { left: number; top: number; angle: number } | null {
+  const cx = (name.left + name.right) / 2;
+  const cy = (name.top + name.bottom) / 2;
+  const dx = (ring.left + ring.right) / 2 - cx;
+  const dy = (ring.top + ring.bottom) / 2 - cy;
+  const hw = (name.right - name.left) / 2;
+  const hh = (name.bottom - name.top) / 2;
+  const t = Math.min(
+    dx === 0 ? Infinity : hw / Math.abs(dx),
+    dy === 0 ? Infinity : hh / Math.abs(dy),
+  );
+  if (!(t < 1)) return null;
+  return { left: hw + dx * t, top: hh + dy * t, angle: Math.atan2(dy, dx) };
 }
 
 /**

@@ -60,6 +60,13 @@ import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false, transparent: true });
 /** Before the character's surfaces (0) and after ground decals (-2) in the see-through pass. */
 export const DEPTH_TWIN_ORDER = -1;
+/**
+ * A fallen body's twins instead (#397 blind review 1): solid, so they draw in the solid pass after
+ * the ground (0) and before what lies on it (`CONTACT_SHADOW_ORDER`, the downed and gather rings),
+ * which then never show where the faded body covers them.
+ */
+const DEPTH_ONLY_ON_GROUND = new MeshBasicMaterial({ colorWrite: false });
+export const GROUND_DEPTH_TWIN_ORDER = 1;
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -464,6 +471,25 @@ export class CharacterView {
   /** Depth-only twins of the opaque skinned parts, made the first time the character fades. */
   private depthTwins: SkinnedMesh[] | null = null;
 
+  /** Whether the twins hide what lies on the ground under the body (a fallen body, #397). */
+  private groundDepth = false;
+
+  /**
+   * A body lying on the ground, faded: its depth twins are drawn before the rings and shadows on
+   * the ground, so those never shine through it (#397 blind review 1). Standing bodies faded for
+   * the camera keep their see-through-pass twins, so what is behind them still shows.
+   */
+  setGroundDepth(on: boolean): void {
+    if (on === this.groundDepth) return;
+    this.groundDepth = on;
+    for (const twin of this.depthTwins ?? []) this.styleTwin(twin);
+  }
+
+  private styleTwin(twin: SkinnedMesh): void {
+    twin.material = this.groundDepth ? DEPTH_ONLY_ON_GROUND : DEPTH_ONLY;
+    twin.renderOrder = this.groundDepth ? GROUND_DEPTH_TWIN_ORDER : DEPTH_TWIN_ORDER;
+  }
+
   private showDepthTwins(on: boolean): void {
     if (!this.depthTwins) {
       if (!on) return;
@@ -488,7 +514,7 @@ export class CharacterView {
         twin.frustumCulled = mesh.frustumCulled;
         twin.castShadow = false;
         twin.receiveShadow = false;
-        twin.renderOrder = DEPTH_TWIN_ORDER;
+        this.styleTwin(twin);
         mesh.parent?.add(twin);
         return twin;
       });

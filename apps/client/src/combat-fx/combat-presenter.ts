@@ -1156,6 +1156,8 @@ export class CombatPresenter {
       const k = Math.min(1, Math.max(0, (body.t - FADE_DELAY) / FADE_SECONDS));
       const floor = fighter.revivable === true ? REVIVABLE_FADE_FLOOR : FADE_FLOOR;
       fighter.character.setOpacity(1 - (1 - floor) * k * k * (3 - 2 * k));
+      // Lying down: the ring round them never shows through the faded body (#397).
+      fighter.character.setGroundDepth?.(true);
     }
   }
 
@@ -1170,6 +1172,7 @@ export class CombatPresenter {
     for (const cap of this.caps.get(id) ?? []) cap.removeFromParent();
     this.caps.delete(id);
     fighter?.character?.unsever();
+    fighter?.character?.setGroundDepth?.(false);
     fighter?.character?.setOpacity(1);
   }
 

@@ -127,13 +127,7 @@ import { type GroundOval, type ScreenBox } from '../comms/ping-markers';
 import { DownedGroundRings, type DrawnBody, ringAxes } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
-import {
-  coveredLift,
-  easeLift,
-  LIFT_CLEAR,
-  type PlayerShape,
-  playerShape,
-} from '../camera/foe-mark-place';
+import { coveredLift, easeLift, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
@@ -141,6 +135,7 @@ import { placeTag, type TagKind } from '../camera/tag-place';
 import { downedTagAim } from '../camera/downed-aim';
 import {
   setPlayerBox,
+  namedRingBox,
   setNamedRingBox,
   setTagSpot,
   setFightQuiet,
@@ -148,6 +143,7 @@ import {
   setUseWhere,
   tagSize,
 } from '../state/tag-store';
+import { setMatesOnScreen } from '../state/mates-on-screen';
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
@@ -390,6 +386,8 @@ export function createGameScene({
   const standBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
   const standRects: ScreenRect[] = [];
   /** The characters standing (not the local player, not the downed), as drawn on screen. */
+  /** For each rect `standingOnScreen` gave last, whether it is a teammate (a player). */
+  const standingIsMate: boolean[] = [];
   const standingOnScreen = (width: number, height: number): ScreenRect[] => {
     const { localEntityId, entities } = gameStore.getState();
     const out: ScreenRect[] = [];
@@ -406,6 +404,7 @@ export function createGameScene({
       const rect = (standRects[i] ??= { left: 0, top: 0, right: 0, bottom: 0 });
       if (projectBounds(standBounds, camera.camera, width, height, rect)) {
         out.push(rect);
+        standingIsMate[i] = e.player !== undefined;
         i++;
       }
     }
@@ -421,7 +420,7 @@ export function createGameScene({
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
   const projectRing = (
-    b: { x: number; y: number; z: number; radius: number },
+    b: { x: number; y: number; z: number; radius: number; oval?: TargetOval | undefined },
     width: number,
     height: number,
   ) => projectGroundRing(b, camera.camera, width, height, ringAt);
@@ -510,7 +509,6 @@ export function createGameScene({
       x: spot.x,
       y: spot.y - foeLift,
       covered,
-      stem: Math.min(foeLift, LIFT_CLEAR - 2),
     });
   };
   /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
@@ -531,6 +529,12 @@ export function createGameScene({
       player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
     }
     setPlayerOnScreen(player);
+    // #397 blind review of 6b8eaa8b, point 46: teammates on their feet, for the controls over them.
+    setMatesOnScreen(
+      standingOnScreen(width, height)
+        .filter((_, i) => standingIsMate[i])
+        .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })),
+    );
     // In a fight (#397 blind review, rule 1): Use only while its thing is in the free part of
     // the picture, and then a quiet ring on it and no name; otherwise no button and no ring.
     if (quiet) {
@@ -605,7 +609,7 @@ export function createGameScene({
           ...bounds,
           x: body.x,
           z: body.z,
-          // Its drawn box (`projectRing`) as the circle round the oval.
+          // The circle round the oval, for what reads `radius`; `projectRing` draws the oval.
           radius: Math.max(oval.along, oval.across),
           shape: undefined,
           oval,
@@ -1540,6 +1544,20 @@ export function createGameScene({
               });
               if (fresh.get(itemId) === null) setTimeout(() => resolve(false), 120_000);
             }),
+          // The ring round the thing Use names, on screen (#397 blind review of 6b8eaa8b, point 2:
+          // controls on a downed teammate's ring give way).
+          __FCH_TAGS__: {
+            namedRingBox,
+            // The downed teammate's ring drawn or not (0 or 1), for the torso spec (#397 blind review
+            // of 6b8eaa8b, point 1: the same frame with and without it, to see it never shows
+            // through the body).
+            downedRingOpacity: (v: number) =>
+              scene.traverse((o) => {
+                if (o.name !== 'downed-ground-ring') return;
+                const m = (o as { material?: { opacity: number } }).material;
+                if (m) m.opacity = v;
+              }),
+          },
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
