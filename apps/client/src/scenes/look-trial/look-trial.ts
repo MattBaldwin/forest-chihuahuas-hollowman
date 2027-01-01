@@ -493,7 +493,8 @@ export class LookTrial {
       // The tower is too big to vanish: it melts where the camera touches it.
       // Nor does a chair with someone in it: they would be left sitting on air.
       // Marked before the scatter gets them: it draws copies of what a shape has by then.
-      if (!s.glass && !taken) this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth));
+      if (!s.glass && !taken)
+        this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth, size));
       // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
       // would each need two shader programs.
       for (const [geometry, plain, dark, m] of [
@@ -948,20 +949,19 @@ export class LookTrial {
   private readonly mounds: Mound[] = [];
   private readonly glances = new Glances();
   private readonly openings = new Openings();
-  private isBig({ size }: Placed, hold: Hold): boolean {
-    return hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
-  }
   private hold(at: Placed, hold: Hold, head?: readonly [number, number, number]): void {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
-    // Over a tent the camera looks, and it never goes.
-    if (!this.isBig(at, hold)) this.openings.prop(at, y, hold, head);
+    // Over a tent the camera looks; it only goes in a fight, where the camera does not rise.
+    if (!isBig(at.size, hold)) this.openings.prop(at, y, hold, head);
     else {
-      if (hold[1] * at.size < LOOKS_OVER) this.mounds.push(moundOf(at, y, hold));
-      else this.openings.big(at, y, hold);
+      if (hold[1] * at.size < LOOKS_OVER) {
+        this.mounds.push(moundOf(at, y, hold));
+        this.openings.tent(at, y, hold);
+      } else this.openings.big(at, y, hold);
     }
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
-      const off = this.isBig(at, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
+      const off = isBig(at.size, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
       this.slabs.push({
         ...at,
         w: hold[0] * at.size + off,
@@ -2080,6 +2080,7 @@ export class LookTrial {
     lower = 0,
   ): void {
     this.openings.lower = lower;
+    this.openings.still = !this.calm;
     this.air?.seen(camera.position);
     if (!PLAYABLE_BUILD) this.stalker.update(T.ltDay.value, camera, T.ltSunDir.value);
     const { x, z } = camera.position;
@@ -2265,8 +2266,17 @@ function halfAcross(camera: Camera): number | undefined {
 /** So far off (m), the light's view holds every tree whose shadow comes near, to its top. */
 const SUN_AWAY = 110;
 
+/** A tent or hut: it would hide a player from the waist up. */
+const isBig = (size: number, hold: Hold) =>
+  hold[1] * size > 1.15 && Math.min(hold[0], hold[2]) * size > 0.6;
+/** Marks what throws its whole shadow even while it is gone (`dappledDepth`). */
+const STAYS_SHADY = 2;
 /** Marks parts of one thing to go as a whole near the camera, and returns its box (`Openings`). */
-function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeometry): Hold {
+function whole(
+  parts: readonly (BufferGeometry | undefined)[],
+  body?: BufferGeometry,
+  size = 1,
+): Hold {
   const box = new Box3();
   const shapes = parts.filter((g) => g !== undefined);
   // Its body alone where it has one: guy ropes reach metres past a tent.
@@ -2276,7 +2286,9 @@ function whole(parts: readonly (BufferGeometry | undefined)[], body?: BufferGeom
   }
   const half = (a: number, z: number) => Math.max(Math.abs(a), Math.abs(z));
   const hold: Hold = [half(box.min.x, box.max.x), box.max.y, half(box.min.z, box.max.z)];
-  for (const g of shapes) solid(g);
+  // A tent only goes for the camera: its shade stays on the grass.
+  const tent = isBig(size, hold) && hold[1] * size < LOOKS_OVER;
+  for (const g of shapes) solid(g, tent ? STAYS_SHADY : 1);
   return hold;
 }
 /** Marks a shape to go as a whole, and to throw a shadow without gaps (-1: with a leaf's own). */

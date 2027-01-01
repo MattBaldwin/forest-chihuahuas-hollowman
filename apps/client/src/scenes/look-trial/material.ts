@@ -1386,7 +1386,7 @@ if ( vLtKeep >= 0.0 ) outgoingLight *= vLtKeep * vLtKeep; // so bright that a tr
 /**
  * The shadow of leaves: the crown's cards, with gaps that line up through the whole crown along the
  * light, so sun and moon reach the ground in pools instead of one flat shade. With `aHold` set it is
- * the plain shadow of something solid. Either fades with what throws it (`Openings`).
+ * the plain shadow of something solid. Either fades with what throws it (`Openings`), but for a tent's.
  */
 export function dappledDepth(leaves: Texture): MeshDepthMaterial {
   const m = new MeshDepthMaterial({
@@ -1425,7 +1425,8 @@ varying vec2 vGap; varying vec2 vWhole; attribute float aHold; uniform vec3 ltSu
   // A leaf right at the lens would put out most of a flashlight as someone walks by.
   if ( aHold < -0.5 && isPerspectiveMatrix( projectionMatrix ) )
     ltThere = min( ltThere, smoothstep( 0.7, 1.7, - mvPosition.z ) );
-  vWhole = vec2( aHold, min( ltKeep( ltFrom[ 3 ].xyz ), ltThere ) );
+  // A tent that goes for the camera in a fight leaves its shade where it was.
+  vWhole = vec2( aHold, min( aHold > 1.5 ? 1.0 : ltKeep( ltFrom[ 3 ].xyz ), ltThere ) );
   vGap = ltAt.xz - ltSunDir.xz / ltSunDir.y * ltAt.y;`,
       );
     shader.fragmentShader = shader.fragmentShader
