@@ -75,7 +75,10 @@ function jump(rate: number, speed: number, crate: number, lamp?: 'lit' | 'off'):
     // (The flashlight's hold raises it in the game.)
     if (lamp === 'lit')
       for (const carry of (bone('Carriage') as Carriage).carries.slice(0, 1)) carry.lifted = 1;
-    view.update({ mode: airborne ? 'AIRBORNE' : 'GROUND', speed, action: 'NONE' } as never, dt);
+    // (Its speed up is what tells a jump from stepping off something, #483.)
+    const vy = airborne ? 6.5 - 20 * (t - took) : 0;
+    const mode = airborne ? 'AIRBORNE' : 'GROUND';
+    view.update({ mode, speed, vy, action: 'NONE' } as never, dt);
     root.updateMatrixWorld(true);
     const middle = at('Hips');
     seen.push({
