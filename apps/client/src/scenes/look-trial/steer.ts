@@ -5,6 +5,10 @@ export interface Post {
   r: number;
   /** Its height. */
   h: number;
+  /** Its drawn shape stops whoever walks up to it, not this (`Standing`). */
+  shaped?: true;
+  /** A trunk, this thick to its bark (m): `r` keeps what is laid round it off its roots. */
+  bark?: number;
 }
 
 /** The same with corners, a tent or a log: half its width and half its depth, turned by `yaw`. */
@@ -15,6 +19,7 @@ export interface Slab {
   w: number;
   d: number;
   h: number;
+  shaped?: true;
 }
 
 /** Where the forest is deep enough to walk in: an oval round the trail, ending before the tower. */

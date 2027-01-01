@@ -8,6 +8,7 @@ import {
   Vector3,
 } from 'three';
 import { aimBone, setWorldRotation, solveTwoBone } from './ik';
+import { standingHeight } from './standing-height';
 
 /**
  * Ground contact for a skinned character (#198): each frame, after the mixer has posed it, the
@@ -171,6 +172,8 @@ export class GroundContact {
   offset = 0;
   /** The lowest sole's height as last posed, the offset taken out, flight included. */
   private lowest = Infinity;
+  /** How much higher than the terrain what it stands on is (metres, #483). */
+  private rise = 0;
   private readonly feet: Object3D[];
   private readonly points: readonly (readonly [Vector3, Vector3])[];
   private readonly m = new Matrix4();
@@ -237,7 +240,7 @@ export class GroundContact {
       const pair = this.points[f]!;
       for (let k = 0; k < 2; k++) {
         const p = this.p.copy(pair[k]!).applyMatrix4(this.m);
-        const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
+        const ground = groundAt ? groundAt(p.x, p.z) + this.rise : this.base.y;
         const h = p.y - this.offset - ground;
         if (h < gap) gap = h;
         const above = p.y - this.offset - this.base.y;
@@ -283,7 +286,7 @@ export class GroundContact {
       const sign = f === 0 ? 0.5 : -0.5;
       for (const point of this.points[f]!) {
         const p = this.p.copy(point).applyMatrix4(this.m);
-        const ground = groundAt ? groundAt(p.x, p.z) : this.base.y;
+        const ground = groundAt ? groundAt(p.x, p.z) + this.rise : this.base.y;
         low = Math.min(low, p.y - ground);
         cx += p.x;
         cz += p.z;
@@ -306,7 +309,7 @@ export class GroundContact {
     out.slopeZ = groundAt
       ? (groundAt(out.x, out.z + reach) - groundAt(out.x, out.z - reach)) / (2 * reach)
       : 0;
-    out.ground = groundAt ? groundAt(out.x, out.z) : this.base.y;
+    out.ground = groundAt ? groundAt(out.x, out.z) + this.rise : this.base.y;
     out.height = airborne ? low : Math.min(0, low);
     out.apart = 0; // whoever draws shades of its own under its feet says so itself
     return out;
@@ -331,7 +334,12 @@ export class GroundContact {
   ): void {
     let target = Math.min(GROUND_REACH.up, Math.max(-GROUND_REACH.down, rests));
     let sunk = false;
+    this.rise = 0;
     if (grounded) {
+      if (groundAt && model.parent) {
+        this.worldOf(model.parent, this.m);
+        this.rise = standingHeight(this.base.setFromMatrixPosition(this.m), groundAt);
+      }
       const gap = this.gap(model, groundAt, keepFlight);
       sunk = this.lowest + this.offset < 0;
       // NaN (no ground there yet) or no feet: stay at the sim's height.
@@ -361,7 +369,7 @@ export class GroundContact {
       let height = Infinity;
       for (let k = 0; k < 2; k++) {
         const p = this.p.copy(this.points[f]![k]!).applyMatrix4(this.m);
-        height = Math.min(height, p.y - groundAt(p.x, p.z));
+        height = Math.min(height, p.y - groundAt(p.x, p.z) - this.rise);
       }
       // NaN: no ground there yet.
       if (!(height > FOOT_DOWN)) continue;

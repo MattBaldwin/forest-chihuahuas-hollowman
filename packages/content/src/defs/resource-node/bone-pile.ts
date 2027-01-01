@@ -10,6 +10,7 @@ export default ResourceNodeType.define({
   color: '#f0e9d8',
   colorAlt: '#b9a988',
   colorAccent: '#6e5a44',
+  body: { shape: 'MOUND', length: 0.7, width: 0.45, height: 0.12 },
   gatherSeconds: 2.5,
   uses: 2,
   yields: [

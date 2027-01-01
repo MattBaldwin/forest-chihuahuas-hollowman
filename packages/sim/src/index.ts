@@ -190,6 +190,7 @@ export {
   type ResourceNodeView,
   type ResourceNodes,
 } from './gathering/resource-nodes';
+export { createNodeBodies, nodeBody, type NodeBodies } from './gathering/node-bodies';
 export { createWorldItemPickup } from './gathering/world-items';
 export { DEFAULT_LOOT, type LootConfig } from './loot/config';
 export { createLootRoller, type LootContext, type LootDrop, type LootRoller } from './loot/roll';

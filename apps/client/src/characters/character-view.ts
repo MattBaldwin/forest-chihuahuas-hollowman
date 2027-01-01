@@ -85,6 +85,7 @@ import { ClawReach } from './claw-reach';
 import { CutThrough } from './cut-through';
 import { StickReach } from './stick-reach';
 import { StickStop } from './stick-stop';
+import { StepDown } from './step-down';
 import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 
 /**
@@ -306,6 +307,7 @@ export class CharacterView {
   private readonly tuning: LocomotionTuning;
   private readonly model: Object3D;
   private wasAirborne = false;
+  private readonly stepDown = new StepDown();
   /** The movement mode this view was last drawn with (null before the first frame). */
   private drawnMode: LocomotionInput['mode'] | null = null;
   /** Whether the pose drawn last frame has a foot planted by its gait cycle (`planted`). */
@@ -1215,6 +1217,7 @@ export class CharacterView {
   }
 
   update(input: LocomotionInput, dt: number): void {
+    input = this.stepDown.drawn(input, dt);
     // Hit-stop: the pose holds; weights and clips resume where they were.
     const real = dt;
     this.sincePause += dt;

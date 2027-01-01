@@ -32,6 +32,13 @@ export interface WorldStamp {
     halfDepth: number,
     height: number,
   ])[];
+  /**
+   * Things with a shape of their own (#483). A model is one or more convex pieces, each a list of
+   * points: x, y and z in turn, metres from where it stands. `placed` puts models up: which one,
+   * x, z, turn and size.
+   */
+  models?: readonly (readonly (readonly number[])[])[];
+  placed?: readonly (readonly [model: number, x: number, z: number, yaw: number, size: number])[];
   /** The part of it that can be reached (`WorldData.bounds`): all else is out of bounds. */
   bounds?: { x: number; z: number; rx: number; rz: number };
   /** Resource nodes. */
@@ -109,6 +116,13 @@ export function stampWorld(world: WorldData, stamp: WorldStamp): WorldData {
     position: { x, y: ground(x, z) + (h - SUNK) / 2, z },
     rotation: { x: 0, y: detSin(yaw / 2), z: 0, w: detCos(yaw / 2) },
   }));
+  for (const [model, x, z, yaw, size] of stamp.placed ?? [])
+    for (const piece of stamp.models?.[model] ?? [])
+      solids.push({
+        shape: { type: 'HULL', points: piece.map((v) => v * size) },
+        position: { x, y: ground(x, z), z },
+        rotation: { x: 0, y: detSin(yaw / 2), z: 0, w: detCos(yaw / 2) },
+      });
   const post = (x: number, z: number, radius: number, height: number) => ({
     x,
     y: ground(x, z) - SUNK,
