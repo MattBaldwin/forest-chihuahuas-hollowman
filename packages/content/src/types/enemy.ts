@@ -249,7 +249,7 @@ const EnemyType = defineContentType(
         rush: ref('sound').optional(),
         /**
          * One that answers another of its pack (`RUSH_STARTED.answer`) screams this much lower in
-         * level, and breaks off after so many seconds (#492).
+         * level, and no longer than so many seconds (#492).
          */
         rushAnswer: z
           .object({

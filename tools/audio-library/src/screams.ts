@@ -1,19 +1,30 @@
 /**
- * What a Hollowed screams as it starts to run at someone (#492): campers' voices gone wrong. A
- * man's scream drawn down a little, a second throat tearing over it, and under both the same
- * scream an octave lower. All of it is recorded people; what is done to them is pitch, tremor and
- * a little of the forest's echo (`dsp.ts`). Six takes, each from other screams, each starting at
- * once and over within two seconds. `pnpm audio:build` makes them.
+ * What a Hollowed screams as it starts to run at someone (#492): a breath drawn in by campers'
+ * voices gone wrong. Most of it runs backwards; it rises all the way, in pitch and in strength, and
+ * is cut off. (The owner chose it of three.) All of it is recorded people; what is done to them is
+ * direction, pitch, tremor and a little of the forest's echo (`dsp.ts`). Six takes of different
+ * lengths, each from other screams: a long run needs a long one, and a short run comes into it later
+ * (`rush-screams.ts` in the client). `pnpm audio:build` makes them.
  */
-import { dense, RATE, shaped, sum, type Peak, type Samples } from './dsp';
+import { dense, RATE, shaped, type Samples } from './dsp';
 import type { SourceKey } from './library';
 
-/** Part of a recording: where it begins and ends (s), and its pitch at either end of that. */
+/** Part of a recording, and what becomes of it. */
 export interface Throat {
   source: SourceKey;
+  /** Where it begins and ends, s. */
   from: number;
   to: number;
+  /** Its pitch at the start and at the end of what is heard. */
   pitch: readonly [from: number, to: number];
+  /** It runs backwards. */
+  back?: boolean;
+  /** It is over this long before the cut, s. */
+  before?: number;
+  db?: number;
+  /** It trembles about so many times a second. */
+  trembles?: number;
+  low?: number;
 }
 
 export interface Scream {
@@ -21,9 +32,9 @@ export interface Scream {
   name: string;
   category: 'creature';
   description: string;
-  /** The scream itself, and what tears over it. */
-  voice: Throat;
-  over: Throat;
+  throats: readonly Throat[];
+  /** From its start to the cut, s. */
+  seconds: number;
   /** Seeds the wavering of its tremor. */
   seed: number;
   channels: 1;
@@ -34,38 +45,66 @@ export interface Scream {
 const scream = (
   take: string,
   seed: number,
-  voice: readonly [from: number, to: number, pitch: number, falls: number],
-  over: readonly [source: SourceKey, from: number, to: number, pitch: number, falls: number],
+  seconds: number,
+  throats: readonly Throat[],
 ): Scream => ({
   name: `rush-scream-${take}`,
   category: 'creature',
-  description: 'A Hollowed starts to run at someone: a human scream gone wrong',
-  voice: {
-    source: 'manScreaming',
-    from: voice[0],
-    to: voice[1],
-    pitch: [voice[2], voice[3]],
-  },
-  over: { source: over[0], from: over[1], to: over[2], pitch: [over[3], over[4]] },
+  description: 'A Hollowed runs at someone: a breath drawn in, rising until it is cut off',
+  throats,
+  seconds,
   seed,
   channels: 1,
-  opus: 30,
+  opus: 16,
 });
 
-/** The first is the one the owner heard on its page. */
+const back = true;
+/** The first is the one the owner chose. */
 export const SCREAMS: readonly Scream[] = [
-  scream('a', 1, [14.93, 16.28, 0.9, 0.84], ['womanScreaming', 4.47, 5.8, 0.94, 0.86]),
-  scream('b', 2, [10.34, 11.66, 0.88, 0.8], ['loudScream', 1.02, 1.97, 0.86, 0.78]),
-  scream('c', 3, [5.17, 6.5, 0.95, 0.86], ['womanScreaming', 1.2, 1.97, 0.84, 0.72]),
-  scream('d', 4, [24.5, 25.6, 0.82, 0.78], ['hystericalScream', 10.28, 11.3, 0.78, 0.7]),
-  scream('e', 5, [19.2, 20.2, 0.86, 0.72], ['hystericalScream', 7.33, 8.16, 0.72, 0.64]),
-  scream('f', 6, [1.1, 2.5, 0.93, 0.9], ['womanScreaming', 4.49, 5.8, 0.82, 0.94]),
+  scream('a', 1, 1.78, [
+    { source: 'horrorShrieks', from: 0.3, to: 2.1, pitch: [0.8, 1.22], back },
+    { source: 'chokedBreath', from: 0.1, to: 2, pitch: [0.95, 1.2], db: -2, trembles: 52 },
+    { source: 'womanScreaming', from: 4.49, to: 5.8, pitch: [0.6, 1], back, db: -6, low: 200 },
+  ]),
+  scream('b', 2, 2.4, [
+    { source: 'horrorShrieks', from: 5.4, to: 7.5, pitch: [0.72, 1.06], back },
+    { source: 'chokedBreath', from: 0.5, to: 3.3, pitch: [0.86, 1.22], db: -2, trembles: 46 },
+    { source: 'womanScreaming', from: 1.2, to: 2.05, pitch: [0.52, 0.9], back, db: -6, low: 200 },
+  ]),
+  scream('c', 3, 2.9, [
+    { source: 'loudScream', from: 1.03, to: 2, pitch: [0.44, 0.92], back },
+    {
+      source: 'hystericalScream',
+      from: 7.33,
+      to: 8.16,
+      pitch: [0.38, 0.56],
+      back,
+      before: 1,
+      db: -2,
+    },
+    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.88, 1.24], trembles: 57 },
+  ]),
+  scream('d', 4, 3.4, [
+    { source: 'horrorShrieks', from: 1.1, to: 3.2, pitch: [0.62, 1.12], back },
+    { source: 'womanScreaming', from: 4.49, to: 5.7, pitch: [0.44, 0.66], back, before: 2, db: -2 },
+    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.74, 1.08], db: -3, trembles: 41 },
+  ]),
+  scream('e', 5, 4, [
+    { source: 'hystericalScream', from: 10.36, to: 11.35, pitch: [0.46, 0.84], back },
+    { source: 'horrorShrieks', from: 4.45, to: 6.3, pitch: [0.5, 0.78], back, before: 1.4, db: -2 },
+    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.6, 0.96], db: -3, trembles: 49 },
+  ]),
+  scream('f', 6, 4.2, [
+    { source: 'womanScreaming', from: 1.17, to: 2.1, pitch: [0.42, 0.88], back },
+    { source: 'horrorShrieks', from: 0.6, to: 2.9, pitch: [0.56, 0.74], back, before: 1.1, db: -2 },
+    { source: 'chokedBreath', from: 0.1, to: 3.3, pitch: [0.56, 0.9], db: -2, trembles: 55 },
+  ]),
 ];
 
 /** As loud as this at its loudest: 150 ms of it above 200 Hz, about what a phone gives of it (dB). */
-export const SCREAM_DB = -7.5;
-/** It is over by then (s): the sim counts a scream as sounding for two (`rush-voice.ts`). */
-export const LONGEST = 1.95;
+export const SCREAM_DB = -8;
+/** What is left of it after the cut: the trees' answer (s, `ECHO` in the client's `rush-screams.ts`). */
+export const ECHO = 0.35;
 
 function seeded(seed: number): () => number {
   let s = seed * 7919;
@@ -97,29 +136,23 @@ export function loudest(x: Samples): number {
   return 20 * Math.log10(loudness(shaped(long, 200), 150).reduce((m, v) => Math.max(m, v), 1e-9));
 }
 
-interface Piece {
-  low?: number;
-  high?: number;
-  peaks?: readonly Peak[];
-  db?: number;
-  /** Its pitch against the throat's own. */
-  times?: number;
-}
-
 /** One throat, its pitch sliding from end to end, brought to one level. */
-function piece(recording: Samples, throat: Throat, { low = 120, high = 9000, ...p }: Piece) {
-  const x = recording.slice(Math.trunc(throat.from * RATE), Math.trunc(throat.to * RATE));
-  const [a, b] = [throat.pitch[0] * (p.times ?? 1), throat.pitch[1] * (p.times ?? 1)];
+function piece(recording: Samples, t: Throat): Samples {
+  const x = recording.slice(Math.trunc(t.from * RATE), Math.trunc(t.to * RATE));
+  if (t.back) x.reverse();
+  const [a, b] = t.pitch;
   const n = Math.trunc((2 * x.length) / (a + b));
   const out: number[] = [];
   for (let i = 0, at = 0; i <= n && at < x.length - 1; i++, at += a + ((b - a) * i) / n) {
     const j = Math.trunc(at);
     out.push(x[j]! + (x[j + 1]! - x[j]!) * (at - j));
   }
-  const y = shaped(Float64Array.from(out), low, high, p.peaks);
+  const y = shaped(Float64Array.from(out), t.low ?? 250, 9000);
   const level = loudness(y, 40).sort();
-  const gain = 10 ** ((p.db ?? 0) / 20) / (level[Math.trunc(level.length * 0.95)]! + 1e-9);
-  const [comes, goes] = [0.004 * RATE, 0.08 * RATE];
+  const gain = 10 ** ((t.db ?? 0) / 20) / (level[Math.trunc(level.length * 0.9)]! + 1e-9);
+  // (It comes in over a while where another is at it already, and is cut off.)
+  const comes = (t.before === undefined ? 0.004 : 0.25) * RATE;
+  const goes = (t.before ? 0.5 : 0.08) * RATE;
   return y.map((v, i) => {
     const left = Math.min(1, (y.length - 1 - i) / goes);
     return v * gain * Math.min(1, i / comes) * Math.sin((left * Math.PI) / 2) ** 2;
@@ -156,42 +189,37 @@ function echoed(x: Samples, random: () => number): Samples {
   return out;
 }
 
+/**
+ * How strong it is so long before the cut (s). Far off at the start of a long run it needs more than
+ * close by at the start of a short one, which is where its last two seconds are heard.
+ */
+const RISES = [
+  [-4.2, 0.85],
+  [-2.4, 0.62],
+  [-1.55, 0.48],
+  [-0.12, 1],
+  [0, 1],
+] as const;
+
+const GIVEN_BACK = 0.3;
+
 export function makeScream(s: Scream, recording: (source: SourceKey) => Samples): Samples {
   const random = seeded(s.seed);
-  const voice = recording(s.voice.source);
-  const over = { low: 300, db: -4 };
-  const under = piece(voice, s.voice, { times: 0.55, high: 1800, db: -9 });
-  const lower = [
-    [0, 1],
-    [1.2, 1],
-    [1.45, 0],
-  ] as const;
-  const mixed = sum([
-    piece(voice, s.voice, { peaks: [[1400, 4, 0.8]] }),
-    trembling(piece(recording(s.over.source), s.over, over), 64, 0.55, random),
-    trembling(
-      under.map((v, i) => v * ramp(i / RATE, lower)),
-      38,
-      0.6,
-      random,
-    ),
-  ]);
-  // (At full cry at once, and given out at the end.)
-  const cry = [
-    [0, 0.8],
-    [0.12, 1],
-    [1.1, 1],
-    [1.6, 0.55],
-  ] as const;
-  const x = echoed(
-    dense(
-      mixed.map((v, i) => v * ramp(i / RATE, cry)),
-      1.8,
-    ),
-    random,
-  );
-  const n = Math.min(x.length, Math.trunc(LONGEST * RATE));
-  const out = x.slice(0, n).map((v, i) => v * Math.min(1, (n - 1 - i) / (0.3 * RATE)));
+  const n = Math.round(s.seconds * RATE);
+  const mixed = new Float64Array(n);
+  for (const t of s.throats) {
+    const one = piece(recording(t.source), t);
+    const x = t.trembles ? trembling(one, t.trembles, 0.5, random) : one;
+    // All of them end at the cut, or so long before it.
+    const at = n - x.length - Math.round((t.before ?? 0) * RATE);
+    for (let i = Math.max(0, -at); i < x.length; i++) mixed[at + i]! += x[i]!;
+  }
+  const comes = 0.004 * RATE;
+  const risen = mixed.map((v, i) => v * Math.min(1, i / comes) * ramp((i - n) / RATE, RISES));
+  // (Making it dense takes half of that away again; a little of it is given back.)
+  const pressed = dense(risen, 1.6).map((v, i) => v * ramp((i - n) / RATE, RISES) ** GIVEN_BACK);
+  const whole = echoed(pressed, random).slice(0, n + Math.round(ECHO * RATE));
+  const out = whole.map((v, i) => v * Math.min(1, (whole.length - 1 - i) / (0.2 * RATE)));
   const gain = 10 ** ((SCREAM_DB - loudest(out)) / 20);
   return out.map((v) => v * gain);
 }

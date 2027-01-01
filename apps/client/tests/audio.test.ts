@@ -31,6 +31,7 @@ import {
   musicStateFor,
 } from '../src/audio/music';
 import { installAudioUnlock, UNLOCK_EVENTS } from '../src/audio/unlock';
+import { ECHO } from '../src/audio/rush-screams';
 import { playCue } from '../src/audio/cues';
 import { pickVariation } from '../src/audio/variation';
 import { LoopVoice, playOneShot } from '../src/audio/voices';
@@ -500,6 +501,12 @@ describe('game audio bridge (#75)', () => {
   beforeEach(() => {
     shown = true;
     ctx = new FakeAudioContext();
+    // (The screams as long as they are in `tools/audio-library`.)
+    const takes = { a: 2.13, b: 2.75, c: 3.25, d: 3.75, e: 4.35, f: 4.55 } as Record<
+      string,
+      number
+    >;
+    ctx.lasts = (url) => takes[/rush-scream-(\w)/.exec(url)?.[1] ?? ''] ?? 30.02;
     ctx.setState('running');
     engine = engineWith(ctx);
     store = createStore<ClientGameState>()(() => ({
@@ -730,7 +737,7 @@ describe('game audio bridge (#75)', () => {
       const rates: Record<number, number[]> = { 7: [], 8: [] };
       for (let i = 0; i < 40; i++) {
         const id = 7 + (i % 2);
-        await say({ ...rush(id), tick: 10 + i } as SimEvent);
+        await say({ ...rush(id, false, 0, -4), tick: 10 + i } as SimEvent);
         const scream = screams().at(-1)!;
         rates[id]!.push(scream.playbackRate.value);
         scream.end();
@@ -750,10 +757,71 @@ describe('game audio bridge (#75)', () => {
       await say(rush(8, true), rush(9, true), rush(10, true));
       expect(screams()).toHaveLength(3);
       const [lead, answer] = screams();
-      expect(level(answer!).value / level(lead!).value).toBeCloseTo(10 ** (-5 / 20), 1);
-      for (let t = 0; t < 1.2; t += 1 / 30) audio.update(1 / 30);
-      expect(lead!.stopped).toBe(false);
-      expect(answer!.stopped).toBe(true);
+      const loud = (s: FakeSource) => level(s).ramp?.[0] ?? level(s).value;
+      expect(loud(answer!) / loud(lead!)).toBeCloseTo(10 ** (-5 / 20), 1);
+      const left = (s: FakeSource) => s.buffer!.duration - ECHO - s.started![1]!;
+      expect(left(answer!)).toBeLessThan(1.3);
+      expect(left(lead!)).toBeGreaterThan(3);
+      // One that leads is always heard: the oldest makes room.
+      await say(rush(10));
+      expect(screams()).toHaveLength(4);
+      expect(lead!.stopped).toBe(true);
+      expect(answer!.stopped).toBe(false);
+    });
+
+    /** Runs at who listens from `z`, strikes, and lands the blow; each scream's cut against that, s. */
+    const runs = async (z: number, rate: number) => {
+      const dt = 1 / rate;
+      stands(7, 0, z);
+      const before = screams().length;
+      await say(rush(7, false, 0, z));
+      const scream = screams()[before]!;
+      let at = scream.started![1]!;
+      let cut = -1;
+      const arrives = (Math.abs(z) - 1.3) / 5.6 + 0.2;
+      const lands = arrives + 0.6;
+      for (let t = 0, struck = false; t < lands; t += dt) {
+        if (t > arrives && !struck) {
+          struck = true;
+          await say({
+            type: 'ATTACK_STARTED',
+            tick: 9,
+            entityId: 7,
+            attack: 'HEAVY',
+            windupMs: 600,
+            activeMs: 100,
+            recoveryMs: 300,
+          } as SimEvent);
+        }
+        stands(7, 0, -Math.max(1.3, Math.abs(z) - 5.6 * Math.max(0, t - 0.2)));
+        audio.update(dt);
+        at += dt * scream.playbackRate.value;
+        if (cut < 0 && at >= scream.buffer!.duration - ECHO) cut = t + dt;
+      }
+      expect(scream.stopped).toBe(false);
+      await say({ type: 'ENTITY_DAMAGED', tick: 12, entityId: 1, sourceId: 7, amount: 4 });
+      expect(scream.stopped).toBe(true);
+      scream.end();
+      return lands - (cut < 0 ? lands : cut);
+    };
+
+    it.each([60, 30, 20, 10])(
+      'is cut off as the blow lands, however long the run: %i a second',
+      async (rate) => {
+        for (const z of [-4, -7, -10, -14, -18, -21, -25])
+          for (let n = 0; n < 3; n++) {
+            const early = await runs(z, rate);
+            expect(early, `from ${-z} m`).toBeLessThan(0.35);
+          }
+      },
+    );
+
+    it('comes into its recording without a click when the run is short', async () => {
+      stands(7, 0, -6);
+      await say(rush(7, false, 0, -6));
+      const scream = screams().at(-1)!;
+      expect(scream.started![1]).toBeGreaterThan(0.3);
+      expect(level(scream).ramp).toEqual([expect.any(Number), 0.012]);
     });
 
     it.each(['ENTITY_DEFEATED', 'ENTITY_STAGGERED'] as const)('breaks off at %s', async (type) => {
@@ -776,7 +844,7 @@ describe('game audio bridge (#75)', () => {
       expect(scream!.playbackRate.value).toBe(0);
       store.setState({ paused: false });
       audio.update(1 / 30);
-      expect(scream!.playbackRate.value).toBe(rate);
+      expect(scream!.playbackRate.value).toBeGreaterThan(0.8 * rate);
       expect(scream!.stopped).toBe(false);
       const entities = { ...store.getState().entities };
       delete entities[7];

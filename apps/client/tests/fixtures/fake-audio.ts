@@ -141,6 +141,8 @@ export class FakeAudioContext {
   decoded: string[] = [];
   /** Refs (by URL substring) whose decode fails. */
   failDecode: (bytes: ArrayBuffer) => boolean = () => false;
+  /** How long a recording is, by its URL (s). */
+  lasts: (url: string) => number = () => 30.02;
   private listeners = new Set<() => void>();
   resumeCalls = 0;
   /** Whether `resume()` succeeds (iOS: only inside a gesture; the test decides). */
@@ -168,7 +170,7 @@ export class FakeAudioContext {
     if (this.failDecode(bytes)) throw new Error('decode failed');
     const url = new TextDecoder().decode(bytes);
     this.decoded.push(url);
-    return { duration: 30.02, url };
+    return { duration: this.lasts(url), url };
   }
   async resume(): Promise<void> {
     this.resumeCalls++;

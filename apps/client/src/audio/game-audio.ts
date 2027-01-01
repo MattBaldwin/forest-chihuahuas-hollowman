@@ -422,7 +422,7 @@ export class GameAudio {
       const e = events[i]!;
       if (isLocalCombat(e, state.localEntityId)) this.lastCombatAt = this.clock;
       this.voiceOf(e, state);
-      if (this.engine.running) this.screams.hear(e, state.localEntityId);
+      if (this.engine.running) this.screams.hear(e, state);
     }
     this.lastEvent = events.at(-1) ?? null;
   }

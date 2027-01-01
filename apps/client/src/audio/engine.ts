@@ -57,6 +57,8 @@ interface BufferSlot {
   promise: Promise<AudioBuffer>;
   /** Loaded and decoded. */
   ready: boolean;
+  /** How long it is, once it is here. */
+  seconds?: number;
   refs: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
@@ -217,11 +219,19 @@ export class AudioEngine {
     }
     const fresh: BufferSlot = { refs: 1, timer: null, ready: false, promise: this.load(ref) };
     fresh.promise.then(
-      () => (fresh.ready = true),
+      (buffer) => {
+        fresh.ready = true;
+        fresh.seconds = buffer.duration;
+      },
       () => this.buffers.delete(ref),
     );
     this.buffers.set(ref, fresh);
     return fresh.promise;
+  }
+
+  /** How long a recording is, if it is here (s). */
+  seconds(ref: string): number | null {
+    return this.buffers.get(ref)?.seconds ?? null;
   }
 
   /** Whether a recording would sound at once. */
