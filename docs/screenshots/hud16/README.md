@@ -2,6 +2,23 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The full set again, from `e9d2993c` (supervisor, p13)
+
+**Frames:** every picture at the top of this folder was shot anew from `e9d2993c` (`3f6339c4` after it changes only a test and formatting; its build is byte for byte the same). DPR 3, held clock, no counter. Each was opened at full size before it was added. The `fixes/`, `markers/` and `ring/` folders are older and were not shot again.
+
+**New frames:**
+
+- `28-guide-and-health-sideways-day`: the guide card and the health card both shown, sideways. Out of a fight, at full health, the health card shows while stamina is spent (swings at the air here), under the "Fire out" line.
+- `29-fight-foe-covered-sideways-day`: the player's figure covers the foe. The diamond is lifted clear of the player, with its stem down to the foe (the stem ends at the player's hair).
+- `30-fight-foe-beside-sideways-day`: the foe beside the player; the diamond over the foe's own head.
+- `31-light-on-beside-gold-attack-sideways-day`: LIGHT on (its pale rim) beside a gold ATTACK: two looks that cannot be mistaken for each other.
+- `32-needs-a-tool-upright-day` and `-sideways-day`: beside the fallen hardwood with no hatchet. CHOP is not gold, the guide line is not about Chop, and "Needs a tool" has its own line below the name, broken between whole words. Shot where the player starts beside it: a timed walk away and back did not reliably end beside it again.
+- `16-guide-equip-fist-*` replaces `16-guide-equip-*` (the same step, unarmed).
+
+**Removed:** `17-guide-fiber-upright-day` was not shot again from this head. `17-guide-fiber-arrived-upright-day` shows the step.
+
+**Found while checking, not fixed in this head:** in `11-pack-take-approach` (both ways) the pack's ground ring is drawn through the player as a pale band (across the neck upright, across the hand sideways). That ring is the guide's or pack's marked-thing ring (#397 rule 7). Its copy drawn over everything was not left out while it met the player on screen, as Use's own ring's copy is. A cure is written (the same test against the player's drawn box, about twenty lines in `game-scene.ts`), waiting for the supervisor's word.
+
 ## The four cures (supervisor, p13): one head, `01343410`
 
 Four small commits on `2cf1675c`, each with a test that fails on the code before it:
