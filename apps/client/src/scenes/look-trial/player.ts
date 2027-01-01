@@ -567,7 +567,7 @@ export class Soles extends InstancedMesh {
     const strikes = this.parent !== null && fights(this.parent) > 0;
     this.apart = follow(this.apart, wide, strikes ? 6 : PARTS, 3);
     const spread = Math.hypot(a.x - b.x, a.z - b.z) / 2 + 0.13;
-    this.tread = follow(this.tread, spread, 0.8, 0.03);
+    this.tread = follow(this.tread, spread, 0.8, 0.02);
     if (this.parent)
       Object.assign(this.parent.userData, {
         stance: this.apart,

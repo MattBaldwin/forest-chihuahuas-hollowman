@@ -6,6 +6,7 @@ import type { Footprint } from '../src/engine/contact-shadows';
 import { aimFromYawPitch, PlayerFlashlight } from '../src/characters/player-flashlight';
 import { HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
+import { gripFrame } from '../src/characters/grip';
 import { PLAYER_RIGS } from '../src/characters/rigs';
 import { readBody } from '../src/scenes/look-trial/body';
 import { followFights } from '../src/scenes/look-trial/fighting';
@@ -385,7 +386,8 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
     ({ from, as }) => {
       const { view, live } = stand(rigs.player);
       const long = 0.61;
-      view.setWeaponLength(long);
+      const grip = gripFrame(view.body)!;
+      const hand = view.body.getObjectByName('HandR')!;
       live(
         1.5,
         as === 'crouched' ? ({ mode: 'CROUCH' } as never) : { speed: 1.6 * +(as[0] === 'w') },
@@ -402,7 +404,8 @@ describe.each(RATES)('struck down (#326), at %i pictures a second', (rate) => {
       let pointed: Vector3 | null = null;
       for (let i = 1; i * DT < 1.3; i++) {
         live(DT, { action: 'DEFEATED' });
-        expect(view.weaponAt(0, fist) && view.weaponAt(1, tip)).toBe(true);
+        fist.copy(grip.point).applyMatrix4(hand.matrixWorld);
+        tip.copy(grip.axis).transformDirection(hand.matrixWorld).multiplyScalar(long).add(fist);
         // (25 cm deep, and then out of it and up in the air, 62 degrees in one picture.)
         expect(tip.y - bank(tip.x, tip.z), `the tip at ${i}`).toBeGreaterThan(0);
         const points = tip.clone().sub(fist).divideScalar(long);

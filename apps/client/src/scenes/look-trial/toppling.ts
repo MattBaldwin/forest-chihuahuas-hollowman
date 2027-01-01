@@ -50,7 +50,7 @@ const KNEE = 0.065;
 const ANKLE = 0.06;
 /** A hand still hangs down until its wrist is this much over where it will lie (m): from there it levels out. */
 const HANGS = 0.4;
-const WRIST = 0.055;
+const WRIST = 0.045;
 /** What a fist holds reaches this far past it, and its end lies this high over the ground (m). */
 const STICK = 0.61;
 const TIP = 0.04;

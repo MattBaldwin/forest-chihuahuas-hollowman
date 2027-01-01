@@ -205,7 +205,14 @@ const CREEPS = 0.9;
  * Setting off low: from how deep on, up to what speed (m/s), for how long, and how long after a turn
  * (s); how far from under its hip the boot that carries may be (m); how much quicker the other goes.
  */
-const CARRIES = { low: 0.05, speed: 2.5, lasts: 0.8, turned: 0.5, reach: 0.45, hurry: 1.6 } as const;
+const CARRIES = {
+  low: 0.05,
+  speed: 2.5,
+  lasts: 0.8,
+  turned: 0.5,
+  reach: 0.45,
+  hurry: 1.6,
+} as const;
 /** Pointing down by more than this (radians), a foot is up on its toes. */
 const TOES = 0.0095;
 /** One breath of someone out cold (seconds). */
@@ -392,7 +399,8 @@ export class Carriage extends Bone {
     this.carry!.rests(true);
     this.carry!.hung();
     this.goesUp(model, 1, dt);
-    falls.lamps = [this.carries[0]!.has, this.carries[1]!.has];
+    const lit = (hand: Object3D) => hand.children.some((own) => own.name === 'flashlight');
+    falls.lamps = [lit(this.bones!.hand), lit(this.bones!.other)];
     falls.pose();
     this.chestDrawn.setFromMatrixPosition(this.bones!.torso.matrixWorld);
     if (falls.t > LANDS.still) this.breathes(falls.t - LANDS.still);
