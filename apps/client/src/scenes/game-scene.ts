@@ -1371,8 +1371,11 @@ export function createGameScene({
     foes.length = 0;
     const me = session?.welcome?.entityId;
     const kind = session?.mirror.get(id)?.kind;
+    // (They are drawn in this order.)
+    let behind = false;
     for (const f of fighters.values()) {
       const entity = session?.mirror.get(f.id);
+      behind ||= f.id === id;
       if (f.id === id || f.defeated || entity?.kind === kind) continue;
       const at = f.root.position;
       const body = entity?.combat?.body;
@@ -1386,6 +1389,8 @@ export function createGameScene({
         reeling: false,
         trunk: null,
         truth: null,
+        velocity: undefined,
+        behind: false,
       });
       foe.id = f.id;
       foe.x = at.x;
@@ -1395,6 +1400,8 @@ export function createGameScene({
       foe.height = body?.height;
       foe.reeling = entity?.combat?.action === 'STAGGER';
       foe.trunk = f.character?.trunk ?? null;
+      foe.velocity = entity?.velocity;
+      foe.behind = behind;
       foe.truth = f.id === me && session?.transformInto(f.id, truth) ? truth : null;
       const own = id === me ? fighters.get(id) : undefined;
       const mine = own?.root.position;
