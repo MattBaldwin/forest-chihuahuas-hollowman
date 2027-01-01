@@ -78,9 +78,11 @@ import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime
 import { createSpawner } from './ai/spawner';
 import { wayOut } from './ai/way-out';
 import { createMercy } from './ai/mercy';
+import { createBreachNights } from './mark/breach-nights';
 import { isTargetable } from './ai/targets';
 import {
   combatPhase,
+  defeat,
   idleCombat,
   neutralModifiers,
   stepCombat,
@@ -962,6 +964,33 @@ export function createSim(options: SimOptions): Sim {
     ...(terrain ? { perches: (x, z, r, tag) => terrain.perchesNear(x, z, r, tag) } : {}),
     fireZone: () => campfire?.zone() ?? null,
     fireRing: () => campfire?.ring() ?? null,
+    // The strong kind burns in the firelight (#482): FIRE damage through its own resistance.
+    burn: (eid, amount) => {
+      const now = Health.current[eid];
+      if (now === undefined || now <= 0) return;
+      const resist = DamageResistance.resist[eid]?.FIRE ?? 0;
+      const dealt = amount * Math.max(0, 1 - resist);
+      const health = Math.max(Health.floor[eid] ?? 0, now - dealt);
+      Health.current[eid] = health;
+      events.emit({
+        type: 'ENTITY_DAMAGED',
+        tick,
+        entityId: eid,
+        sourceId: null,
+        amount: dealt,
+        damageType: 'FIRE',
+        health,
+      });
+      const motion = Combat.state[eid];
+      if (health === 0 && motion) {
+        defeat(motion);
+        events.emit({ type: 'ENTITY_DEFEATED', tick, entityId: eid, sourceId: null });
+      }
+    },
+    fireStrength: () => {
+      const f = campfire?.state();
+      return f && f.lit && f.fullRadius > 0 ? f.radius / f.fullRadius : 0;
+    },
     foesPreferOwnerWithin: preset.chihuahuaEncounters.crew.inWorld.foesPreferOwnerWithin,
     fireStrikers: (x, z) => {
       if (!campfire) return null;
@@ -2409,6 +2438,23 @@ export function createSim(options: SimOptions): Sim {
       anyDown: () => upPlayers().some((p) => !p.up),
     });
     ai.useSpawner(waves.spawner);
+    // The strong kind in the firelight (#482): rare, at most one at a time, never on night one.
+    const breachNights = createBreachNights({
+      rules: waveRules.breaches,
+      rng: rootRng.fork('breach-nights'),
+      dt: DT,
+      phase: () => clock.state.phase,
+      night: () => clock.state.day,
+      nightSeconds: () => ({
+        since: Math.max(0, (tick * TICK_MS - clock.state.startedAtMs) / 1000),
+        left: Math.max(0, (clock.state.endsAtMs - tick * TICK_MS) / 1000),
+      }),
+      mercy: () => upPlayers().some((p) => !p.up) || (ai.peaceEnds() ?? -1) > tick,
+      breachers: (night, within) => ai.breachers(night, within),
+      startBreach: (eid, target) => ai.startBreach(eid, target),
+      breaching: () => ai.breaching(),
+    });
+    ai.useSpawner((t) => breachNights.tick(t));
   }
 
   // A beaten player is let be for a while (#394).

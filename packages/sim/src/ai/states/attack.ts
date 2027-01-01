@@ -75,8 +75,10 @@ export const attack: AiState = {
         !b.rushOn.struck &&
         b.rushOn.eid === target &&
         !!v.opensRush?.(target, b.eid);
+      // The strong kind in the firelight (#482) strikes once, hard.
+      const charge = b.breach?.stage === 'IN' && b.breach.target === target;
       b.buttons =
-        opens || v.rng.next() < b.def.ai.heavyAttackShare
+        opens || charge || v.rng.next() < b.def.ai.heavyAttackShare
           ? INPUT_BUTTON.ATTACK_HEAVY
           : INPUT_BUTTON.ATTACK_LIGHT;
     }

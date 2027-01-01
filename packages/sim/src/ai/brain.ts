@@ -25,6 +25,11 @@ export const AI_STATES = [
   'RETREAT',
   /** A crew member (#465) keeps beside the player it belongs to. */
   'FOLLOW',
+  /**
+   * The strong kind in the firelight (#482, `entersFirelight`): it stands at the edge, announced,
+   * and then goes out of the light again after its one strike. In between it chases as always.
+   */
+  'BREACH',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -183,6 +188,20 @@ export interface Brain {
   /** Laying siege: the nearest foe it could strike, wherever they are (#482), and its place
    * round the fire from that foe's bearing, radians (it keeps near them). */
   siegeNear?: PathPoint | null;
+  /**
+   * Its charge into the firelight (#482, `entersFirelight`), while one is on: `ANNOUNCE` at the
+   * edge until `until`; `IN` after `target` (out again by `until` at the latest, or once its one
+   * blow, `swung`, is done); `OUT` on its way back into the dark. Null or absent: none.
+   */
+  breach?: {
+    target: number;
+    stage: 'ANNOUNCE' | 'IN' | 'OUT';
+    until: number;
+    swung: boolean;
+    out: { x: number; z: number } | null;
+  } | null;
+  /** It burns until this tick (#482: in the firelight, and a little after). */
+  burnUntil?: number;
   /** Whom it is rushing now (#482: it screamed as it began), or null. */
   rushing?: number | null;
   /** It waits for the forest to fall quiet before it rushes (#482). */

@@ -56,6 +56,27 @@ const MarkRulesType = defineContentType(
             mostTimes: z.number().min(0).max(20).default(4),
           })
           .optional(),
+        /**
+         * The strong kind in the firelight (#482; the enemy's `entersFirelight`): rare. At most
+         * `earlyMost` charges a night through night `earlyThroughNight`, `laterMost` after; each
+         * of those happens at all only with `chance` (seeded: some nights have none). Never in the
+         * first `notFirstSeconds` of the night nor its last `notLastSeconds`, never within
+         * `afterMercySeconds` of anyone going down or of the peace after it (a mercy, a waking),
+         * one at a time, and at least `gapSeconds` between two in a night. Agent's choice for the
+         * balance pass (the supervisor's frame: rare, 1 a night on nights 2–4, at most 2 later).
+         */
+        breaches: z
+          .object({
+            earlyThroughNight: z.number().int().min(0).max(1000).default(4),
+            earlyMost: z.number().int().min(0).max(10).default(1),
+            laterMost: z.number().int().min(0).max(10).default(2),
+            chance: z.number().min(0).max(1).default(0.6),
+            notFirstSeconds: z.number().min(0).max(3600).default(60),
+            notLastSeconds: z.number().min(0).max(3600).default(30),
+            afterMercySeconds: z.number().min(0).max(3600).default(60),
+            gapSeconds: z.number().min(0).max(3600).default(45),
+          })
+          .prefault({}),
         /** Most enemies a wave may hold in all. */
         maxTotal: z.number().int().min(0).max(200).default(24),
         /** Most of a wave alive at once (sized for a phone); the rest queue. */

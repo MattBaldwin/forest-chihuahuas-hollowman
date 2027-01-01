@@ -1,5 +1,6 @@
 import type { AiState, AiStateName } from '../brain';
 import { attack } from './attack';
+import { breach } from './breach';
 import { chase } from './chase';
 import { escape } from './escape';
 import { dive } from './dive';
@@ -28,4 +29,5 @@ export const AI_STATE_TABLE: Readonly<Record<AiStateName, AiState>> = {
   DIVE: dive,
   RETREAT: retreat,
   FOLLOW: follow,
+  BREACH: breach,
 };
