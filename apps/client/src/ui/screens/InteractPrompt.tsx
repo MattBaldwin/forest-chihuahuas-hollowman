@@ -7,6 +7,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from 'react';
+import { useSyncExternalStore } from 'react';
 import { tagPath, type TagSpot } from '../../camera/tag-place';
 import { useInputMode } from '../../input/touch/input-mode';
 import { gameContent } from '../../content';
@@ -127,6 +128,7 @@ export function InteractPrompt() {
   const nameOnUse = useNameOnUse();
   const touch = useInputMode() === 'TOUCH';
   const quiet = useFightQuiet();
+  const upright = useUpright();
   const leaving = useTagGhost({
     prompt: quiet ? null : prompt,
     spot,
@@ -146,6 +148,7 @@ export function InteractPrompt() {
         spot={spot}
         touch={touch}
         quiet={quiet}
+        upright={upright}
       />
       {ghost && (
         <div
@@ -196,6 +199,11 @@ export interface InteractPromptViewProps {
    * "Cooler" tag stood at the top over the vitals while Use was dark). The channel's strip stays.
    */
   quiet?: boolean;
+  /**
+   * A phone held upright: the name of something ahead is left out (the supervisor, 14 film): it
+   * has a fixed place above the horizon, and upright that is the treetops, far from the thing.
+   */
+  upright?: boolean;
   /** On a touch screen (Use carries the verb; no key). */
   touch?: boolean;
   /** A leaving copy (`TagGhost`): not measured, no test ids, not tappable. */
@@ -215,6 +223,7 @@ export function InteractPromptView({
   ghost = false,
   learnt = null,
   quiet = false,
+  upright = false,
 }: InteractPromptViewProps) {
   const noticeDef = itemDef(notice?.itemId);
   // Recipes just learnt (#362): a place of its own by the pack, never on the tag (round 11).
@@ -300,7 +309,7 @@ export function InteractPromptView({
             </MeasuredTag>
           </div>
         )}
-        {ahead && !prompt && !channel && (
+        {ahead && !prompt && !channel && !quiet && !upright && (
           <span className={styles.ahead} data-testid="interact-ahead">
             {ahead}
           </span>
@@ -597,5 +606,23 @@ function Detail({ detail }: { detail: string }) {
       <span className={styles.detailDot}> · </span>
       {detail}
     </span>
+  );
+}
+
+const portraitQuery = () =>
+  typeof matchMedia === 'function' ? matchMedia('(orientation: portrait)') : null;
+
+function subscribePortrait(onChange: () => void): () => void {
+  const query = portraitQuery();
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+}
+
+/** Whether the screen is taller than wide (false where it cannot be told). */
+function useUpright(): boolean {
+  return useSyncExternalStore(
+    subscribePortrait,
+    () => portraitQuery()?.matches ?? false,
+    () => false,
   );
 }
