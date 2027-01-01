@@ -87,6 +87,15 @@ export interface SurfaceOptions {
 /** A flashlight's most, the raw light that gives half of it, and how fast it fades outwards. */
 const TORCH = { most: 17, half: 16, narrow: 5, spill: 1.4, beside: 2.8 } as const;
 
+/**
+ * The mist's edge round the safe ground: half its width and how far it wanders in and out (m), or it
+ * is a drawn ring; how much of the mist is gone inside; and the colour of what is left there.
+ */
+const EDGE_BAND = '0.9';
+const WANDERS = '0.7';
+const THINNED = '0.9';
+const WARM_MIST = 'vec3( 0.30, 0.13, 0.035 )';
+
 export const AIR_PARS = /* glsl */ `
 uniform float ltTime;
 uniform float ltDay;
@@ -101,6 +110,7 @@ uniform vec4 ltAir;
 uniform vec3 ltGlow;
 uniform vec3 ltDark;
 uniform vec3 ltMist;
+uniform vec3 ltSafe;
 uniform vec4 ltPlaces[ ${DARK_PLACES.length} ];
 ${LAMP_PARS}
 float ltDarkness( vec3 p ) {
@@ -130,7 +140,11 @@ vec3 ltThroughAir( vec3 color, vec3 world, float dark, float misty ) {
   low = max( low, 1.05 * pool * ( 1.0 - ltDay ) * exp( - max( world.y - 0.25, 0.0 ) * 1.1 ) * smoothstep( 7.0, 18.0, d ) );
   // Mist is round what stands in it: close by it stays behind a tent or a person, not on them.
   low *= mix( misty, 1.0, smoothstep( 24.0, 60.0, d ) );
-  return mix( color, ltMist, low * ltAir.w * ( 1.0 - 0.6 * dark ) * ( 1.0 - ltIndoors ) );
+  // The fire drives it back: on the ground it keeps safe there is a last thin warm breath of it, and
+  // right outside it lies as everywhere. Where the one ends and the other begins is the safe edge.
+  float safe = ( 1.0 - smoothstep( - ${EDGE_BAND}, ${EDGE_BAND}, distance( world.xz, ltSafe.xy ) - ltSafe.z + ${WANDERS} * ( bed - 0.55 ) ) ) * clamp( ltSafe.z, 0.0, 1.0 ) * ( 1.0 - ltDay );
+  low *= 1.0 - ${THINNED} * safe;
+  return mix( color, mix( ltMist, ${WARM_MIST}, safe ), low * ltAir.w * ( 1.0 - 0.6 * dark ) * ( 1.0 - ltIndoors ) );
 }
 `;
 
