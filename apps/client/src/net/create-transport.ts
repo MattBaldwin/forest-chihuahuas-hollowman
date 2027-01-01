@@ -24,6 +24,7 @@ import {
   wantsTestSpawn,
   wantsCampfire,
   wantsNightWaves,
+  wantsPacks,
   wantsChihuahuas,
   wantsCreatures,
   wantsTestStart,
@@ -285,8 +286,9 @@ export async function createTransport(
               mostTimes: 4,
             },
             // A pack of Rattlers now and then between the Hollowed's attacks, from night two (so
-            // the midway start from its first night): the content's `waves.packs` (#486).
-            nightWavePacks: true,
+            // the midway start from its first night): the content's `waves.packs` (#486). Only on
+            // `?packs=on` until the Rattler has its model and sounds (the supervisor).
+            ...(wantsPacks(search, TEST_KIT, PLAYABLE_BUILD) ? { nightWavePacks: true } : {}),
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),

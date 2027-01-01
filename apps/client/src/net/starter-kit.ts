@@ -164,6 +164,14 @@ export function wantsNightWaves(search: string, allowed = TEST_KIT, playable = f
 }
 
 /**
+ * Whether the night's wave brings packs of Rattlers between its attacks (#486): `?packs=on`, in
+ * test-kit and playable builds. Off otherwise until the Rattler has its model and sounds.
+ */
+export function wantsPacks(search: string, allowed = TEST_KIT, playable = false): boolean {
+  return (allowed || playable) && new URLSearchParams(search).get('packs') === 'on';
+}
+
+/**
  * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
  * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
  * the shipped presets keep encounters off until chihuahuas have their models and screens.
