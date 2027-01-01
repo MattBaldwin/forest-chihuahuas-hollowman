@@ -15,7 +15,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { DeathRulesType } from '@fch/content';
 import { gameContent } from '../src/content';
 import { LOCAL_PLAYER_ID, LocalGameHost } from '../src/net/local-host';
-import { sparDownRules } from '../src/net/sparring';
+import { SPAR_TEEN_ID, sparDeathRules, sparDownRules } from '../src/net/sparring';
 import { WorkerTransport, type WorkerPort } from '../src/net/worker-transport';
 import { transferables, type FromWorker, type ToWorker } from '../src/net/worker/messages';
 
@@ -219,6 +219,56 @@ describe('LocalGameHost', () => {
     }
     const events = sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
     expect(events.some((e) => e.type === 'ATTACK_STARTED')).toBe(true);
+    host.stop();
+  });
+
+  it('?spar=1: the executioner stands idle once the teen is down, so a player walking past is not hit (#397 gate)', async () => {
+    const sent: ServerMessage[] = [];
+    let now = 0;
+    const host = new LocalGameHost(
+      {
+        ...options,
+        bots: 0,
+        downedRulesOn: true,
+        sparring: {
+          teenAppearance: { ...DEFAULT_APPEARANCE, ageBand: 'TEEN' },
+          deathRules: sparDeathRules(gameContent().all(DeathRulesType)[0]!),
+        },
+      },
+      (m) => sent.push(m),
+      () => now,
+    );
+    await host.start(simModule, false);
+    const events = () => sent.flatMap((m) => (m.type === 'EVENTS' ? m.events : []));
+    const step = (ticks: number) => {
+      for (let i = 0; i < ticks; i++) {
+        now += 50;
+        host.update();
+      }
+    };
+    let waited = 0;
+    while (!events().some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === SPAR_TEEN_ID)) {
+      step(20);
+      waited += 20;
+      expect(waited, 'the executioner downs the teen').toBeLessThan(2000);
+    }
+    // Where the walk away from the body passes (hit there for 26 before): beside the teen, in the
+    // executioner's swing.
+    const sim = (host as unknown as { sim: simModule.Sim }).sim;
+    const down = events().find((e) => e.type === 'PLAYER_DOWNED' && e.playerId === SPAR_TEEN_ID);
+    const teen = sim.snapshot().entities[(down as { entityId: number }).entityId]!.transform!;
+    const at = sim.getPlayerMotion(LOCAL_PLAYER_ID)!;
+    sim.setPlayerMotion(LOCAL_PLAYER_ID, { ...at, x: teen.x, z: teen.z - 0.72 });
+    const heavyBefore = events().filter(
+      (e) => e.type === 'ATTACK_STARTED' && e.attack === 'HEAVY',
+    ).length;
+    step(400);
+    expect(events().filter((e) => e.type === 'ATTACK_STARTED' && e.attack === 'HEAVY').length).toBe(
+      heavyBefore,
+    );
+    expect(events().some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === LOCAL_PLAYER_ID)).toBe(
+      false,
+    );
     host.stop();
   });
 
