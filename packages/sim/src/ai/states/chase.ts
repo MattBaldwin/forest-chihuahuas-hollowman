@@ -52,6 +52,11 @@ const LOOK_PULL = 0.6;
 /** Waiting out past the edge (firelight.ts `WAITS_OUT`), it now and then darts in to the very edge and out again: per look for its place, and how long. */
 const FEINTS = 0.2;
 const FEINT_SECONDS = 0.6;
+/** Followed home (#482): it paces this far either way across his way, metres, once in this long, seconds. */
+const HOME_PACE = 1.8;
+const HOME_PACE_SECONDS = 3;
+/** ...and runs to its place there while further than this from it, metres. */
+const HOME_RUNS_BEYOND = 1.5;
 /** About a player's body radius, metres: how far the target's edge lies inside its centre. */
 const TARGET_BODY = 0.35;
 
@@ -193,6 +198,20 @@ function besideFire(
   if (!v.sheltered(b) && edge - fromCentre - TARGET_BODY <= v.attackReach(b)) {
     goTo(b, near ?? ring(towards), 'RUN');
     b.face = null;
+    return true;
+  }
+  // Followed home from its rush (#482): it keeps to the edge right before him, close enough to be
+  // heard and seen, pacing to and fro across his way and darting in now and then.
+  if (b.rushOn && b.rushOn.home !== null && b.rushOn.eid === b.target) {
+    if (v.tick >= b.placeAgain) {
+      b.placeAgain = v.tick + PLACE_TICKS;
+      if (v.tick >= b.waryUntil && v.rng.next() < FEINTS)
+        b.feintUntil = v.tick + v.ticks(FEINT_SECONDS);
+    }
+    const pace = HOME_PACE * Math.sin((2 * Math.PI * v.tick) / v.ticks(HOME_PACE_SECONDS) + b.eid);
+    const spot = ring(towards + pace / edge);
+    const far = Math.hypot(spot.x - me.x, spot.z - me.z) > HOME_RUNS_BEYOND;
+    goTo(b, spot, far || feints ? 'RUN' : 'WALK');
     return true;
   }
   b.prowlAgain = v.tick + PROWL_TICKS;

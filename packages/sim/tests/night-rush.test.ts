@@ -21,7 +21,7 @@ const BODY = HOLLOWED.body.radius;
 /** They have all come to the fire by now, seconds. */
 const GATHERED = 40;
 
-function night(fuelShare: number, seed = 'rush') {
+function night(fuelShare: number, seed = 'rush', crew = false) {
   const sim = createSim({
     seed,
     mode: 'MULTIPLAYER',
@@ -30,6 +30,9 @@ function night(fuelShare: number, seed = 'rush') {
     campfireOn: true,
     nightWavesOn: true,
     enemySpawns: true,
+    ...(crew
+      ? { crewInWorld: true, start: { players: { ann: { crew: ['chihuahua.standard'] } } } }
+      : {}),
     config: {
       light: { ambient: { DAY: 0, DUSK: 0, NIGHT: 0, DAWN: 0 } },
       combat: { playerHealthMax: 1e5 },
@@ -126,6 +129,103 @@ describe('the step out of the light (#482)', () => {
       expect(n.struck - before).toBe(0);
     },
   );
+
+  it('a rush out of the dark is at him, not at his dog nearer it, and on him till its first blow', () => {
+    for (const seed of ['pip-a', 'pip-b', 'pip-c']) {
+      const n = night(1, seed, true);
+      n.run(GATHERED);
+      const pip = n.sim.crewBodies()[0]!.eid;
+      n.heard.length = 0;
+      n.stand.out = 3;
+      const before = n.struck;
+      let onPip = 0;
+      // Each rusher's first blow: from then on its usual choice of target holds again.
+      const swung = new Set<number>();
+      n.run(6, () => {
+        for (const eid of n.members()) {
+          const ai = n.sim.getAi(eid);
+          if (ai?.state === 'ATTACK') swung.add(eid);
+          const rushing = n.heard.some((e) => e.type === 'RUSH_STARTED' && e.entityId === eid);
+          if (rushing && !swung.has(eid) && ai?.target === pip) onPip++;
+        }
+      });
+      const screams = n.heard.filter((e) => e.type === 'RUSH_STARTED');
+      expect(screams.length).toBeGreaterThan(0);
+      for (const e of screams) expect(e.type === 'RUSH_STARTED' && e.targetId).toBe(n.ann);
+      // Until its first blow at him it does not turn to the dog.
+      expect(onPip).toBe(0);
+      expect(n.struck).toBeGreaterThan(before);
+    }
+  });
+
+  it('the first one he sees run at him: on the first step-out the first to run comes from in front of him or his side', () => {
+    let fronts = 0;
+    let tried = 0;
+    for (const [seed, bearing] of [
+      ['front-a', -Math.PI / 2],
+      ['front-b', -Math.PI / 2],
+      ['front-c', -Math.PI / 3],
+      ['front-d', -(2 * Math.PI) / 3],
+    ] as const) {
+      const n = night(1, seed);
+      n.stand.bearing = bearing;
+      n.run(GATHERED);
+      n.heard.length = 0;
+      n.stand.out = 3;
+      // Was any of them in front of him (yaw 0 looks along -Z) as he stepped out?
+      const me = n.spot();
+      const inFront = (eid: number, at?: { x: number; z: number }) => {
+        const p = at ?? n.pos(eid);
+        const a = Math.atan2(-(p.x - me.x), -(p.z - me.z));
+        return Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) <= Math.PI / 2;
+      };
+      const front = n.members().some((eid) => inFront(eid));
+      n.run(3);
+      const first = n.heard.find((e) => e.type === 'RUSH_STARTED');
+      if (!front || !first || first.type !== 'RUSH_STARTED') continue;
+      tried++;
+      // One already on him (within 2 m) is no run he could see coming either way.
+      const onHim = Math.hypot(first.position.x - me.x, first.position.z - me.z) <= 2;
+      if (onHim || inFront(first.entityId, first.position)) fronts++;
+    }
+    expect(tried).toBeGreaterThanOrEqual(2);
+    expect(fronts).toBe(tried);
+  });
+
+  it('back in the light, it follows him to the edge and stays in his sight, pacing, for 5 s', () => {
+    const n = night(1, 'home');
+    // On the side of the fire where he looks out (yaw 0 faces -Z), as one who has turned round in
+    // the light to look for what came after him.
+    n.stand.bearing = -Math.PI / 2;
+    n.run(GATHERED);
+    n.stand.out = 4;
+    let rusher: number | null = null;
+    n.run(4, () => {
+      rusher ??= n.members().find((eid) => n.sim.getAi(eid)?.target === n.ann) ?? null;
+    });
+    expect(rusher).not.toBeNull();
+    n.stand.out = -3;
+    n.run(1.5);
+    const struck = n.struck;
+    const near: number[] = [];
+    const out: number[] = [];
+    const moved: number[] = [];
+    let last = n.pos(rusher!);
+    n.run(5, () => {
+      const p = n.pos(rusher!);
+      const me = n.spot();
+      near.push(Math.hypot(p.x - me.x, p.z - me.z));
+      out.push(n.out(rusher!));
+      moved.push(Math.hypot(p.x - last.x, p.z - last.z));
+      last = p;
+    });
+    // Near him: in sight of him by the light, never in it, and never struck.
+    expect(Math.max(...near)).toBeLessThan(9);
+    expect(Math.min(...out)).toBeGreaterThan(-0.5);
+    expect(n.struck).toBe(struck);
+    // Pacing, not standing: it moves most of the time.
+    expect(moved.filter((m) => m > 0.01).length).toBeGreaterThan(moved.length * 0.6);
+  });
 
   it('the wave keeps to his side of the fire, from both sides of him, and goes round with him', () => {
     const n = night(1);

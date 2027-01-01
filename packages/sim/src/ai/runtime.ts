@@ -1124,6 +1124,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     }
     const t = b.tauntedBy;
     if (t === null) return;
+    // A rush out of the dark keeps to the player it is on till its first blow (#482).
+    if (b.rushOn) return;
     b.awareness.set(t, Math.max(b.awareness.get(t) ?? 0, config.alertAwareness));
     if (b.target !== null && b.target !== t && (b.state === 'CHASE' || b.state === 'ATTACK')) {
       b.target = t;

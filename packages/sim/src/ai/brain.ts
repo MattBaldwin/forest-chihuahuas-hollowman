@@ -186,6 +186,14 @@ export interface Brain {
   rushing?: number | null;
   /** It waits for the forest to fall quiet before it rushes (#482). */
   rushWaits?: boolean;
+  /**
+   * The player a rush out of the dark is on (#482): it keeps them its target until its first blow
+   * at them is over (`struck`), or, once they are back in the light, for `FOLLOWS_HOME` more
+   * (`home`: from when), pacing at the edge in their sight.
+   */
+  rushOn?: { eid: number; struck: boolean; ended: boolean; home: number | null } | null;
+  /** The player its rush is spent on (its first blow over): no new one at them till they are back in the light. */
+  rushSpent?: number | null;
   siegeSlot?: number;
   /** Barred on its way to that place, it prowls as it will until this tick. */
   slotAgain?: number;

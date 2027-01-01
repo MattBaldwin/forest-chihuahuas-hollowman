@@ -19,6 +19,55 @@ export const HUSH_SECONDS = 0.6;
 export const HUSH_AGAIN_SECONDS = 60;
 /** One nearer them than this does not hold for the hush: it would hang frozen in their face, metres. */
 export const HUSH_HOLDS_BEYOND = 4;
+/** On the first rush of a step-out, those behind them (out of their view) come this much later, seconds, when one in front comes (#482: he sees the first run at him). */
+export const BEHIND_LATER = 1;
+/** Out of their view: further round from where they look than this, radians. */
+const OUT_OF_VIEW = Math.PI / 2;
+
+/** Whether `p` lies out of `eid`'s view (behind them): null when they are no player. */
+function behind(
+  v: AiView,
+  eid: number,
+  at: { x: number; z: number },
+  p: { x: number; z: number },
+): boolean {
+  const yaw = v.looks(eid);
+  if (yaw === null) return false;
+  const a = Math.atan2(-(p.x - at.x), -(p.z - at.z));
+  return Math.abs(Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw))) > OUT_OF_VIEW;
+}
+
+/** Nearer them than this, one behind them does not wait: it is on them already, metres. */
+const ON_THEM = 2;
+
+/**
+ * The first one he sees run at him (#482): in the first moments of the first, staged rush at a
+ * player, one behind them waits while another in front of them or to their side comes.
+ */
+function waitsBehind(
+  b: Brain,
+  v: AiView,
+  all: readonly Brain[],
+  target: number,
+  there: { x: number; z: number },
+  me: { x: number; z: number },
+  stage?: RushStage,
+): boolean {
+  if (!stage?.opening(target, v.tick)) return false;
+  if (Math.hypot(there.x - me.x, there.z - me.z) <= ON_THEM) return false;
+  if (!behind(v, target, there, me)) return false;
+  return all.some((o) => {
+    const p = o !== b && o.def.ai.rushOutOfLight > 0 ? v.position(o.eid) : null;
+    return (
+      !!p &&
+      !behind(v, target, there, p) &&
+      Math.hypot(p.x - there.x, p.z - there.z) <= o.def.ai.rushOutOfLight
+    );
+  });
+}
+
+/** Back in the light, a rush follows them to its edge and stays in their sight this long, seconds (#482). */
+export const FOLLOWS_HOME = 6;
 /** A step-out ends when nobody has wanted to rush them for this long, seconds. */
 const STEP_OUT_ENDS = 1;
 
@@ -30,6 +79,8 @@ const STEP_OUT_ENDS = 1;
 export interface RushStage {
   /** Whether a rush at `target` waits now. */
   holds(target: number, tick: number): boolean;
+  /** Whether the first, staged rush at `target` is still in its first moments (those behind them wait). */
+  opening(target: number, tick: number): boolean;
 }
 
 export function createRushStage(
@@ -37,7 +88,7 @@ export function createRushStage(
   hush: (target: number, seconds: number) => void,
 ): RushStage {
   /** Each step-out under way: when its rush may start, and when it was last wanted. */
-  const out = new Map<number, { from: number; wanted: number }>();
+  const out = new Map<number, { from: number; wanted: number; staged: boolean }>();
   const hushed = new Map<number, number>();
   return {
     holds(target, tick) {
@@ -46,7 +97,7 @@ export function createRushStage(
       if (!o) {
         const before = hushed.get(target);
         const again = before === undefined || tick - before >= ticks(HUSH_AGAIN_SECONDS);
-        o = { from: again ? tick + ticks(HUSH_SECONDS) : tick, wanted: tick };
+        o = { from: again ? tick + ticks(HUSH_SECONDS) : tick, wanted: tick, staged: again };
         out.set(target, o);
         if (again) {
           hushed.set(target, tick);
@@ -55,6 +106,10 @@ export function createRushStage(
       }
       o.wanted = tick;
       return tick < o.from;
+    },
+    opening(target, tick) {
+      const o = out.get(target);
+      return !!o && o.staged && tick < o.from + ticks(BEHIND_LATER);
     },
   };
 }
@@ -65,6 +120,55 @@ export function outOfLight(b: Brain, v: AiView, at: { x: number; z: number }): b
   if (!out) return true;
   const reach = b.def.light.kind === 'AVOID' ? LIGHT_REACHES : FIRE_EDGE;
   return Math.hypot(at.x - out.x, at.z - out.z) >= out.r + reach;
+}
+
+/**
+ * A rush on a player (#482): it keeps to them until its first blow at them is over, or, back in
+ * the light, follows them to its edge and stays in their sight a while (`FOLLOWS_HOME`). Returns
+ * whether it still holds.
+ */
+function holdsOn(
+  b: Brain,
+  v: AiView,
+  all: readonly Brain[],
+  me: { x: number; z: number },
+  alert: number,
+  chase: (b: Brain, target: number) => void,
+  mayStrike: (b: Brain, eid: number) => boolean,
+  stage?: RushStage,
+): boolean {
+  const on = b.rushOn!;
+  const there = v.targetable(on.eid) ? v.position(on.eid) : null;
+  if (!on.struck && b.attacking && b.target === on.eid) on.struck = true;
+  if (on.struck && !b.attacking) on.ended = true;
+  if (there && on.home === null && !outOfLight(b, v, there)) on.home = v.tick;
+  // Others already strike at him in every place there is: it lets go, and the usual rules say
+  // where it waits (it would only stand about, held on someone it may not reach).
+  const crowded = on.home === null && !on.struck && !b.attacking && !mayStrike(b, on.eid);
+  const over =
+    !there ||
+    crowded ||
+    (on.home === null && on.ended) ||
+    (on.home !== null && v.tick - on.home >= v.ticks(FOLLOWS_HOME));
+  if (over) {
+    if (on.home === null && on.ended) b.rushSpent = on.eid;
+    b.rushOn = null;
+    return false;
+  }
+  {
+    b.seenAt = v.tick;
+    b.lastKnown = { x: there.x, z: there.z };
+    b.lastKnownAt = v.tick;
+    b.awareness.set(on.eid, Math.max(b.awareness.get(on.eid) ?? 0, alert));
+  }
+  if (b.target !== on.eid || (b.state !== 'CHASE' && b.state !== 'ATTACK')) chase(b, on.eid);
+  if (on.home === null) {
+    const held = stage?.holds(on.eid, v.tick) ?? false;
+    b.rushWaits =
+      (held && Math.hypot(there.x - me.x, there.z - me.z) > HUSH_HOLDS_BEYOND) ||
+      waitsBehind(b, v, all, on.eid, there, me, stage);
+  }
+  return true;
 }
 
 /**
@@ -81,8 +185,16 @@ export function rushOutOfTheLight(
   chase: (b: Brain, target: number) => void,
   stage?: RushStage,
 ): void {
-  for (const b of brains) {
+  const all = [...brains];
+  for (const b of all) {
     b.rushWaits = false;
+    // Its rush spent on someone now back in the light: the next step-out is a new rush.
+    if (b.rushSpent != null) {
+      const p = v.position(b.rushSpent);
+      if (!p || !outOfLight(b, v, p)) b.rushSpent = null;
+    }
+    const me0 = v.position(b.eid);
+    if (b.rushOn && me0 && holdsOn(b, v, all, me0, alert, chase, mayStrike, stage)) continue;
     if (!b.def.fearsFire || !besieges(b, v)) {
       b.siegeNear = null;
       continue;
@@ -103,27 +215,50 @@ export function rushOutOfTheLight(
     b.siegeNear = near ? { x: near.x, z: near.z } : null;
     const reach = b.def.ai.rushOutOfLight;
     if (reach <= 0) continue;
-    // After someone out of the light already: on with it.
-    if (b.target !== null && (b.state === 'CHASE' || b.state === 'ATTACK')) {
+    // After a player out of the light already: on with it. (After anyone else, a player out of
+    // the light comes first: below.)
+    if (
+      b.target !== null &&
+      (b.state === 'CHASE' || b.state === 'ATTACK') &&
+      v.looks(b.target) !== null
+    ) {
       const there = v.position(b.target);
       if (there && outOfLight(b, v, there)) {
         const held = stage?.holds(b.target, v.tick) ?? false;
-        b.rushWaits = held && Math.hypot(there.x - me.x, there.z - me.z) > HUSH_HOLDS_BEYOND;
+        b.rushWaits =
+          (held && Math.hypot(there.x - me.x, there.z - me.z) > HUSH_HOLDS_BEYOND) ||
+          waitsBehind(b, v, all, b.target, there, me, stage);
+        if (b.rushSpent !== b.target)
+          b.rushOn = { eid: b.target, struck: false, ended: false, home: null };
         continue;
       }
     }
+    // A rush out of the dark is at a player, whoever is nearer (#482: not their dog); at anyone
+    // else only when no player is out within its reach.
     let best: Candidate | null = null;
     let bestGap = reach;
+    let player = false;
     for (const f of fighters) {
       if (!mayStrike(b, f.eid) || !outOfLight(b, v, f)) continue;
       const gap = Math.hypot(f.x - me.x, f.z - me.z);
-      if (gap <= bestGap) {
+      const isPlayer = v.looks(f.eid) !== null;
+      if ((isPlayer && !player) || (isPlayer === player && gap <= bestGap)) {
         best = f;
         bestGap = gap;
+        player = isPlayer;
       }
     }
     if (!best) continue;
+    // Already after someone else out of the light, and no player to rush: on with that.
+    if (!player && b.target !== null && (b.state === 'CHASE' || b.state === 'ATTACK')) {
+      const there = v.position(b.target);
+      if (there && outOfLight(b, v, there)) continue;
+    }
     if (stage?.holds(best.eid, v.tick) && bestGap > HUSH_HOLDS_BEYOND) {
+      b.rushWaits = true;
+      continue;
+    }
+    if (player && waitsBehind(b, v, all, best.eid, best, me, stage)) {
       b.rushWaits = true;
       continue;
     }
@@ -132,5 +267,7 @@ export function rushOutOfTheLight(
     b.lastKnown = { x: best.x, z: best.z };
     b.lastKnownAt = v.tick;
     chase(b, best.eid);
+    if (player && b.rushSpent !== best.eid)
+      b.rushOn = { eid: best.eid, struck: false, ended: false, home: null };
   }
 }
