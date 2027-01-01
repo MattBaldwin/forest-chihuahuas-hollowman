@@ -10,6 +10,7 @@ export default ResourceNodeType.define({
   color: '#77624d',
   colorAlt: '#cfa775',
   colorAccent: '#4f5c30',
+  body: { shape: 'LOG', length: 1, width: 0.17, height: 0.15 },
   gatherSeconds: 4,
   uses: 3,
   yields: [{ item: 'item.wood', count: [2, 3] }],

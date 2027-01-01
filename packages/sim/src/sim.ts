@@ -98,6 +98,7 @@ import { PLAYER_SLOT_KINDS } from './equipment/equipment';
 import { DEFAULT_EQUIPMENT, type EquipmentConfig } from './equipment/config';
 import type { CharacterStats } from './equipment/stats';
 import { EventBus } from './events';
+import { createNodeBodies } from './gathering/node-bodies';
 import { createResourceNodes, type ResourceNodeView } from './gathering/resource-nodes';
 import { WORLD_ITEM_RADIUS, createWorldItemPickup } from './gathering/world-items';
 import { DEFAULT_INTERACTION, type InteractionConfig } from './interaction/config';
@@ -623,6 +624,11 @@ export interface Sim {
    */
   mirrorEquipment(playerId: string, equipment: EquipmentState, stats?: CharacterStatsState): void;
   /**
+   * Take exactly these resource nodes for used up: their bodies go, all others stand (#483). Only
+   * for client-side prediction, which mirrors `RESOURCE_NODES_CHANGED`.
+   */
+  mirrorSpentNodes(spent: ReadonlySet<number>): void;
+  /**
    * Make the player's light shine or not (no charge spent, no event). Only for client-side
    * prediction, as `mirrorEquipment`: a light that is on changes how its holder turns (ADR 0092).
    */
@@ -890,6 +896,8 @@ export function createSim(options: SimOptions): Sim {
     ? worldColliders(options.world)
     : (options.staticWorld ?? FLAT_GROUND);
   if (!prebuilt) physics.addStaticWorld(staticData);
+  const nodeSites = options.resourceNodes ?? options.world?.resourceNodes ?? [];
+  const nodeBodies = createNodeBodies(physics, nodeSites, content);
   physics.step(); // build the query pipeline so spawn raycasts see static geometry
   const systems = sortSystems(options.systems ?? SYSTEMS);
   const runners = systems.map((s) =>
@@ -1040,7 +1048,8 @@ export function createSim(options: SimOptions): Sim {
     config: config.interaction,
   });
   const resourceNodes = createResourceNodes({
-    sites: options.resourceNodes ?? options.world?.resourceNodes ?? [],
+    sites: nodeSites,
+    bodies: nodeBodies,
     content,
     events,
     tick: () => tick,
@@ -1748,6 +1757,8 @@ export function createSim(options: SimOptions): Sim {
       const eid = players.get(playerId);
       return eid === undefined ? undefined : equipment.sync(eid);
     },
+
+    mirrorSpentNodes: (spent) => nodeBodies.sync(spent),
 
     mirrorEquipment(playerId, state, stats) {
       const eid = players.get(playerId);

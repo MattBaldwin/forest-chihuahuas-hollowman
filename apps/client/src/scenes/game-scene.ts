@@ -1615,7 +1615,16 @@ export function createGameScene({
       const deepWaterAt = (x: number, z: number) => water?.waterAt(x, z)?.deep ?? false;
       session.enablePrediction((spawn) => {
         const downedRules = session?.welcome?.downedRules ?? false;
-        return new Predictor({ staticWorld, deepWaterAt, downedRules }, spawn);
+        return new Predictor(
+          {
+            staticWorld,
+            deepWaterAt,
+            downedRules,
+            resourceNodes: worldData.resourceNodes,
+            spentNodes: () => interactionStore.getState().depleted,
+          },
+          spawn,
+        );
       });
       if (DEBUG_HANDLES)
         Object.assign(window, {
