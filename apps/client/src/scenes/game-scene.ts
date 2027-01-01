@@ -30,6 +30,7 @@ import type { GLTF } from '../assets/three-loaders';
 import { CameraWorld } from '../camera/camera-world';
 import { PhysicsCameraCollider } from '../camera/camera-collider';
 import { FightStill } from '../camera/fight-still';
+import { FoesBehind, MOST_TOLD } from '../camera/foes-behind';
 import { FightFraming, type FramingView } from '../camera/fight-framing';
 import { CHASED, FIGHT_NEAR, FightView, Trading } from '../camera/fight-view';
 import { ROUND } from '../camera/group-look';
@@ -186,7 +187,15 @@ import {
 } from '../state/tag-store';
 import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
-import { edgeMark, type FoeMarkPoint, setFoeMark } from '../state/foe-mark';
+import {
+  clearAtEdge,
+  edgeMark,
+  foeArrow,
+  foeMark,
+  type FoeMarkPoint,
+  setFoeArrow,
+  setFoeMark,
+} from '../state/foe-mark';
 import { setGrowlSign } from '../state/growl-sign';
 import {
   headingOf,
@@ -197,6 +206,7 @@ import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch
 import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
+import { hudCards, markerParts } from '../ui/aim/hud-cards';
 import {
   createTargetMarker,
   RING_OUT,
@@ -617,7 +627,7 @@ export function createGameScene({
     const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
     if (!head || fighters.get(id!)?.defeated) return null;
     head.getWorldPosition(foeHeadAt).project(camera.camera);
-    return edgeMark(
+    const mark = edgeMark(
       foeHeadAt.x,
       foeHeadAt.y,
       foeHeadAt.z > 1,
@@ -625,8 +635,95 @@ export function createGameScene({
       window.innerHeight,
       id === selectFoeTarget(gameStore.getState()),
     );
+    if (mark) markedAtEdge = id;
+    return mark;
+  };
+  /** Whom the target's own mark points out to at the edge, this picture. */
+  let markedAtEdge: EntityId | null = null;
+  const foesBehind = new FoesBehind();
+  const behindAt = new Vector3();
+  const behindMiddle = new Vector3();
+  /** How far off somebody in the picture is noticed (m), and how tall one of no known height is (m). */
+  const NOTICED_WITHIN = 20;
+  const USUAL_HEIGHT = 1.75;
+  /** Nearly straight behind (NDC), an arrow keeps the side it has. */
+  const KEEPS_SIDE = 0.25;
+  /** Sight is looked at for one of them a picture, in turn: a few rays are not free. */
+  let sightTurn = 0;
+  const arrowClearOf: (readonly ScreenRect[])[] = [[], [], []];
+  /** Arrows at the edge for the others out of the picture (#484, `FoesBehind`). After `placeFoeMark`. */
+  const placeFoeArrows = (local: { x: number; y: number; z: number } | null, dt: number): void => {
+    const me = session?.welcome?.entityId;
+    const down =
+      me === undefined || gameStore.getState().entities[me]?.player?.downed !== undefined;
+    foesBehind.begin(dt, markedAtEdge === null ? MOST_TOLD : MOST_TOLD - 1);
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    if (local && !down) {
+      let k = 0;
+      sightTurn++;
+      for (const f of fighters.values()) {
+        const entity = session?.mirror.get(f.id);
+        if (entity?.kind !== 'ENEMY') continue;
+        if (f.defeated) {
+          foesBehind.forget(f.id);
+          continue;
+        }
+        k++;
+        const p = f.root.position;
+        const dx = p.x - local.x;
+        const dz = p.z - local.z;
+        if (dx * dx + dz * dz > NOTICED_WITHIN ** 2) continue;
+        const tall = tallness(f.id) ?? USUAL_HEIGHT;
+        behindAt.set(p.x, p.y + tall * 0.95, p.z);
+        sightHead.copy(behindAt);
+        behindAt.project(camera.camera);
+        if (!edgeMark(behindAt.x, behindAt.y, behindAt.z > 1, width, height, false)) {
+          if (Math.abs(behindAt.y) > 1 || sightTurn % fighters.size !== k % fighters.size) continue;
+          camera.camera.getWorldPosition(sightFrom);
+          behindMiddle.set(p.x, p.y + tall * 0.6, p.z);
+          if (!foeCovered(cameraWorld, sightProps, sightFrom, sightHead, behindMiddle, sightShapes))
+            foesBehind.inSight(f.id);
+          continue;
+        }
+        if (f.id === markedAtEdge) continue;
+        const action = entity.combat?.action;
+        const strikes = action === 'LIGHT_ATTACK' || action === 'HEAVY_ATTACK';
+        const { velocity: v } = entity;
+        foesBehind.out(f.id, dx, dz, v?.x ?? 0, v?.z ?? 0, strikes);
+      }
+    }
+    foesBehind.end();
+    for (let place = 0; place < MOST_TOLD; place++) {
+      const id = foesBehind.told[place] ?? null;
+      const f = id === null ? undefined : fighters.get(id);
+      if (!f) {
+        setFoeArrow(place, null);
+        continue;
+      }
+      const p = f.root.position;
+      behindAt.set(p.x, p.y + (tallness(f.id) ?? USUAL_HEIGHT) * 0.95, p.z).project(camera.camera);
+      const was = foeArrow(place)?.edge;
+      const behind = behindAt.z > 1;
+      if (behind && was && Math.abs(behindAt.x) < KEEPS_SIDE)
+        behindAt.x = -was * Math.abs(behindAt.x);
+      const mark = edgeMark(behindAt.x, behindAt.y, behind, width, height, false);
+      if (!mark) {
+        setFoeArrow(place, null);
+        continue;
+      }
+      arrowClearOf[0] = hudCards();
+      arrowClearOf[1] = touchButtonBoxes();
+      arrowClearOf[2] = markerParts();
+      const y = clearAtEdge(mark.x, mark.y, height, arrowClearOf, [
+        foeMark(),
+        place > 0 ? foeArrow(0) : null,
+      ]);
+      setFoeArrow(place, y === null ? null : { ...mark, y });
+    }
   };
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
+    markedAtEdge = null;
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
     const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
@@ -2832,6 +2929,7 @@ export function createGameScene({
       gathering?.update(eye, local, input.state.look.yaw);
       placeInteractPrompt(local);
       placeFoeMark(local);
+      placeFoeArrows(local, dt);
       placeGrowlSign(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
@@ -2939,6 +3037,7 @@ export function createGameScene({
       setPlayerBox(null);
       setLightShown(false);
       setFoeMark(null);
+      for (let place = 0; place < MOST_TOLD; place++) setFoeArrow(place, null);
       tagKind = null;
       pings = null;
       stopCombatEvents();

@@ -49,6 +49,76 @@ export function edgeMark(
   };
 }
 
+/** Half an arrow's drawn size, and the room round it (CSS px). */
+const ARROW = 10;
+const ROOM = 4;
+/** It looks for a clear place in steps of this (CSS px). */
+const STEP = 6;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/**
+ * The height nearest `y` at which an arrow at `x` lies on none of `boxes` (each list in turn: cards,
+ * buttons, labels) and not on another arrow at `taken`; or null: none at all rather than one over them.
+ */
+export function clearAtEdge(
+  x: number,
+  y: number,
+  height: number,
+  boxes: readonly (readonly Box[])[],
+  taken: readonly (FoeMarkPoint | null)[],
+): number | null {
+  const half = ARROW + ROOM;
+  const clear = (at: number): boolean => {
+    if (at < HIGHEST * height || at > LOWEST * height) return false;
+    for (const t of taken)
+      if (t && Math.abs(t.x - x) < 2 * half && Math.abs(t.y - at) < 2 * half) return false;
+    for (const list of boxes)
+      for (const b of list)
+        if (x - half < b.right && x + half > b.left && at - half < b.bottom && at + half > b.top)
+          return false;
+    return true;
+  };
+  for (let d = 0; d <= (LOWEST - HIGHEST) * height; d += STEP) {
+    if (clear(y + d)) return y + d;
+    if (clear(y - d)) return y - d;
+  }
+  return null;
+}
+
+/* The arrows for those out of the picture whom no blow is meant for (`FoesBehind`): two places. */
+const arrows: (FoeMarkPoint | null)[] = [null, null];
+const arrowListeners = new Set<(place: number, p: FoeMarkPoint | null) => void>();
+
+/** The game scene: where the arrow in this place points from, or null for none. */
+export function setFoeArrow(place: number, p: FoeMarkPoint | null): void {
+  const was = arrows[place] ?? null;
+  const same =
+    p === was ||
+    (p !== null &&
+      was !== null &&
+      p.edge === was.edge &&
+      Math.round(p.x) === Math.round(was.x) &&
+      Math.round(p.y) === Math.round(was.y));
+  if (same) return;
+  arrows[place] = p;
+  for (const l of arrowListeners) l(place, p);
+}
+
+export const foeArrow = (place: number): FoeMarkPoint | null => arrows[place] ?? null;
+
+/** Called with each place's arrow as it changes (and at once); returns the unsubscribe. */
+export function onFoeArrow(fn: (place: number, p: FoeMarkPoint | null) => void): () => void {
+  arrowListeners.add(fn);
+  arrows.forEach((p, place) => fn(place, p));
+  return () => arrowListeners.delete(fn);
+}
+
 let point: FoeMarkPoint | null = null;
 const listeners = new Set<(p: FoeMarkPoint | null) => void>();
 
