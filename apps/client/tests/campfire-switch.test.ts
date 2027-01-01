@@ -109,6 +109,25 @@ describe('the drawn fire follows the sim fire (#52)', () => {
     expect(late.look(5, 10)).toEqual({ radius: 0, strength: 0 });
   });
 
+  it('fed, its light slides out to the new size, told once a second, and never jumps (#494)', () => {
+    for (const fps of [20, 60]) {
+      const f = new SimFireFollower();
+      // Fed at 1 s: from there it grows 2 m a second, which the client hears of a second later.
+      const size = (t: number) => (t < 1 ? 5 - 0.01 * t : Math.min(10, 4.99 + 2 * (t - 1)));
+      const rate = (t: number) => (t <= 1 ? -0.01 : t < 3.5 ? 2 : -0.01);
+      let before = (size(0) / 12) * 10;
+      for (let i = 0; i <= 8 * fps; i++) {
+        const t = i / fps;
+        if (i % fps === 0) f.handle([event({ radius: size(t), radiusPerSecond: rate(t) })], t);
+        const now = f.look(t, 10)!.radius;
+        // Its own 2 m a second, and the 2 m it was behind closing over 0.8 s: never 6 m a second.
+        expect(Math.abs(now - before) * 1.2, `${fps} ${t}`).toBeLessThan(6 / fps);
+        before = now;
+      }
+      expect(before * 1.2).toBeCloseTo(10, 1);
+    }
+  });
+
   it('its embers glow as long as fuel alone lights it: falling all the way, then nothing (#394)', () => {
     const f = new SimFireFollower();
     const glow = (now: number) => f.glow(now);

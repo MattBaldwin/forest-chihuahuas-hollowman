@@ -31,6 +31,7 @@ import {
 import { createResourceNodeView, type ResourceNodeView } from './resource-node-view';
 import {
   createWorldItemsView,
+  type LiesOn,
   type WorldItemSource,
   type WorldItemsView,
 } from './world-items-view';
@@ -63,6 +64,8 @@ export interface GatheringLayer {
   readonly roots: readonly Group[];
   /** Set where the drawn ground is finer than the simulation's (#315): how much higher it lies. */
   lift: (x: number, z: number) => number;
+  /** The same for what was dropped: the simulation lays that on its triangles, not between them. */
+  dropsOn: LiesOn;
   /**
    * On where the drawn ground is soft underfoot (#315): containers stand a little into it, and one
    * ahead of the player is named before it is in reach.
@@ -167,7 +170,11 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
   // Review captures (#34) record a gather's channel here and show it again held halfway.
   if (DEBUG_HANDLES && typeof window !== 'undefined')
     Object.assign(window, { __FCH_INTERACTION__: interactionStore });
-  const on = { lift: (_x: number, _z: number) => 0, settled: false };
+  const on = {
+    lift: (_x: number, _z: number) => 0,
+    drops: { lift: () => 0 } as LiesOn,
+    settled: false,
+  };
   const lift = (x: number, z: number) => on.lift(x, z);
   const nodes = createResourceNodeView({
     lift,
@@ -182,7 +189,12 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     opts.session,
     opts.materials,
     opts.assets ? { assets: opts.assets, content: opts.content } : undefined,
-    lift,
+    {
+      lift: (x, z) => on.drops.lift(x, z),
+      get drawnAt() {
+        return on.drops.drawnAt;
+      },
+    },
   );
   const containerSites = opts.containers ?? [];
   const containerDefs = opts.content.all(ContainerType);
@@ -229,6 +241,12 @@ export function createGatheringLayer(opts: GatheringLayerOptions): GatheringLaye
     },
     set lift(by) {
       on.lift = by;
+    },
+    get dropsOn() {
+      return on.drops;
+    },
+    set dropsOn(ground) {
+      on.drops = ground;
     },
     get settled() {
       return on.settled;

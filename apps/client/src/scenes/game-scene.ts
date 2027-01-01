@@ -130,6 +130,7 @@ import { setCrouchHeld } from '../state/crouch-cue';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import { drawnOver } from './gathering/world-items-view';
 import type { TargetBounds } from './gathering/interaction-targets';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
@@ -2106,6 +2107,7 @@ export function createGameScene({
         (await import('./look-trial/weapons')).dressHeld(loadedHeld);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
+        gathering.dropsOn = drawnOver(worldData.heightmap, (x, z) => drawn.heightAt(x, z));
         gathering.settled = drawn.stamped;
         for (const root of gathering.roots) drawn.found(root);
         campfire.root.position.y = drawn.heightAt(0, 0);
