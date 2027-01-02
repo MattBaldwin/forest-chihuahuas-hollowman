@@ -41,6 +41,15 @@ export function crumplesFrom(height: number): number | null {
   const much = Math.min(1, (BENT[0] - height) / (BENT[0] - BENT[1]));
   return INTO_IT[0] + (INTO_IT[1] - INTO_IT[0]) * much;
 }
+
+/** Over backwards they come through these heights of the head (m) in so long (s): one who stands low begins there. */
+const LOW = [1.48, 1.2] as const;
+const INTO_BACK = 0.13;
+
+/** One with their head at `height` goes over backwards from here on (s). */
+export function goesBackFrom(height: number): number {
+  return INTO_BACK * Math.min(1, Math.max(0, (LOW[0] - height) / (LOW[0] - LOW[1])));
+}
 const FPS = 30;
 
 /** The way a bone points: along the way the body goes over, up, and to the side the belly faces. */

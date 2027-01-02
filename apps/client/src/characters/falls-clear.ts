@@ -39,6 +39,8 @@ const LEANS = 0.15;
  * the one before, from the side: off that they fell a metre towards whoever struck them, and past them.
  */
 const OFF_THEM = 1;
+/** One whose head is this far ahead of their hips (m) is bent over; else, however low, they only stand low. */
+const BENT_OVER = 0.25;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -105,6 +107,14 @@ export class FallsClear {
   /** How high its head is, as it was drawn last, by the model's own measure (m). */
   headOf(model: Object3D): number {
     return model.worldToLocal(this.own.head.getWorldPosition(world)).y;
+  }
+
+  /** Whether it is bent over forward, as it was drawn last. */
+  isBentOver(root: Object3D): boolean {
+    this.own.hips.getWorldPosition(from);
+    this.own.head.getWorldPosition(to).sub(from);
+    // (Characters look down their own −z.)
+    return -to.dot(root.getWorldDirection(back)) > BENT_OVER;
   }
 
   /**

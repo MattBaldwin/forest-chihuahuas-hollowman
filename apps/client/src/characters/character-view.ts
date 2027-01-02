@@ -47,7 +47,7 @@ import { QUATERNIUS_GAIT_BONES } from './gait';
 import { DodgeStep, type DodgeTravel } from './dodge-step';
 import { BodyPace } from './body-pace';
 import { HeadPace } from './head-pace';
-import { crumplesFrom } from './fall-clip';
+import { crumplesFrom, goesBackFrom } from './fall-clip';
 import { FallsClear } from './falls-clear';
 import { hinge } from './elbow';
 import { Lies } from './lies';
@@ -2003,8 +2003,12 @@ export class CharacterView {
       if (this.fallsBack === null) {
         // (Just straightening up, they went on up with that speed, feet and all, before they fell.)
         this.joins.halt();
-        // (As they are bent: one who is double goes on down.)
-        this.crumples = this.clear ? crumplesFrom(this.clear.headOf(this.model)) : null;
+        // (As they are bent: one who is double goes on down. One who only stands low, struck from the front,
+        // goes over backwards: that other fall had them whirl half round on the way down to lie off whoever
+        // struck them.)
+        this.crumples = this.clear?.isBentOver(this.root)
+          ? crumplesFrom(this.clear.headOf(this.model))
+          : null;
         const bent = this.crumples !== null;
         // (From where it is seen: a layer may have held it lower than the animation had it.)
         this.fallsBack = this.clear?.fallsBack(this.root, this.bodiesNear?.(), bent) ?? false;
@@ -2033,7 +2037,10 @@ export class CharacterView {
         }
         const action = this.combatActions[wanted]!;
         action.reset();
-        if (input.action === 'DEFEATED') action.time = this.crumples ?? 0;
+        if (input.action === 'DEFEATED')
+          action.time =
+            this.crumples ??
+            (this.fallsBack && this.clear ? goesBackFrom(this.clear.headOf(this.model)) : 0);
         action.setEffectiveTimeScale(bent ? GIVES_WAY.rate : 1);
         if (this.attackClip[wanted] && this.pendingLengthMs > 0) {
           action.setEffectiveTimeScale(fitRate(action.getClip().duration, this.pendingLengthMs));
