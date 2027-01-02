@@ -1717,7 +1717,10 @@ export class CombatPresenter {
       if (!trunk || them.defeated) continue;
       if (stickToBones(trunk, boneFrom, boneTo, weaponPoint, core) > IN_A_TRUNK) continue;
       // (Across the view of whoever swings it, as a blow that lands; one from above, away from them.)
-      dir.subVectors(trunk.hips.getWorldPosition(core), character.root.getWorldPosition(travel)).setY(0).normalize();
+      dir
+        .subVectors(trunk.hips.getWorldPosition(core), character.root.getWorldPosition(travel))
+        .setY(0)
+        .normalize();
       const across = character.sweeps;
       if (across === 0) them.character!.brushed(dir.x, dir.z, 0);
       else them.character!.brushed(-dir.z * across, dir.x * across, -across);

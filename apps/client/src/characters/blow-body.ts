@@ -342,7 +342,7 @@ const FIST_STAYS = 0.25;
 const FIST_STRIDE = 0.14;
 const FIST_LIFT = 0.02;
 /** ... and on its way home so high, with the stick too: the knee came up level on the screen. */
-const HOME_LIFT = 0.031;
+const HOME_LIFT = 0.045;
 /**
  * ... but the one behind this high: it stands on its ball, and lifted no higher than its heel already is
  * it slid home over the ground.
