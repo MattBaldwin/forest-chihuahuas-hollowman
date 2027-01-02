@@ -123,6 +123,8 @@ export interface FormInput {
   cards: readonly Box[];
   /** Other things to keep off (markers placed before this one, the local player). */
   others: readonly Box[];
+  /** Last frame it was under a card (`underCard` on its side form): the way back is harder. */
+  underCard?: boolean;
 }
 
 export type Form =
@@ -147,6 +149,8 @@ export type Form =
       angle: number;
       /** Near but outside the picture: the label without the distance. */
       noDistance: boolean;
+      /** In the picture, but so close to a HUD card that it counts as under it (follow-up 5). */
+      underCard?: true;
     };
 
 const grow = (b: Box, g: number): Box => ({
@@ -366,6 +370,14 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
   return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
 }
 
+/** A marker under a card comes back to a pin only once its dot is this much farther clear, px. */
+export const UNDER_CARD_EXIT = 8;
+
+/** Whether a pin's dot at `dot` comes within `gap` px of a HUD card. */
+function crowdsCard(i: FormInput, dot: Point, gap: number): boolean {
+  return i.cards.some((k) => hits(grow(discBox(dot, DOT_RADIUS), gap), k));
+}
+
 /** Which form, and where. */
 export function chooseForm(i: FormInput): Form {
   const nearM = i.nearM ?? NEAR_M;
@@ -373,20 +385,37 @@ export function chooseForm(i: FormInput): Form {
   const f = frameOf(i);
   const inPicture = !i.behind && pointIn(i.foot, f);
   if (near) return inPicture ? { kind: 'near' } : sideForm(i, true);
+  // #397 follow-up 5, the supervisor's choice (a): a thing so close to a HUD card that its dot
+  // cannot keep `CLEAR_GAP` from it (the crate 94 m off, 4 px under the day card) counts as under
+  // the card: no pin; the side form points at it from the edge. With hysteresis, so it does not
+  // flick between the two as the card's edge and the thing pass.
+  const gap = CLEAR_GAP + (i.underCard ? UNDER_CARD_EXIT : 0);
+  let crowded = false;
+  const keep = <T extends Extract<Form, { kind: 'pin' }>>(pin: T | null): T | null => {
+    if (pin && crowdsCard(i, pin.dot, gap)) {
+      crowded = true;
+      return null;
+    }
+    return pin;
+  };
   if (inFreePicture(i)) {
-    const pin = pinForm(i);
+    const pin = keep(pinForm(i));
     if (pin) return pin;
   }
   // #397 review D: in the picture (under a control or a card, or with no usual spot clear), the
   // in-view marker all the same: the disc moved to a clear place, its stem still on the thing.
   // The outward arrow is only for a thing that is not in the picture.
   if (inPicture) {
-    const pin = pinForm(i);
+    const pin = keep(pinForm(i));
     if (pin && !endHidden(i, pin.dot)) return pin;
-    const moved = movedPin(i);
+    const moved = keep(movedPin(i));
     if (moved) return moved;
   }
-  return sideForm(i);
+  const side = sideForm(i);
+  // Under a card: a pin was refused for crowding one, or the thing's own ends crowd one.
+  const ends = [{ x: i.top.x, y: i.top.y - DOT_GAP }, i.foot];
+  const under = crowded || (inPicture && ends.some((p) => crowdsCard(i, p, gap)));
+  return under ? { ...side, underCard: true } : side;
 }
 
 /** Whether a stem's end at `p` would not show: off the picture, or under a control or card. */

@@ -273,6 +273,8 @@ interface Marker {
   edgeGlyph: HTMLDivElement;
   /** Which carved glyph `edgeGlyph` holds ('' for none). */
   shownEdgeGlyph: string;
+  /** Last placed as under a HUD card (#397 follow-up 5), for the form's hysteresis. */
+  underCard: boolean;
   label: HTMLDivElement;
   name: HTMLSpanElement;
   distance: HTMLSpanElement;
@@ -709,7 +711,9 @@ export class PingMarkerLayer {
         ...(me ? [me] : []),
         ...this.peopleBoxes(camera, width, height),
       ],
+      underCard: m.underCard,
     });
+    m.underCard = form.kind === 'side' && form.underCard === true;
     if (form.kind === 'side' && form.noDistance) this.setDistance(m, metres, true);
     this.drawForm(m, form, scale, placed);
     return form;
@@ -1052,6 +1056,7 @@ export class PingMarkerLayer {
       shownName: '',
       edgeGlyph,
       shownEdgeGlyph: '',
+      underCard: false,
       shownMetres: Number.NaN,
       labelHalf: -1,
       labelShift: 0,
@@ -1083,6 +1088,7 @@ export class PingMarkerLayer {
     m.pingId = ping.pingId;
     m.shownMetres = Number.NaN;
     m.shownEdge = null;
+    m.underCard = false;
     m.root.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
     m.root.dataset.pingId = String(ping.pingId);

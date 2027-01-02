@@ -10,6 +10,7 @@ import {
   STEM_MAX,
   MOVED_STEM_MAX,
   DOT_RADIUS,
+  UNDER_CARD_EXIT,
 } from '../src/comms/marker-form';
 
 /*
@@ -293,4 +294,39 @@ describe('the dot keeps the same gap from a card as the disc (#397 blind review 
         expect(hit(dot, c), `dy ${dy}: dot ${JSON.stringify(f.dot)}`).toBe(false);
     }
   });
+});
+
+describe('a thing that close to a card counts as under it (#397 follow-up 5, the supervisor: (a))', () => {
+  for (const [name, p] of Object.entries(PHONES)) {
+    const day = hud(p).cards[1]!;
+    const x = (day.left + day.right) / 2;
+    it(`${name}: the crate 4 px under the day card: no pin, the side form points at it`, () => {
+      const top = { x, y: day.bottom + 4 };
+      const f = chooseForm(input(p, { x, y: top.y + 6 }, { top, metres: 94 }));
+      expect(f.kind).toBe('side');
+      if (f.kind === 'side') expect(f.underCard).toBe(true);
+    });
+    it(`${name}: well clear of the card, a pin as before, whatever it was last frame`, () => {
+      const at = { x, y: day.bottom + 160 };
+      for (const underCard of [false, true]) {
+        const f = chooseForm(input(p, at, { metres: 94, underCard }));
+        expect(f.kind, `underCard ${underCard}`).toBe('pin');
+      }
+    });
+    it(`${name}: hysteresis: just clear comes back to a pin only if it was not under last frame`, () => {
+      // Under the left card (nothing below it). A flat thing (its top at its foot), its dot just
+      // CLEAR_GAP + 3 px clear of the card.
+      const left = hud(p).cards[0]!;
+      const x = (left.left + left.right) / 2;
+      const y = left.bottom + DOT_RADIUS + CLEAR_GAP + 3;
+      const at = { x, y };
+      const before = chooseForm(input(p, at, { top: at, metres: 94 }));
+      expect(before.kind).toBe('pin');
+      const held = chooseForm(input(p, at, { top: at, metres: 94, underCard: true }));
+      expect(held.kind).toBe('side');
+      // Past the exit margin it comes back.
+      const out = { x, y: y + UNDER_CARD_EXIT };
+      expect(chooseForm(input(p, out, { top: out, metres: 94, underCard: true })).kind).toBe('pin');
+    });
+  }
 });
