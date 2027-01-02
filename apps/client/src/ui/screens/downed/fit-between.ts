@@ -222,18 +222,18 @@ export function obstacles(el: HTMLElement, minOpacity = 0): DOMRect[] {
 export const FAINT = 0.2;
 
 /**
- * Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`,
- * every frame. #397 follow-up (playable build 16): refitted twice a second and against buttons at
- * any opacity, its place stayed lifted over the fading buttons for up to half a second after they
- * had gone, and the card chose its spot off the body by that passing place.
+ * Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`.
+ * #397 follow-up (playable build 16): against buttons at any opacity, its place stayed lifted over
+ * buttons that were all but gone, and the card chose its spot off the body by that passing place;
+ * fainter than `FAINT` they leave their place free. Refitted twice a second, not every frame: the
+ * card inside places itself off the body every frame against this box, and a box rewritten every
+ * frame after it (parents' effects run after their children's) moved it off its spot.
  */
 export function useLowClear(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    let raf = 0;
     const fit = () => {
-      raf = requestAnimationFrame(fit);
       for (const p of ['left', 'width', 'transform', 'bottom']) el.style.removeProperty(p);
       const spot = lowSpot(
         el.getBoundingClientRect(),
@@ -251,7 +251,12 @@ export function useLowClear(ref: RefObject<HTMLElement | null>): void {
       el.style.transform = 'none';
     };
     fit();
-    return () => cancelAnimationFrame(raf);
+    window.addEventListener('resize', fit);
+    const timer = setInterval(fit, 500);
+    return () => {
+      window.removeEventListener('resize', fit);
+      clearInterval(timer);
+    };
   }, [ref]);
 }
 
