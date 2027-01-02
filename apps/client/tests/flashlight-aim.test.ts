@@ -55,16 +55,21 @@ function play(
       aimLight(to, lens, { x: 0, y: 0, z: 0 }, yaw, input.action === 'DEFEATED', aim);
       hold.update(aim, yaw, true, DT, lens, beam);
       held.push(lens.clone());
-      return beam.clone();
+      const seen = beam.clone();
+      if (hold.shines === 0) out.add(seen);
+      return seen;
     }),
   );
 }
+/** Beams nobody saw: struck down, the light had gone out by then. */
+const out = new WeakSet<Vector3>();
 const degrees = (a: Vector3, b: Vector3) => (a.angleTo(b) * 180) / Math.PI;
 /** The most it goes there and back within two frames: what flashes (a turn, however quick, does not). */
 const flashes = (beam: Vector3[]) =>
   Math.max(
     ...beam.slice(2).map((b, i) => {
       const [first, middle] = [beam[i]!, beam[i + 1]!];
+      if (out.has(first)) return 0;
       return Math.min(degrees(first, middle), degrees(middle, b)) - degrees(first, b) / 2;
     }),
   );

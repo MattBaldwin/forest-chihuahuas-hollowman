@@ -440,7 +440,11 @@ export class Carriage extends Bone {
     this.asked = t;
     const eased =
       this.fight +
-      MathUtils.clamp(own - this.fight, -dt / (this.still > 0 ? 0.45 : 0.22), dt / 0.09);
+      MathUtils.clamp(
+        own - this.fight,
+        -dt / (this.still > 0 && !felled(model) ? 0.45 : 0.22),
+        dt / 0.09,
+      );
     this.fight = MathUtils.clamp(eased, 0, 1);
     // (By the clock, however slow the pictures come, or it is still on its knees seconds later. Only a
     // stop, as while the camp it wakes at is put up, does not count.)
@@ -469,7 +473,8 @@ export class Carriage extends Bone {
       for (const carry of this.carries) carry.hung();
       this.home?.drop();
       this.home?.see();
-      this.home?.watch();
+      // (A foot on its way is let go on: taken hold of in the air, it stayed there.)
+      if (this.stood(dt)) this.home?.watch();
       this.rest.lay(model, this.bones!.hips, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       return;
@@ -494,6 +499,17 @@ export class Carriage extends Bone {
     this.steps(model, dt);
     this.rest.lay(model, this.bones!.hips, dt);
     if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+  }
+
+  /** Whether neither foot has moved since the last picture. */
+  private stood(dt: number): boolean {
+    let still = true;
+    for (let i = 0; i < 2; i++) {
+      this.feet[i]!.foot.getWorldPosition(ankle);
+      if (ankle.distanceTo(this.atEase[i]!) > EASES_OVER * dt) still = false;
+      this.atEase[i]!.copy(ankle);
+    }
+    return still;
   }
 
   /**
