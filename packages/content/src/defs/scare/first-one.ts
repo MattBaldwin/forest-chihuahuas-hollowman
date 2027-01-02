@@ -11,8 +11,9 @@ export default ScareType.define({
   enemy: 'enemy.hollowed',
   waits: 'IN_THE_OPEN',
   phases: ['DAY', 'DUSK', 'NIGHT'],
-  ahead: [40, 70],
-  aside: [4, 9],
+  // Anywhere in front (±60°), 22 to 45 m off: the playable's place is only ~66 × 98 m (#505).
+  ahead: [22, 45],
+  spread: 60,
   within: 12,
   whenLit: true,
   beatMs: 900,

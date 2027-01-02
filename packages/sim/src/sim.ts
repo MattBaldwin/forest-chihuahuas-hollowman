@@ -1,4 +1,5 @@
 import { createScares, type Scares } from './scare/scares';
+import { findPath } from './ai/nav/path';
 import {
   type StatusEffect,
   DAMAGE_TYPES,
@@ -147,6 +148,9 @@ import {
   type SystemDef,
 } from './systems/types';
 
+/** The most nav cells a scare's way to its player may cost to find (#505). */
+const SCARE_PATH_NODES = 6000;
+
 export interface SimOptions {
   seed: Seed;
   /**
@@ -258,9 +262,10 @@ export interface SimOptions {
   nightWaveAtLeast?: number;
   /**
    * Staged scares (#491): a real enemy lying in wait where a player will come on it, paced per
-   * player (`scare/scares.ts`). Off unless asked for (a rough cut: the playable turns it on).
+   * player (`scare/scares.ts`). Off unless asked for (a rough cut). A list keeps only those scares
+   * (their ids), to try one by itself.
    */
-  scares?: boolean;
+  scares?: boolean | readonly string[];
   /**
    * In place of both, night by night (#482): `byNight[0]` on night one, the next on night two, the
    * last on every night after, and `halfNightExtra` more join half-way through each night.
@@ -2836,7 +2841,9 @@ export function createSim(options: SimOptions): Sim {
     const scares = createScares({
       rng: rootRng.fork('scares'),
       hz: SERVER_TICK_HZ,
-      scares: content.all(ScareType),
+      scares: content
+        .all(ScareType)
+        .filter((s) => !Array.isArray(options.scares) || options.scares.includes(s.id)),
       trunks,
       players: () =>
         [...players.values()]
@@ -2863,6 +2870,15 @@ export function createSim(options: SimOptions): Sim {
       },
       kindOf: (eid) => (ai.has(eid) ? (ai.view(eid)?.enemyId ?? null) : null),
       standable: (x, z) => ai.grid.walkableAt(x, z, 0),
+      // Found on the nav grid, as its chase would be (#505).
+      reachable: (x, z, toX, toZ, enemyId) =>
+        findPath(
+          ai.grid,
+          { x, z },
+          { x: toX, z: toZ },
+          content.require(EnemyType, enemyId).ai.maxWadeDepth,
+          SCARE_PATH_NODES,
+        )?.complete === true,
       inFirelight: (x, z) => lit(x, z, 0.5),
       everSpawned: (enemyId) => kindsMet.has(enemyId),
       position: (eid) =>

@@ -15,9 +15,9 @@ import { ref } from '../schema/refs';
 export const SCARE_WAITS = ['IN_THE_OPEN', 'BEHIND_COVER'] as const;
 export type ScareWait = (typeof SCARE_WAITS)[number];
 
-const range = (most: number) =>
+const range = (most: number, least = 0) =>
   z
-    .tuple([z.number().min(0).max(most), z.number().min(0).max(most)])
+    .tuple([z.number().min(least).max(most), z.number().min(least).max(most)])
     .refine(([a, b]) => a <= b, { message: 'The first of a range is not above the second' });
 
 const ScareType = defineContentType(
@@ -28,10 +28,16 @@ const ScareType = defineContentType(
     waits: z.enum(SCARE_WAITS),
     /** The phases it may come in. */
     phases: z.array(z.enum(PHASES)).min(1),
-    /** How far ahead of the player it is put, metres. */
-    ahead: range(80),
-    /** How far to the side of the way ahead, metres. */
-    aside: range(30),
+    /** How far ahead of the player it is put, metres; below 0, behind them ("Behind you"). */
+    ahead: range(80, -80),
+    /** How far to the side of the way ahead, metres (not read with `spread`). */
+    aside: range(30).default([0, 0]),
+    /**
+     * Placed round the player instead (#505): `ahead` is then its distance, and it stands within
+     * this many degrees either side of where they look. For a place with little room, so that a
+     * spot can be found from wherever they are.
+     */
+    spread: z.number().min(0).max(180).optional(),
     /** It bursts once the player it waits for is this close, metres… */
     within: z.number().min(5).max(40),
     /** …or once light falls on it (a flashlight, #375), when set. */

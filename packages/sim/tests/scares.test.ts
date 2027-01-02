@@ -2,7 +2,7 @@ import { EnemyType, loadGameContent } from '@fch/content';
 import type { SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
-import { FAIR_DAY, FAIR_NIGHT } from '../src/ai/states/wait';
+import { FAIR_DAY, FAIR_NIGHT, LOOKED_AT_SECONDS } from '../src/ai/states/wait';
 import { CALM_SECONDS, NEAREST } from '../src/scare/scares';
 import { createSim } from '../src/sim';
 
@@ -18,6 +18,19 @@ const TPS = 20;
 const HOLLOWED = CONTENT.require(EnemyType, 'enemy.hollowed');
 const WALK = 1.4;
 
+/** A wood: trunks every `every` metres on a grid, with a way 4 m wide left open along x = 0. */
+function wood(every: number, r: number): StaticWorldData {
+  const primitives = [];
+  for (let z = -4; z > -700; z -= every)
+    for (let x = -80; x <= 80; x += every)
+      if (Math.abs(x) > 2)
+        primitives.push({
+          shape: { type: 'CYLINDER' as const, halfHeight: 6, radius: r },
+          position: { x: x + ((z / every) % 2 ? every / 2 : 0), y: 6, z },
+        });
+  return { ...FLAT_GROUND, primitives };
+}
+
 /** Trunks every `every` metres either side of the way (x = ±`aside`), as far as it goes. */
 function grove(every: number, aside: number, r: number): StaticWorldData {
   const primitives = [];
@@ -30,14 +43,23 @@ function grove(every: number, aside: number, r: number): StaticWorldData {
   return { ...FLAT_GROUND, primitives };
 }
 
-function walk(opts: { seed: string; world?: StaticWorldData; metOne?: boolean; night?: boolean }) {
+function walk(opts: {
+  seed: string;
+  world?: StaticWorldData;
+  metOne?: boolean;
+  night?: boolean;
+  /** Night falls this many seconds in (a whole night after it), in place of from the start. */
+  nightAt?: number;
+  /** Only these scares (by id), to try one by itself. */
+  only?: readonly string[];
+}) {
   const sim = createSim({
     seed: opts.seed,
     mode: 'MULTIPLAYER',
     content: CONTENT,
     staticWorld: opts.world ?? FLAT_GROUND,
     enemySpawns: false,
-    scares: true,
+    scares: opts.only ?? true,
     config: { combat: { playerHealthMax: 1e5 } },
   });
   sim.addPlayer('ann', { displayName: 'Ann' });
@@ -51,17 +73,23 @@ function walk(opts: { seed: string; world?: StaticWorldData; metOne?: boolean; n
   /** The first tick each scare's enemy was seen by the player, by entity. */
   const seenAt = new Map<number, number>();
   const waiting = new Set<number>();
-  const step = (speed = WALK) => {
+  const step = (speed = WALK, yaw = 0) => {
+    if (opts.nightAt !== undefined && sim.tick === opts.nightAt * TPS) {
+      sim.skipToPhase('NIGHT');
+      // As a player does when it gets dark.
+      sim.handleIntent('ann', { type: 'TOGGLE_FLASHLIGHT', on: true });
+    }
     z -= speed / TPS;
     const m = sim.getPlayerMotion('ann')!;
-    sim.setPlayerMotion('ann', { ...m, x: 0, z, vx: 0, vz: -speed });
+    // The body turns with them (the flashlight points the way the body faces).
+    sim.setPlayerMotion('ann', { ...m, x: 0, z, yaw, vx: 0, vz: -speed });
     seq++;
     sim.applyInput('ann', {
       seq,
       tick: sim.tick + 1,
       moveX: 0,
       moveY: 0,
-      yaw: 0,
+      yaw,
       pitch: 0,
       buttons: 0,
     });
@@ -95,8 +123,10 @@ function first<T extends SimEvent['type']>(
 
 describe('staged scares (#491)', () => {
   it('the first one: out of sight and far off when put there, bursts near, fair, then a normal foe', () => {
+    // In a wood: on open ground the first one, 22 to 45 m in front, is never out of sight (#505).
+    const world = wood(5, 0.5);
     for (const seed of ['first-a', 'first-b', 'first-c']) {
-      const w = walk({ seed });
+      const w = walk({ seed, world });
       let where: { x: number; z: number } | null = null;
       for (let i = 0; i < 240 * TPS; i++) {
         w.step();
@@ -117,7 +147,9 @@ describe('staged scares (#491)', () => {
       const eid = s!.e.entityId;
       const burst = first(w.events, 'SCARE_BURST', eid);
       expect(burst).toBeDefined();
-      expect((burst!.e as Burst).distance).toBeLessThanOrEqual(12.5);
+      // Near (its 12 m), or once they have looked at it a while without coming on (#505).
+      const looked = w.seenAt.has(eid) && burst!.at - w.seenAt.get(eid)! >= LOOKED_AT_SECONDS * TPS;
+      if (!looked) expect((burst!.e as Burst).distance).toBeLessThanOrEqual(12.5);
       // It screamed as it ran.
       expect(first(w.events, 'RUSH_STARTED', eid)).toBeDefined();
       // A normal foe: it came at them and swung.
@@ -135,7 +167,7 @@ describe('staged scares (#491)', () => {
     const world = grove(8, 4, 0.6);
     for (const night of [false, true])
       for (const seed of ['trunk-a', 'trunk-b', 'trunk-c']) {
-        const w = walk({ seed, world, metOne: true, night });
+        const w = walk({ seed, world, metOne: true, night, only: ['scare.behind-trunk'] });
         for (let i = 0; i < 240 * TPS; i++) {
           w.step();
           const s = first(w.events, 'SCARE_STARTED');
@@ -164,8 +196,95 @@ describe('staged scares (#491)', () => {
 
   it('never behind a trunk too thin to hide it', () => {
     // A 0.45 m trunk shows a grown body's edges to the camera behind them: none is used.
-    const w = walk({ seed: 'thin', world: grove(5, 3.5, 0.45), metOne: true });
+    const w = walk({
+      seed: 'thin',
+      world: grove(5, 3.5, 0.45),
+      metOne: true,
+      only: ['scare.behind-trunk'],
+    });
     for (let i = 0; i < 200 * TPS; i++) w.step();
     expect(first(w.events, 'SCARE_STARTED')).toBeUndefined();
+  });
+
+  it('behind you: 8 to 10 m behind them, unseen, it screams and runs at them, and strikes fair', () => {
+    for (const night of [false, true])
+      for (const seed of ['behind-a', 'behind-b', 'behind-c']) {
+        const w = walk({ seed, metOne: true, night, only: ['scare.behind-you'] });
+        let put: { x: number; z: number; walker: number } | null = null;
+        for (let i = 0; i < 240 * TPS; i++) {
+          w.step();
+          const s = first(w.events, 'SCARE_STARTED');
+          if (s && !put) {
+            const p = w.at(s.e.entityId);
+            put = { x: p.x, z: p.z, walker: w.z() };
+            expect(w.sim.observedBy(s.e.entityId)).toEqual([]);
+          }
+          if (s && first(w.events, 'ATTACK_STARTED', s.e.entityId)) break;
+        }
+        const label = `${seed} ${night ? 'night' : 'day'}`;
+        const s = first(w.events, 'SCARE_STARTED');
+        expect(s?.e.scareId, label).toBe('scare.behind-you');
+        // Behind them (they walk towards -z), 8 to 10 m back, up to 3 m to a side.
+        const back = put!.z - put!.walker;
+        expect(back, label).toBeGreaterThanOrEqual(8 - 0.1);
+        expect(back, label).toBeLessThanOrEqual(10 + 0.1);
+        expect(Math.abs(put!.x), label).toBeLessThanOrEqual(3 + 0.01);
+        const eid = s!.e.entityId;
+        expect(first(w.events, 'SCARE_BURST', eid), label).toBeDefined();
+        const rush = first(w.events, 'RUSH_STARTED', eid);
+        const blow = first(w.events, 'ATTACK_STARTED', eid);
+        expect(rush, label).toBeDefined();
+        expect(blow, label).toBeDefined();
+        const warned = Math.min(w.seenAt.get(eid) ?? Infinity, rush!.at);
+        expect((blow!.at - warned) / TPS, label).toBeGreaterThanOrEqual(
+          night ? FAIR_NIGHT : FAIR_DAY,
+        );
+      }
+  });
+
+  it('in the beam: only at night, off to one side; when they turn their light on it, it runs, fair', () => {
+    // Never by day.
+    const day = walk({ seed: 'beam-day', metOne: true, only: ['scare.in-the-beam'] });
+    for (let i = 0; i < 200 * TPS; i++) day.step();
+    expect(first(day.events, 'SCARE_STARTED')).toBeUndefined();
+    for (const seed of ['beam-a', 'beam-b', 'beam-c']) {
+      // Night from 140 s: the first may come from 150 s (a test night is 240 s long).
+      const w = walk({
+        seed,
+        metOne: true,
+        nightAt: 140,
+        only: ['scare.in-the-beam'],
+      });
+      // They walk on; once it is put there they stop and turn (30° a second) their light towards it.
+      let yaw = 0;
+      let turnFrom: number | null = null;
+      for (let i = 0; i < 360 * TPS; i++) {
+        const s = first(w.events, 'SCARE_STARTED');
+        if (s && turnFrom === null) turnFrom = w.sim.tick;
+        if (s && turnFrom !== null && w.sim.tick >= turnFrom) {
+          const p = w.at(s.e.entityId);
+          const want = Math.atan2(-p.x, -(p.z - w.z()));
+          const d = Math.atan2(Math.sin(want - yaw), Math.cos(want - yaw));
+          yaw += Math.sign(d) * Math.min(Math.abs(d), Math.PI / 6 / TPS);
+          w.step(0, yaw);
+        } else w.step();
+        if (s && first(w.events, 'ATTACK_STARTED', s.e.entityId)) break;
+      }
+      const s = first(w.events, 'SCARE_STARTED');
+      expect(s?.e.scareId, seed).toBe('scare.in-the-beam');
+      const eid = s!.e.entityId;
+      const burst = first(w.events, 'SCARE_BURST', eid);
+      expect(burst, seed).toBeDefined();
+      // Set off by the light, not by their coming near (7 m), nor by a long look.
+      expect((burst!.e as Burst).distance, seed).toBeGreaterThan(7);
+      expect(burst!.at - (w.seenAt.get(eid) ?? burst!.at), seed).toBeLessThan(
+        LOOKED_AT_SECONDS * TPS,
+      );
+      const rush = first(w.events, 'RUSH_STARTED', eid);
+      const blow = first(w.events, 'ATTACK_STARTED', eid);
+      expect(blow, seed).toBeDefined();
+      const warned = Math.min(w.seenAt.get(eid) ?? Infinity, rush!.at);
+      expect((blow!.at - warned) / TPS, seed).toBeGreaterThanOrEqual(FAIR_NIGHT);
+    }
   });
 });

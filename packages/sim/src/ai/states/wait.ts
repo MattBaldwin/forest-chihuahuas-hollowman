@@ -10,6 +10,12 @@ const COVER_GAP = 0.1;
 const COVER_SLACK = 0.12;
 /** The middle of where a player sees from, behind their eyes (observation's camera points), m. */
 export const VIEW_BACK = 2.5;
+/**
+ * In the open, once its player has seen it, it waits this long for them to come on before it turns
+ * and comes for them all the same (#505: on a small place, off to one side, they may never pass
+ * near it), s.
+ */
+export const LOOKED_AT_SECONDS = 8;
 
 /**
  * Lying in wait for one player (#491, a staged scare): it stands still, heeding no one, until the
@@ -55,7 +61,9 @@ export const wait: AiState = {
       const light = b.def.light;
       const lit = w.whenLit && b.lit >= ('threshold' in light ? light.threshold : LIT);
       // Behind a trunk, once they catch sight of it, it does not stand there to be looked at.
-      const spotted = w.cover !== null && w.seenAt !== null;
+      // In the open, it is seen with its back turned: it lets them look, and come, a while.
+      const spotted =
+        w.seenAt !== null && (w.cover !== null || v.tick >= w.seenAt + v.ticks(LOOKED_AT_SECONDS));
       if (d > w.within && !lit && !spotted) return undefined;
       w.setOffAt = v.tick;
     }

@@ -1357,6 +1357,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
       b.eid,
     );
+    // Lying in wait (#491), light sets it off (`WAIT`'s `whenLit`) rather than stunning it or
+    // turning it away: its own answer to light counts again once it has burst out.
+    if (b.state === 'WAIT') return undefined;
     switch (response.kind) {
       case 'STUNNED_BY':
         // One sent away is not held where it is (#394).

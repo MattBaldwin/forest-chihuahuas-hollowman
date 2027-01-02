@@ -8,9 +8,11 @@ import {
   createScares,
   FIRST_CALM_SECONDS,
   FIRST_HOLD_SECONDS,
+  FAILS_BEFORE_NEXT,
   GAP_SECONDS,
   HURT_BELOW,
   NEAREST,
+  RETRY_SECONDS,
   type ScarePlayer,
 } from '../src/scare/scares';
 
@@ -23,6 +25,8 @@ const HZ = 20;
 const SCARES = loadGameContent().all(ScareType);
 /** Both may come again (the first one is once a game): enough to see the pace. */
 const AGAIN = SCARES.map((s) => ({ ...s, firstOnly: false }));
+/** From behind the trunk alone (the day's other scares, such as "Behind you", left out). */
+const TRUNK = SCARES.filter((s) => (s.id as string) === 'scare.behind-trunk');
 
 interface Put {
   tick: number;
@@ -40,6 +44,9 @@ function world(opts: {
   seenWithin?: number;
   met?: boolean;
   burstsAfter?: number;
+  /** Where it can stand, and come to the player from; everywhere, if absent. */
+  standable?: (x: number, z: number, p: ScarePlayer) => boolean;
+  reachable?: (x: number, z: number) => boolean;
 }) {
   const put: Put[] = [];
   let cover: { x: number; z: number; r: number } | null = null;
@@ -70,7 +77,8 @@ function world(opts: {
       const p = player();
       return Math.hypot(x - p.x, z - p.z) < (opts.seenWithin ?? 0);
     },
-    standable: () => true,
+    standable: (x, z) => opts.standable?.(x, z, player()) ?? true,
+    ...(opts.reachable ? { reachable: opts.reachable } : {}),
     inFirelight: () => false,
     everSpawned: () => opts.met ?? true,
     kindOf: (eid) => (alive.has(eid) ? 'enemy.hollowed' : null),
@@ -119,7 +127,7 @@ describe('scare pacing (#491)', () => {
   });
 
   it('with three or more to choose from, never the same one twice in a row', () => {
-    const three = [...AGAIN, { ...AGAIN[1]!, id: 'scare.behind-trunk-too' }];
+    const three = [...AGAIN, { ...AGAIN[1]!, id: 'scare.behind-trunk-too' as ScareDef['id'] }];
     const w = world({ scares: three });
     w.run(60 * 60);
     expect(w.put.length).toBeGreaterThan(6);
@@ -128,8 +136,8 @@ describe('scare pacing (#491)', () => {
   });
 
   it('with fewer, one may come again: 5 minutes on at the least, from cover 25 m from the last', () => {
-    // Met already: only the trunk scare can come, again and again.
-    const w = world({ met: true });
+    // Only the trunk scare, again and again.
+    const w = world({ met: true, scares: TRUNK });
     w.run(60 * 60);
     expect(w.put.length).toBeGreaterThanOrEqual(4);
     for (let i = 1; i < w.put.length; i++) {
@@ -146,7 +154,7 @@ describe('scare pacing (#491)', () => {
     const w = world({ met: false });
     expect(w.scares.holds('enemy.hollowed')).toBe(true);
     expect(w.scares.holds('enemy.rattler')).toBe(false);
-    w.run(100);
+    w.run(FIRST_CALM_SECONDS + 10);
     expect(w.put[0]?.scareId).toBe('scare.first-one');
     expect(w.scares.holds('enemy.hollowed')).toBe(true);
     w.scares.burst('scare.first-one');
@@ -168,12 +176,11 @@ describe('scare pacing (#491)', () => {
     expect(met.put.map((p) => p.scareId)).not.toContain('scare.first-one');
   });
 
-  it('none in a fight, below 30 % health or at the fire; each resets the calm', () => {
+  it('none in a fight or below 30 % health, and each resets the calm', () => {
     const until = 400 * HZ;
     for (const [name, busy] of [
       ['fighting', { fighting: true }],
       ['hurt', { health: HURT_BELOW - 0.05 }],
-      ['at the fire', { atFire: true }],
     ] as const) {
       const w = world({ scares: AGAIN, player: (t) => (t < until ? busy : {}) });
       w.run(600);
@@ -181,6 +188,15 @@ describe('scare pacing (#491)', () => {
       // Nothing while busy, and a whole calm after it ends.
       expect(w.put[0]!.tick, name).toBeGreaterThanOrEqual(until + CALM_SECONDS * HZ - HZ);
     }
+  });
+
+  it('none at the fire, but the fire does not start the calm over (#505)', () => {
+    const until = 400 * HZ;
+    const w = world({ scares: AGAIN, player: (t) => (t < until ? { atFire: true } : {}) });
+    w.run(600);
+    expect(w.put.length).toBeGreaterThan(0);
+    expect(w.put[0]!.tick).toBeGreaterThanOrEqual(until);
+    expect(w.put[0]!.tick).toBeLessThan(until + CALM_SECONDS * HZ);
   });
 
   it('never put where the player sees, nor nearer than 5 m', () => {
@@ -194,10 +210,61 @@ describe('scare pacing (#491)', () => {
 
   it('one that waited for nothing is taken away once its player has gone on', () => {
     // It never bursts; the player walks on past it.
-    const w = world({ burstsAfter: 1e9 });
+    const w = world({ burstsAfter: 1e9, scares: TRUNK });
     w.run(30 * 60);
     // Given up and another put in its place: the same one may come again, never having sprung.
     expect(w.put.length).toBeGreaterThanOrEqual(2);
     expect(w.put[1]!.scareId).toBe(w.put[0]!.scareId);
+  });
+
+  it('the first one: 22 to 45 m off, anywhere within 60° of where they look (#505)', () => {
+    for (const seed of ['r-a', 'r-b', 'r-c', 'r-d', 'r-e', 'r-f']) {
+      const w = world({ seed, met: false });
+      w.run(FIRST_CALM_SECONDS + 5);
+      const f = w.put[0]!;
+      expect(f.scareId).toBe('scare.first-one');
+      const dx = f.x - f.player.x;
+      const dz = f.z - f.player.z;
+      expect(Math.hypot(dx, dz)).toBeGreaterThanOrEqual(22 - 1e-9);
+      expect(Math.hypot(dx, dz)).toBeLessThanOrEqual(45 + 1e-9);
+      // They look along -z (yaw 0).
+      const off = (Math.abs(Math.atan2(dx, -dz)) * 180) / Math.PI;
+      expect(off).toBeLessThanOrEqual(60 + 1e-9);
+    }
+  });
+
+  it('never where it could not come to them from on the nav grid (#505)', () => {
+    const w = world({ met: false, reachable: () => false });
+    w.run(20 * 60);
+    expect(w.put).toEqual([]);
+    const some = world({ met: false, reachable: (x) => x > 0 });
+    some.run(20 * 60);
+    expect(some.put.length).toBeGreaterThan(0);
+    for (const p of some.put) expect(p.x).toBeGreaterThan(0);
+  });
+
+  it('after two tries that found no place for one, the next gets its turn (#505)', () => {
+    // Room only within 12 m of them: the first one (22 to 45 m) never finds a place.
+    const w = world({
+      met: false,
+      standable: (x, z, p) => Math.hypot(x - p.x, z - p.z) <= 12,
+    });
+    w.run(FIRST_CALM_SECONDS + (FAILS_BEFORE_NEXT + 1) * RETRY_SECONDS + 5);
+    expect(w.put[0]?.scareId).toBeDefined();
+    expect(w.put[0]!.scareId).not.toBe('scare.first-one');
+    expect(w.put[0]!.tick / HZ).toBeGreaterThanOrEqual(
+      FIRST_CALM_SECONDS + FAILS_BEFORE_NEXT * RETRY_SECONDS - 1,
+    );
+  });
+
+  it('passing through firelight holds one back, but does not start the calm over (#505)', () => {
+    // At the fire every other 10 s for the first 140 s, as a walk round a small camp.
+    const w = world({
+      met: false,
+      player: (t) => ({ atFire: t / HZ < 140 && Math.floor(t / HZ / 10) % 2 === 0 }),
+    });
+    w.run(FIRST_CALM_SECONDS + 20);
+    expect(w.put[0]?.tick).toBeDefined();
+    expect(w.put[0]!.tick / HZ).toBeLessThan(FIRST_CALM_SECONDS + 11);
   });
 });
