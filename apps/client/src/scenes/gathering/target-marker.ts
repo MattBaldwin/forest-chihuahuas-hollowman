@@ -110,6 +110,20 @@ export function ringMeetsPlayer(
   );
 }
 
+/**
+ * Whether the ring meets any of the bodies drawn on screen: the player's box and everyone else
+ * standing (#397 follow-up, point 6: at the cooler, seen from behind someone standing at it, the
+ * copy drawn through everything crossed their legs and back; only the player was checked). While
+ * it does, only the depth-tested ring is drawn, which each body hides where it stands in front.
+ */
+export function ringMeetsBodies(
+  ring: { x: number; y: number; rx: number; ry: number } | null,
+  bodies: readonly ({ left: number; top: number; right: number; bottom: number } | null)[],
+  pad = 4,
+): boolean {
+  return bodies.some((b) => ringMeetsPlayer(ring, b, pad));
+}
+
 /** Segments round the ring. */
 const SEGMENTS = 40;
 /** The ring's band: this far out from the body's edge to its middle, and half its width, m. */
