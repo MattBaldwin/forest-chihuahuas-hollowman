@@ -953,7 +953,9 @@ export class CombatPresenter {
     const way = same ? (last.way + 1) % WAYS.length : 0;
     push.copy(dir);
     let twist = 0;
-    const fist = from === null ? null : (this.options.fighter(from)?.character?.fistFrom ?? null);
+    const by = from === null ? undefined : this.options.fighter(from)?.character;
+    const fist = by?.fistFrom ?? null;
+    const rises = by?.fistRises === true;
     if (fist !== null) {
       // A fist sends them the way it goes: straight back, or round from its side across.
       const side = Math.sin(fist);
@@ -991,7 +993,7 @@ export class CombatPresenter {
       push.z,
       strength * REELING[Math.min(nth, REELING.length - 1)]!,
       twist,
-      fist !== null && this.inBelly(target, at),
+      fist !== null && !rises && this.inBelly(target, at),
       // (One it fells has the steps of the fall.)
       fist !== null && nth > 0 && strength !== FELLS,
       fist !== null,

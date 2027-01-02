@@ -17,18 +17,18 @@ const UPPER = 0.85;
 const FORE = 0.8;
 /** The forearm comes this much later (s), and the lower arm after the higher one. */
 const TRAILS = 0.035;
-const SECOND = 0.03;
+const SECOND = 0.05;
 /**
  * Where to, [the lower arm, the higher one]: out to the side, ahead (the trunk goes back from them)
  * and up. Never both level and straight out: that is the pose of a body nobody has posed yet. So one
  * elbow stays low, the other goes over the shoulder, and both forearms bend.
  */
-const UPPER_OUT = [0.8, 0.8] as const;
-const UPPER_AHEAD = [0.7, 0.75] as const;
+const UPPER_OUT = [1, 0.8] as const;
+const UPPER_AHEAD = [0.3, 0.75] as const;
 const UPPER_UP = [-0.6, 0.1] as const;
-const FORE_OUT = [0.75, 0.25] as const;
-const FORE_AHEAD = [1, 0.5] as const;
-const FORE_UP = [0.8, 1.4] as const;
+const FORE_OUT = [1, 0.25] as const;
+const FORE_AHEAD = [0.6, 0.5] as const;
+const FORE_UP = [0.45, 1.4] as const;
 /** It is on its way in the very picture the blow lands in (s). */
 const FIRST = 0.01;
 
@@ -64,11 +64,11 @@ export class ArmsThrown {
     return this.time[0]! < ENDS + TRAILS + SECOND && this.time[1]! > 0.01;
   }
 
-  /** A blow staggers it; `twist` as in the jolt (−1 turns it left, 1 right). */
-  hit(twist: number): void {
+  /** A blow staggers it, or moves it by a `share` of that; `twist` as in the jolt (−1 turns it left, 1 right). */
+  hit(twist: number, share = 1): void {
     // (Thrown already, they go on from where they are.)
     this.time[0] = this.active ? Math.min(this.time[0]!, UP * out(this.time[0]!)) : FIRST;
-    this.time[1] = 1;
+    this.time[1] = this.time[0] === FIRST ? share : Math.max(share, this.time[1]!);
     this.higher = twist > 0 ? 0 : 1;
   }
 

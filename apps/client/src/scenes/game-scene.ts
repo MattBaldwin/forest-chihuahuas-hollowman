@@ -1413,7 +1413,8 @@ export function createGameScene({
     for (const f of fighters.values()) {
       const entity = session?.mirror.get(f.id);
       behind ||= f.id === id;
-      if (f.id === id || f.defeated || entity?.kind === kind) continue;
+      if (f.id === id || entity?.kind === kind) continue;
+      if (f.defeated && fighters.get(id)?.character?.strikesAt !== f.id) continue;
       const at = f.root.position;
       const body = entity?.combat?.body;
       const foe = (spare[foes.length] ??= {

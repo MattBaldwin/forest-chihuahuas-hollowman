@@ -555,6 +555,9 @@ function points(round: number, up: number, turn: Quaternion, out: Vector3): Vect
   return out.set(-Math.sin(round) * c, Math.sin(up), -Math.cos(round) * c).applyQuaternion(turn);
 }
 
+/** A fist from further below than this goes up under the chin (degrees). */
+const LIFTS = -35;
+
 export class BlowBody {
   private readonly root: Object3D;
   private readonly rig: LegRig;
@@ -704,6 +707,12 @@ export class BlowBody {
   get comesFrom(): number | null {
     const plan = this.on ? this.row?.plan : undefined;
     return plan?.bare ? (plan.from?.[0] ?? 0) * D : null;
+  }
+
+  /** ... and up at them from below, steeply enough to lift a chin. */
+  get comesUp(): boolean {
+    const plan = this.on ? this.row?.plan : undefined;
+    return plan?.bare === true && (plan.from?.[1] ?? 0) < LIFTS;
   }
 
   /** It poses the body. */

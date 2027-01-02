@@ -34,7 +34,7 @@ const AGAIN: readonly [readonly Step[], readonly Step[]] = [
   ],
 ];
 const AGAIN_SECONDS = 0.92;
-const AGAIN_SHIFT = 0.31;
+const AGAIN_SHIFT = 0.33;
 /** After a heavy blow the body goes on moving: the feet keep catching up with it. */
 const HEAVY: readonly [readonly Step[], readonly Step[]] = [
   [
@@ -73,7 +73,7 @@ const ALOFT = 0.05;
 /** The foot in the air goes no faster than this, light and heavy (m/s). */
 const STEPS_AT = [5.2, 8.7] as const;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
-const DIP = [0.05, 0.08] as const;
+const DIP = [0.06, 0.11] as const;
 /** ... and out of a dodge, its feet still far apart. */
 const DIP_WIDE = 0.12;
 const SHIFT_WIDE = 0.28;
@@ -84,7 +84,7 @@ const SHIFT_WIDE = 0.28;
 const KNEES = [0.6, 0.7] as const;
 const GIVES = 0.2;
 /** ... and how far they go with it (m). */
-const SHIFT = [0.27, 0.32] as const;
+const SHIFT = [0.27, 0.34] as const;
 const TURN = [0.55, 0.3] as const;
 /**
  * One struck on the run loses a step (s): the stride catches, the knees give (m), and the next steps
@@ -114,6 +114,14 @@ const SINK_MOST = 0.06;
 const SINKS = 1.2;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
+
+/**
+ * Struck, nobody stands up (s): the hips stay as low as the blow found them, and come up again only once it
+ * has sent them off. One bent low in a blow of their own was let go out of it, and straightened up by 15 cm:
+ * the first thing seen of every punch was a body standing up.
+ */
+const STAYS_LOW = 0.26;
+const RISES_BY = 0.42;
 
 /** In a blow of its own for so long after it was struck (s), it has nothing left to catch. */
 const FOUGHT_ON = 0.3;
@@ -174,10 +182,15 @@ export class HitStep {
   private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
+  /** How much of it the hips still have: in a blow of their own the feet are that one's, and they give all the same. */
+  private gives = 0;
+  /** How high the hips were over the body's own ground as it landed (m). */
+  private low = 0;
   /** How long a blow of its own has had the body since (s). */
   private waited = 0;
   /** Where the body was a frame ago. */
   private readonly was = new Vector3();
+  private readonly ground = new Vector3();
   /** It walked or ran as the blow landed. */
   private ran = false;
   /** [0]: how fast it goes (m/s). [1]: how far the feet are held by the blow (0..1). [2]: how fast
@@ -198,7 +211,7 @@ export class HitStep {
   private again = false;
 
   get active(): boolean {
-    return this.t < this.lasts && this.weight > 0.01;
+    return this.t < this.lasts && Math.max(this.weight, this.gives) > 0.01;
   }
 
   /** A blow along (x, z) of `strength` 0..1 lands on the pose now shown; `twist` as in the jolt; `again`: half a step back. */
@@ -225,10 +238,13 @@ export class HitStep {
     this.own[2] = 0;
     this.root?.getWorldPosition(this.was);
     this.weight = 1;
+    this.gives = 1;
     this.ran = this.own[0]! > WALKS;
     this.own[1] = this.ran ? 0 : 1;
     this.rig.hips.updateWorldMatrix(true, true);
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
+    this.rig.hips.getWorldPosition(hips);
+    this.low = hips.y - (this.root ? this.root.getWorldPosition(want).y : 0);
     const [l, r] = this.stood;
     this.floor = 0;
     this.steep = 0;
@@ -392,10 +408,11 @@ export class HitStep {
    * `free`: it stands, with nothing else for its legs to do. `reeling`: the blow still has hold of
    * it; however fast it goes, it is not walking yet.
    */
-  update(dt: number, free: boolean, reeling = false): void {
+  update(dt: number, free: boolean, reeling = false, fights = false): void {
     if (!this.active) return;
     this.t += dt;
     if (!free) this.weight = Math.max(0, this.weight - LET_GO * dt);
+    if (!free && !fights) this.gives = this.weight;
     if (!this.active) return;
     const { t, rig, push, weight, heavy, own } = this;
 
@@ -404,7 +421,8 @@ export class HitStep {
     const end = this.lasts;
     rig.hips.updateWorldMatrix(true, true);
     // Out fast, back slowly, at rest at both ends.
-    const give = ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * weight;
+    const give =
+      ease(t / 0.12) * (1 - ease((t - 0.12) / (end - 0.12))) * this.strength * this.gives;
     for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
     this.body?.getWorldPosition(this.model);
 
@@ -429,6 +447,11 @@ export class HitStep {
       (this.trips ? TRIPS : heavy && this.comesUp ? DIP_WIDE : DIP[heavy]!) *
       this.upright *
       this.size;
+    if (this.root) {
+      const up = hips.y - this.root.getWorldPosition(this.ground).y - this.low;
+      const lies = 1 - ease((t - STAYS_LOW) / (RISES_BY - STAYS_LOW));
+      if (up > 0) want.y -= up * lies * this.gives;
+    }
     const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
     want.addScaledVector(this.left, still);
     this.moved.copy(want);

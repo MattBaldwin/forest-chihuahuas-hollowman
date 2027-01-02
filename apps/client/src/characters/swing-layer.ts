@@ -447,6 +447,11 @@ export class SwingLayer {
     return this.target?.id;
   }
 
+  /** The same, while it has yet to land. */
+  get onItsWayTo(): number | undefined {
+    return this.clip && !this.settling && !this.landed ? this.target?.id : undefined;
+  }
+
   /** Counts the swings begun, to tell one from the next. */
   get current(): number {
     return this.begun;

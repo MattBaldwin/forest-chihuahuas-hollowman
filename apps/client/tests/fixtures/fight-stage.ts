@@ -220,7 +220,8 @@ export async function fightStage(stage: Stage) {
     return [...fighters.values()].flatMap((f) => {
       behind ||= f.id === id;
       const e = session.mirror.get(f.id);
-      if (f.id === id || f.defeated || e?.kind === kind) return [];
+      if (f.id === id || e?.kind === kind) return [];
+      if (f.defeated && fighters.get(id)?.character?.strikesAt !== f.id) return [];
       const { x, y, z } = f.root.position;
       const { radius, height } = e?.combat?.body ?? {};
       const reeling = e?.combat?.action === 'STAGGER';

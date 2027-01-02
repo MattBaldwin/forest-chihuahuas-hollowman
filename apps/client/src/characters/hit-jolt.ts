@@ -24,7 +24,9 @@ const PUSHES = 0.07;
 /** Several blows on top of each other bend it no further than this (rad). */
 const MOST = 1.5;
 /** Struck in the belly it bends forward by this share of what a blow to the head throws it back. */
-const FOLDS = 1.1;
+const FOLDS = 2;
+/** ... and with a blow of its own on the way, whose arm has to get there: the hips do the rest. */
+const FOLDS_STRIKING = 1.1;
 /** Already giving way on the frame the blow lands (s). */
 const FIRST = 0.004;
 /**
@@ -74,11 +76,19 @@ export class HitJolt {
    * adds to what the last one left, so blows on top of each other never jump. `folds`: struck in the belly
    * the top comes forward over it, as the hips go.
    */
-  hit(x: number, z: number, strength: number, swing = 0, folds = false, fist = false): void {
+  hit(
+    x: number,
+    z: number,
+    strength: number,
+    swing = 0,
+    folds = false,
+    fist = false,
+    strikes = false,
+  ): void {
     const n = Math.hypot(x, z) || 1;
     const kick = BEND * KICK * strength;
     // Up × direction: the top goes the way the blow goes.
-    const over = folds ? -FOLDS : 1;
+    const over = folds ? -(strikes ? FOLDS_STRIKING : FOLDS) : 1;
     axis.set((over * z) / n, swing * 0.8, (-over * x) / n).multiplyScalar(kick);
     this.gave.copy(axis);
     this.strength = strength;
@@ -105,6 +115,17 @@ export class HitJolt {
     const lacks = STAGGERS - this.strength;
     if (lacks <= 0 || this.strength <= 0) return;
     this.gave.multiplyScalar(lacks / this.strength);
+    this.pushes = PUSHES;
+    this.moving = true;
+  }
+
+  /** What a blow already shown has yet to do to it: pushed there over `PUSHES`, and not struck again. */
+  goesOn(x: number, z: number, strength: number, swing: number, folds: boolean): void {
+    const n = Math.hypot(x, z) || 1;
+    const over = folds ? -FOLDS : 1;
+    this.gave.set((over * z) / n, swing * 0.8, (-over * x) / n);
+    this.gave.multiplyScalar(BEND * KICK * strength);
+    this.strength = strength;
     this.pushes = PUSHES;
     this.moving = true;
   }

@@ -214,6 +214,12 @@ const STRIKING_GIVES = 0.7;
 /** ... and by more while it only draws back for it, its weight on the way back anyway: the phase until then. */
 const WINDING_GIVES = 1.15;
 const WINDS_UP = 0.35;
+/** A blow that does not stagger throws the arms by this much of what one does that does. */
+const THROWN = 0.6;
+/** A body struck on its way into a claw gives the rest of it within so long (s), or not at all. */
+const OWED_FOR = 0.4;
+/** ... by this much of it: the hips have gone already. */
+const OWES = 0.8;
 /** ... and in the middle of a blow of its own that meets nobody, at this share. */
 const FLAILING_JOLT = 0.5;
 /** From a stand the legs join a swing this many times faster than the rest: a foot must lift before it travels. */
@@ -894,6 +900,11 @@ export class CharacterView {
     return this.blows?.comesFrom ?? null;
   }
 
+  /** ... and up at them from below: it lifts them, wherever it lands. */
+  get fistRises(): boolean {
+    return this.blows?.comesUp ?? false;
+  }
+
   /** An authored swing is playing (its settle included). */
   get swinging(): boolean {
     return this.swings?.playing ?? false;
@@ -927,6 +938,15 @@ export class CharacterView {
   /** How long the sim still winds up for its blow (s). */
   get windsUp(): number {
     return this.swings?.windsUp ?? 0;
+  }
+
+  /**
+   * Whom its blow is on its way to, until it has landed. They stay its target if the word comes meanwhile
+   * that they fall: struck down by it they were nobody's any more in the very picture of it, and the fist
+   * went straight ahead past their head (#310).
+   */
+  get strikesAt(): number | undefined {
+    return this.swings?.onItsWayTo;
   }
 
   /** Its blow goes on through whom it hits, to others in its way. */
@@ -970,11 +990,19 @@ export class CharacterView {
     // (Word that they fall may come before the blow is seen to land: then the fall throws them.)
     // (Its blow done with, it is thrown like anybody: it went on getting up out of it as if nothing was.)
     const claws = this.swings?.drags === true;
-    const own = this.swings?.playing === true && !(fist && claws && this.swings.giveUp());
+    const own = this.swings?.playing === true && !(claws && this.swings.giveUp());
     const winds = own && claws && this.swings!.drawnPhase < WINDS_UP;
     const moves = this.fallsBack ? FELLED_JOLT : winds ? WINDING_GIVES : own ? STRIKING_GIVES : 1;
-    this.jolt?.hit(x, z, strength * moves, swing, folds && this.fallsBack === null, fist);
+    this.jolt?.hit(x, z, strength * moves, swing, folds && this.fallsBack === null, fist, own);
     this.gives = fist ? PAUSED_BY_A_FIST : PAUSED_JOLT;
+    this.byAFist = fist;
+    this.owes = own && claws && !this.fallsBack ? OWED_FOR : 0;
+    if (this.owes > 0) {
+      this.owed.set(x, strength, z);
+      this.owedFolds = folds;
+    }
+    if (!own && !this.fallsBack && !(this.weaponLength > 0) && !this.dodge?.active)
+      this.thrown?.hit(swing, THROWN * Math.min(1, strength));
     if (this.step) this.step.groundAt = this.groundAt;
     if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing, again);
     this.plant?.hit();
@@ -982,8 +1010,27 @@ export class CharacterView {
     this.awaiting = 0;
   }
 
+  /**
+   * Struck on the last stretch of a claw of its own, it can give with the hips only, or that would miss: for so
+   * long yet (s) it owes the rest, from the picture its own has landed in.
+   */
+  private owes = 0;
+  /** The blow it owes that for: which way (x, z), how hard (y), and whether into the belly. */
+  private readonly owed = new Vector3();
+  private owedFolds = false;
+  private givesTheRest(dt: number): void {
+    this.owes -= dt;
+    if (this.fallsBack || (this.swings?.playing === true && !this.swings.giveUp())) return;
+    this.owes = 0;
+    const { x, y, z } = this.owed;
+    this.jolt?.goesOn(x, z, y * OWES, this.turnedBy, this.owedFolds);
+    this.thrown?.hit(this.turnedBy, THROWN * Math.min(1, y));
+  }
+
   /** How fast it gives way in the pause of the last blow. */
   private gives = PAUSED_JOLT;
+  /** A fist gave it. */
+  private byAFist = false;
 
   /** Whether it goes over backwards (null: it stands). */
   private fallsBack: boolean | null = null;
@@ -1453,6 +1500,7 @@ export class CharacterView {
       );
     // A struck body starts to give in the hit pause itself: only the rest of it holds still.
     const giving = dt > 0 ? dt : real * this.gives;
+    if (this.owes > 0) this.givesTheRest(real);
     this.step?.goes(input.speed);
     // One who claws stands on both feet once it has struck.
     const back =
@@ -1468,7 +1516,12 @@ export class CharacterView {
       const action = input.action ?? 'NONE';
       const spent = this.swung && !this.swings?.playing;
       const free = action === 'NONE' || action === 'STAGGER' || action === 'BLOCK' || spent;
-      this.step.update(giving, free && !airborne && !this.swings?.playing, action === 'STAGGER');
+      this.step.update(
+        giving,
+        free && !airborne && !this.swings?.playing,
+        action === 'STAGGER',
+        this.byAFist && this.swings?.playing === true && !airborne,
+      );
     }
     const guards = input.action === 'BLOCK';
     if (guards) this.guard?.hold();

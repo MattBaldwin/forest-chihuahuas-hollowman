@@ -24,8 +24,8 @@ const RISE = 0.18;
 const END = TRAVEL + RISE;
 /** Each foot, first the one towards the dodge: when it lifts off, and when it is down again (s). */
 const FEET = [
-  { off: 0.035, down: 0.3, lift: 0.13 },
-  { off: 0.06, down: 0.38, lift: 0.17 },
+  { off: 0.035, down: 0.3, lift: 0.09 },
+  { off: 0.06, down: 0.38, lift: 0.12 },
 ] as const;
 /** How far a foot still trails after it has left the ground (share of the body's speed then). */
 const TRAILS = 0.3;
@@ -37,16 +37,16 @@ const OFF_DEEPEST = 0.05;
 /** Slower than this share of its mean pace, the world is in the way: the feet come down nearer. */
 const UNHINDERED = 0.5;
 /** Hips: pushing off, in flight, and taking the weight (m down). */
-const PUSH = 0.13;
-const FLY = 0.07;
-const LAND = 0.22;
+const PUSH = 0.06;
+const FLY = 0.03;
+const LAND = 0.17;
 /** The lean the way it goes, and against it as it brakes (rad); the hips' share. */
-const LEAN = 0.62;
+const LEAN = 0.74;
 const LEAST_LEAN = 0.3;
 /** Bent this far, a body still counts as upright (rad). */
 const UPRIGHT = 0.15;
 const BRAKE = 0.2;
-const HIP_SHARE = 0.4;
+const HIP_SHARE = 0.3;
 const SPINE_SHARE = [0.25, 0.2, 0.15, -0.1, -0.2] as const;
 /** The arms trail behind and open (rad), and are back on guard as the last foot comes down. */
 const TRAIL = 0.55;

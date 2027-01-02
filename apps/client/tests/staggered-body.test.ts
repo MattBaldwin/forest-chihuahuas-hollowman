@@ -83,7 +83,7 @@ describe.each(BODY_FRAMES)('a %s body', (frame) => {
       expect(
         light.furthest(hand, (v) => v.y),
         `${BONES[hand]}, light (m)`,
-      ).toBeLessThan(0.1);
+      ).toBeLessThan(heavy.furthest(hand, (v) => v.y) * 0.75);
     }
     const steps = Math.max(heavy.furthest(4, back), heavy.furthest(5, back));
     expect(steps, 'a full step (m)').toBeGreaterThan(0.35);
