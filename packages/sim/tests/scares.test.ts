@@ -32,6 +32,18 @@ function wood(every: number, r: number): StaticWorldData {
   return { ...FLAT_GROUND, primitives };
 }
 
+/** Box rocks `w` wide and `h` high (HULL shapes) every `every` m either side of the way (x = ±`aside`). */
+function rocks(every: number, aside: number, w: number, h: number): StaticWorldData {
+  const primitives = [];
+  const [a, b] = [w / 2, h / 2];
+  const points: number[] = [];
+  for (const x of [-a, a]) for (const y of [-b, b]) for (const z of [-a, a]) points.push(x, y, z);
+  for (let z = -8; z > -1200; z -= every)
+    for (const x of [-aside, aside])
+      primitives.push({ shape: { type: 'HULL' as const, points }, position: { x, y: b, z } });
+  return { ...FLAT_GROUND, primitives };
+}
+
 /** Trunks every `every` metres either side of the way (x = ±`aside`), as far as it goes. */
 function grove(every: number, aside: number, r: number): StaticWorldData {
   const primitives = [];
@@ -264,6 +276,30 @@ describe('staged scares (#491)', () => {
         const warned = Math.min(w.seenAt.get(eid) ?? Infinity, rush!.at);
         expect((blow!.at - warned) / TPS).toBeGreaterThanOrEqual(night ? FAIR_NIGHT : FAIR_DAY);
       }
+  });
+
+  it('behind a rock or a prop, by its size: high and wide enough hides one, a low or narrow one never', () => {
+    // #505: not only trunks. Anything at least 1.3 m high and 0.8 m wide from every side is a candidate.
+    const hides = (world: StaticWorldData) => {
+      const w = walk({ seed: 'rock', world, metOne: true, only: ['scare.behind-trunk'] });
+      for (let i = 0; i < 240 * TPS; i++) {
+        w.step();
+        if (first(w.events, 'SCARE_BURST')) break;
+      }
+      const s = first(w.events, 'SCARE_STARTED');
+      if (!s) return false;
+      const eid = (s.e as Started).entityId;
+      // Out of their sight behind its rock until it bursts out.
+      expect(w.seenAt.get(eid) ?? Infinity).toBeGreaterThanOrEqual(
+        first(w.events, 'RUSH_STARTED', eid)?.at ?? Infinity,
+      );
+      return first(w.events, 'SCARE_BURST', eid) !== undefined;
+    };
+    expect(hides(rocks(8, 4, 1.4, 2.1))).toBe(true);
+    // Big enough by size, but a standing Hollowed's head shows over 1.6 m: the sight check decides.
+    expect(hides(rocks(8, 4, 1.4, 1.6))).toBe(false);
+    expect(hides(rocks(8, 4, 1.4, 1.0))).toBe(false);
+    expect(hides(rocks(8, 4, 0.6, 2.1))).toBe(false);
   });
 
   it('never behind a trunk too thin to hide it', () => {

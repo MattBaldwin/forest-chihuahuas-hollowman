@@ -1,4 +1,4 @@
-import { createScares, type Scares } from './scare/scares';
+import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, createScares, type Scares } from './scare/scares';
 import { findPath } from './ai/nav/path';
 import {
   type StatusEffect,
@@ -128,7 +128,7 @@ import { createResourcePools } from './inventory/resources';
 import { crouchedHeight, DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
-import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
+import { FLAT_GROUND, type StaticPrimitive, type StaticWorldData } from './physics/static-world';
 import {
   DEFAULT_OBSERVATION,
   createObservation,
@@ -2835,7 +2835,9 @@ export function createSim(options: SimOptions): Sim {
     const trunks = (staticData.primitives ?? []).flatMap((p) => {
       const upright = !p.rotation || Math.abs(p.rotation.x) + Math.abs(p.rotation.z) < 0.05;
       const r = p.shape.type === 'CYLINDER' || p.shape.type === 'CAPSULE' ? p.shape.radius : null;
-      return r !== null && upright ? [{ x: p.position.x, z: p.position.z, r }] : [];
+      if (r !== null) return upright ? [{ x: p.position.x, z: p.position.z, r }] : [];
+      // Rocks and props (#505), by size and not by name: high and wide enough from every side.
+      return p.shape.type === 'HULL' ? hullCover(p, (x, z) => physics.groundHeightAt(x, z)) : [];
     });
     const lit = (x: number, z: number, r: number) =>
       fireBars(campfire?.zone() ?? null, true, x, z, r);
@@ -2923,4 +2925,59 @@ export function createSim(options: SimOptions): Sim {
     companions.step(t);
   });
   return sim;
+}
+
+/**
+ * A solid shape as cover for a staged scare (#505), or nothing if it is too low or too narrow: its
+ * middle, the radius round it a body stands outside, and its narrowest width over eight
+ * directions.
+ */
+function hullCover(
+  p: StaticPrimitive,
+  groundAt: (x: number, z: number) => number | null,
+): { x: number; z: number; r: number; w: number }[] {
+  if (p.shape.type !== 'HULL') return [];
+  const q = p.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
+  const pts: { x: number; y: number; z: number }[] = [];
+  const v = p.shape.points;
+  for (let i = 0; i + 2 < v.length; i += 3) {
+    const [px, py, pz] = [v[i]!, v[i + 1]!, v[i + 2]!];
+    // Rotate by the unit quaternion: v + 2w(q×v) + 2q×(q×v).
+    const cx = q.y * pz - q.z * py;
+    const cy = q.z * px - q.x * pz;
+    const cz = q.x * py - q.y * px;
+    pts.push({
+      x: p.position.x + px + 2 * (q.w * cx + (q.y * cz - q.z * cy)),
+      y: p.position.y + py + 2 * (q.w * cy + (q.z * cx - q.x * cz)),
+      z: p.position.z + pz + 2 * (q.w * cz + (q.x * cy - q.y * cx)),
+    });
+  }
+  if (pts.length === 0) return [];
+  const mx = pts.reduce((n, a) => n + a.x, 0) / pts.length;
+  const mz = pts.reduce((n, a) => n + a.z, 0) / pts.length;
+  const top = Math.max(...pts.map((a) => a.y));
+  const r = Math.max(...pts.map((a) => Math.hypot(a.x - mx, a.z - mz)));
+  // The ground round it, not under it: straight down at its middle finds its own top.
+  const around = [0, 1, 2, 3].map((k) => {
+    const a = (k * Math.PI) / 2;
+    return groundAt(mx + Math.cos(a) * (r + 0.5), mz + Math.sin(a) * (r + 0.5));
+  });
+  const known = around.filter((y): y is number => y !== null);
+  const ground = known.length > 0 ? Math.min(...known) : Math.min(...pts.map((a) => a.y));
+  if (top - ground < COVER_MIN_HEIGHT) return [];
+  let w = Infinity;
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 8;
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const pt of pts) {
+      const d = pt.x * dx + pt.z * dz;
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+    }
+    w = Math.min(w, hi - lo);
+  }
+  if (w < COVER_MIN_WIDTH) return [];
+  return [{ x: mx, z: mz, r, w }];
 }

@@ -67,6 +67,11 @@ Scare Director (#76) can take them over.
 - **Heard first (#505).** `fairMs` sets a floor on the time from the first warning to the first blow.
   "Behind you" is out of sight by nature: its scream, placed in the world where it stands, comes at
   least 1.2 s before any blow, by night too.
+- **Rocks and props are cover too (#505), by size, not by name.** Any solid shape (HULL) at least
+  1.3 m high, measured from the ground round it, and 0.8 m wide from every side is a candidate. The
+  sight check then decides, as it does for trunks. A standing Hollowed's head shows over anything
+  under about 1.9 m, so lower cover is never used. The sim has no crouching pose. On the playable's
+  place, 24 of 450 shapes pass the filter, 23 of them 1.9 m or more; trunks give 1 of 93.
 - **Events (additive).** `SCARE_STARTED` when one is put in wait, and `SCARE_BURST` when it runs.
 
 ## Consequences

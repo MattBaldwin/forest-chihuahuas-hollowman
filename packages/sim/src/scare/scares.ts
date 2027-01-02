@@ -70,6 +70,12 @@ const BEHIND_GAP = 0.1;
  * trunk only as wide as the body shows its edges. Measured (#491): 0.1 more is seen seconds early.
  */
 export const COVER_MARGIN = 0.2;
+/**
+ * Rocks and props as cover (#505): anything at least this wide as seen from any side, and this high
+ * above the ground, whatever it is (the sight check still decides whether it hides the body), m.
+ */
+export const COVER_MIN_WIDTH = 0.8;
+export const COVER_MIN_HEIGHT = 1.3;
 
 export interface ScarePlayer {
   readonly eid: number;
@@ -89,7 +95,11 @@ export interface ScareDeps {
   readonly rng: Rng;
   readonly hz: number;
   readonly scares: readonly ScareDef[];
-  readonly trunks: readonly { x: number; z: number; r: number }[];
+  /**
+   * What it may hide behind: trunks (`r`, their radius) and, with `w`, other solid things (rocks,
+   * props): `r` is then the radius round them it stands outside, `w` their narrowest width.
+   */
+  readonly trunks: readonly { x: number; z: number; r: number; w?: number }[];
   players(): readonly ScarePlayer[];
   phase(): Phase;
   /** The body of enemy `enemyId`, metres. */
@@ -229,7 +239,7 @@ export function createScares(deps: ScareDeps): Scares {
     const body = deps.body(def.enemy).radius;
     const last = def.id === pace.lastId ? pace.lastCover : null;
     const trunks = deps.trunks.filter((t) => {
-      if (t.r < body + COVER_MARGIN) return false;
+      if (t.w === undefined ? t.r < body + COVER_MARGIN : t.w < COVER_MIN_WIDTH) return false;
       if (last && Math.hypot(t.x - last.x, t.z - last.z) < AGAIN_APART) return false;
       const dx = t.x - p.x;
       const dz = t.z - p.z;
