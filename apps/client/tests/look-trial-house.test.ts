@@ -149,6 +149,32 @@ describe('a furnished building (#485)', () => {
     expect(lights.map((ls) => ls.filter((l) => l.to[1] < 0).length)).toEqual([1, 0, 0]);
   });
 
+  it('has a tight roof, and broken boards only in its hole', () => {
+    const span = (g: BufferGeometry) => {
+      g.computeBoundingBox();
+      return g.boundingBox!;
+    };
+    const roof = made.solids.flatMap((s, i) => (s.kind === 'roof' ? [span(made.parts[i]!)] : []));
+    const [hole] = CABIN.roof.holes!;
+    // Every piece that ends beside another goes a hair past its edge, so that no sky shows between.
+    for (const x of [hole!.x - hole!.hx, hole!.x + hole!.hx]) {
+      const left = roof.filter((b) => b.min.z < 0 && b.max.x > x - 0.01 && b.max.x < x + 0.01);
+      const right = roof.filter((b) => b.min.z < 0 && b.min.x > x - 0.01 && b.min.x < x + 0.01);
+      expect(left.length + right.length).toBe(3);
+      for (const b of left) expect(b.max.x).toBeGreaterThan(x + 0.002);
+      for (const b of right) expect(b.min.x).toBeLessThan(x - 0.002);
+    }
+    const ends = made.solids.flatMap((s, i) =>
+      s.kind === 'trim' && s.half && s.rafter === undefined ? [made.parts[i]!] : [],
+    );
+    expect(ends.length).toBe(1);
+    const { min, max } = span(ends[0]!);
+    expect(min.x).toBeGreaterThan(hole!.x - hole!.hx - 0.03);
+    expect(max.x).toBeLessThan(hole!.x + hole!.hx + 0.03);
+    expect(min.z).toBeGreaterThan(hole!.z - hole!.hz - 0.01);
+    expect(max.z).toBeLessThan(hole!.z + hole!.hz + 0.01);
+  });
+
   it('draws the rafters round the lens up into the boards, bit by bit, and lets them hang again', () => {
     const { solids: all, parts } = furnish(CABIN, solids(CABIN));
     const mesh = new InstancedMesh(mergeGeometries(parts), new MeshBasicMaterial(), 1);

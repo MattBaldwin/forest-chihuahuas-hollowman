@@ -202,8 +202,12 @@ export function drawnUp(
 ): number {
   return eased(AMONG, underRoof(plan, eye.z) - eye.y) * eased(ASIDE, Math.abs(eye.x - x));
 }
-/** What is left then of a rafter's width: it narrows last, and ends as a line on the boards. */
-export const narrowed = (up: number): number => 1 - up ** 4;
+/** A little before it is wholly up it is gone, or a line would stay on the boards. */
+const GONE = 1.05;
+/** What is left then of how far it hangs, and at the end it is in the boards (below 0), */
+export const hung = (up: number): number => 1 - GONE * up;
+/** and of its width: it narrows last. */
+export const narrowed = (up: number): number => Math.max(0, 1 - (GONE * up) ** 4);
 /** The beam they meet at, just under the roof. */
 export const RIDGE = { w: 0.14, h: 0.24 };
 /** How far apart the rafters over a room are, and where its first is (m). */

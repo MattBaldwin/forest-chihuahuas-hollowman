@@ -18,6 +18,8 @@ import { type Rests, restsOn } from './rests';
 const V = (x: number, y: number, z: number) => new Vector3(x, y, z);
 const c = (hex: string) => new Color(hex);
 const WOOD = { dark: c('#6a4a30'), mid: c('#8a6442'), pale: c('#a98258'), grey: c('#7d7263') };
+/** As the roof's boards from below (`standIn`). */
+const ROOFING = c('#66503c');
 const IRON = c('#3d3c40');
 const RUST = c('#6e3f25');
 
@@ -61,6 +63,23 @@ class Maker {
     for (let i = v; i < v + 8 * 4 * 3; i++) b.normal[i] = -b.normal[i]!;
     for (let i = t; i < t + 8 * 6; i += 3)
       [b.index[i], b.index[i + 1]] = [b.index[i + 1]!, b.index[i]!];
+  }
+  /** A board that broke off at its far end, in splinters. */
+  broken(a: Vector3, z: Vector3, w: number, h: number, k: Color) {
+    const at = (t: number) => a.clone().lerp(z, t);
+    const long = a.distanceTo(z);
+    if (long < 0.16) return this.board(a, z, w, h, k);
+    const whole = Math.max(0.3, 1 - 0.14 / long);
+    this.board(a, at(whole), w, h, k);
+    const side = new Vector3()
+      .subVectors(z, a)
+      .cross(V(0, 1, 0))
+      .normalize();
+    for (const i of [-1, 1]) {
+      const off = side.clone().multiplyScalar((i * w) / 4);
+      const end = at(this.rng.float(whole + 0.25 * (1 - whole), 1));
+      this.board(at(whole - 0.02 / long).add(off), end.add(off), w / 2.3, h * 0.8, k);
+    }
   }
   /** A box by its middle, `w` by `h` by `d`, its grain along x. */
   box(x: number, y: number, z: number, w: number, h: number, d: number, k: Color, bevel = 0.1) {
@@ -959,7 +978,11 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
     );
     m.as('wood');
     if (i === 1) {
-      const [x, y] = [a + 0.42 * (b - a), underRoof(plan, 0) - 1.28];
+      // Over a table, if one stands under the ridge: nobody walks there with the camera behind them.
+      const table = plan.furniture.find(
+        (f) => f.x > a && f.x < b && Math.abs(f.z) < f.hz && f.h > 0.6 && f.h < 1,
+      );
+      const [x, y] = [table?.x ?? a + 0.42 * (b - a), underRoof(plan, 0) - 1.28];
       m.pipe(
         [
           [x, y + 0.3, 0, 0.007],
@@ -1026,17 +1049,20 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   for (const h of plan.roof.holes ?? []) {
     const s = Math.sign(h.z) as 1 | -1;
     const m = new Maker(rng, roomOf(h.x, h.z));
-    // Broken ends of its boards all round, some hanging.
+    // Broken ends of its boards on both sides, some sagging: from its edge inwards, never under what
+    // is whole.
+    const n = Math.round((2 * h.hz) / 0.24);
     for (const e of [-1, 1])
-      for (let z = h.z - h.hz + 0.06; z < h.z + h.hz; z += 0.17) {
-        const [l, d] = [rng.float(0.05, 0.36), rng.float(0, 0.16) ** 1.6];
+      for (let i = 0; i < n; i++) {
+        const z = h.z - h.hz + ((i + 0.5) * 2 * h.hz) / n;
+        const long = rng.float(0.04, 0.34);
         const y = underRoof(plan, z) + 0.03;
-        m.board(
-          V(h.x + e * (h.hx + 0.1), y, z),
-          V(h.x + e * (h.hx - l), y - d, z + rng.float(-0.03, 0.03)),
-          0.15,
+        m.broken(
+          V(h.x + e * (h.hx + 0.02), y, z),
+          V(h.x + e * (h.hx - long), y - long * rng.float(0, 0.3) ** 1.3, z),
+          (2 * h.hz) / n - 0.015,
           0.028,
-          WOOD.grey,
+          ROOFING,
         );
       }
     m.as('wood');
@@ -1056,13 +1082,13 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
       const a = rng.float(0, 6.28);
       const [x, z] = [h.x + rng.float(-0.45, 0.45), h.z + rng.float(-0.45, 0.5)];
       const l = rng.float(0.16, 0.42);
-      m.board(
-        V(x - Math.cos(a) * l, floor + 0.016 + i * 0.011, z - Math.sin(a) * l),
-        V(x + Math.cos(a) * l, floor + 0.016 + i * 0.011 + rng.float(0, 0.1), z + Math.sin(a) * l),
-        0.14,
-        0.024,
-        WOOD.grey,
-      );
+      const y = floor + 0.016 + i * 0.011;
+      const ends = [
+        V(x - Math.cos(a) * l, y, z - Math.sin(a) * l),
+        V(x + Math.cos(a) * l, y + rng.float(0, 0.1), z + Math.sin(a) * l),
+      ] as const;
+      if (i % 3 === 1) m.broken(...ends, 0.14, 0.024, ROOFING);
+      else m.board(...ends, 0.14, 0.024, ROOFING);
     }
     m.as('wood');
     out.push({ m, kind: 'trim' });
@@ -1288,6 +1314,27 @@ function dressed(plan: BuildingPlan, solid: Solid, g: BufferGeometry): void {
           );
         }
   }
+  if (solid.kind === 'roof') {
+    // The same. And a piece's ends are there only where a hole or the open air shows them: seen edge
+    // on, one between two pieces came through the boards as a dotted line.
+    g.computeBoundingBox();
+    const { min, max } = g.boundingBox!;
+    const outer = Math.max(...plan.walls.flatMap((w) => [w.from[0], w.to[0]]));
+    for (let i = 0; i < p!.count; i++) {
+      const [x, z] = [p!.getX(i), p!.getZ(i)];
+      const end = Math.abs(n!.getX(i)) > 0.5;
+      if (!end || Math.abs(x) > outer) {
+        p!.setX(i, x + Math.sign(x - (min.x + max.x) / 2) * 0.003);
+        continue;
+      }
+      const hole = plan.roof.holes?.find(
+        (h) => h.z * (min.z + max.z) > 0 && Math.abs(Math.abs(x - h.x) - h.hx) < 1e-4,
+      );
+      const to = hole ? Math.min(hole.z + hole.hz, Math.max(hole.z - hole.hz, z)) : 0;
+      // Moved along the roof. With no hole there, all of it to one line: nothing.
+      p!.setXYZ(i, x, p!.getY(i) + underRoof(plan, to) - underRoof(plan, z), to);
+    }
+  }
   for (let i = 0; i < p!.count; i += 3) {
     const [x, z] = [0, 2].map(
       (k) =>
@@ -1316,9 +1363,8 @@ function dressed(plan: BuildingPlan, solid: Solid, g: BufferGeometry): void {
 export const standIn = (kind: Solid['kind'], at: number): { made: number; color: Color } => ({
   made: (kind === 'inner' ? MADE.panel : kind === 'trim' ? MADE.wood : MADE.boards) + ROOM * at,
   color:
-    { floor: c('#7c5f45'), inner: c('#6d9a8c'), roof: c('#66503c'), trim: WOOD.mid }[
-      kind as 'floor'
-    ] ?? c('#84705a'),
+    { floor: c('#7c5f45'), inner: c('#6d9a8c'), roof: ROOFING, trim: WOOD.mid }[kind as 'floor'] ??
+    c('#84705a'),
 });
 
 /** All that is drawn of a building: its solids in order, and after them what has no body. */

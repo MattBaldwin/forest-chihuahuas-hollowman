@@ -1,6 +1,7 @@
 import {
   type BuildingPlan,
   drawnUp,
+  hung,
   narrowed,
   RAFTER,
   RIDGE,
@@ -123,7 +124,7 @@ export function shell(
   for (let k = Math.ceil((X0 - first) / step); first + k * step < X1; k++) {
     const x = first + k * step;
     const tucked = drawnUp(plan, x, eye);
-    if (tucked > 0.999) continue;
+    if (hung(tucked) <= 0) continue;
     const here = x > x0 - 1e-6 && x < x1 + 1e-6;
     for (const s of [-1, 1]) {
       const [c, d] =
@@ -139,7 +140,7 @@ export function shell(
         : ([[c, d]] as const)) {
         if (b - a < 1e-3) continue;
         const up = (top(b) - top(a)) / (b - a);
-        const under = (z: number) => top(z) - (RAFTER.h + 0.007) * (1 - tucked);
+        const under = (z: number) => top(z) - (RAFTER.h + 0.007) * hung(tucked);
         const wide = (RAFTER.w / 2) * narrowed(tucked);
         const [l, r] = [x - wide, x + wide];
         face(

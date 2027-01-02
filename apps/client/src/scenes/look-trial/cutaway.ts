@@ -13,6 +13,7 @@ import {
   type BuildingPlan,
   DOOR,
   drawnUp,
+  hung,
   narrowed,
   type Room,
   type Solid,
@@ -574,7 +575,7 @@ export class Cutaway {
       for (let k = 0; k < r.at.length; k += 3) {
         const [x, y, z] = [r.at[k]!, r.at[k + 1]!, r.at[k + 2]!];
         const roof = underRoof(plan, z);
-        to.setXYZ(r.first + k / 3, r.x + (x - r.x) * narrowed(up), roof - (roof - y) * (1 - up), z);
+        to.setXYZ(r.first + k / 3, r.x + (x - r.x) * narrowed(up), roof - (roof - y) * hung(up), z);
       }
       to.addUpdateRange(r.first * 3, r.at.length);
       to.needsUpdate = true;
