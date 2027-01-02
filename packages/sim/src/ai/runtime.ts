@@ -1498,7 +1498,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   }
 
   /**
-   * Of two or more foes after one owner and their crew (#486), at least `foesOnOwnerAtLeast` go for the
+   * Of two or more foes of a swarming kind (a pack) after one owner and their crew (#486), at least
+   * `foesOnOwnerAtLeast` go for the
    * owner: the crew supports, it does not take the whole fight. Those after the crew nearest the
    * owner turn to the owner first, taunted or not (for a while no taunt takes them back); not one
    * in its attack, not a `GUARDED` one.
@@ -1511,6 +1512,9 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const t = b.target;
       if (t === null || b.leader !== null || b.def.ai.temperament === 'GUARDED') continue;
       if (Combat.state[b.eid]?.action === 'DEFEATED') continue;
+      // Packs only: a kind that swarms. Turning lone fighters such as the Hollowed onto the owner
+      // let the crew bite them unopposed, and its share of the fight went up, not down.
+      if (!b.def.ai.swarm) continue;
       const lead = brains.get(t)?.leader ?? null;
       const owner = lead ?? t;
       if (!hostile(c, b.eid, owner)) continue;
