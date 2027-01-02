@@ -34,15 +34,41 @@ async function dropLongest(page: Page): Promise<string> {
   return longest.label;
 }
 
-/** Whether an element's text is drawn whole: nothing clipped, no ellipsis. */
+/** Whether an element's text is drawn whole: no word past the box's edge, no ellipsis. */
 async function whole(page: Page, testId: string) {
   return page.getByTestId(testId).evaluate((el) => {
     const label = el.querySelector('[class*="label"]') ?? el;
     const style = getComputedStyle(label);
+    const r0 = label.getBoundingClientRect();
+    // How far the words reach past the box's inner edge, across and down: each line's rectangle
+    // (a Range round the text) against the box inside its border. Not scrollWidth/Height, which
+    // count the tail that points down from the name above Use (#397 follow-up 8) as overflow.
+    const inner = (() => {
+      const s = getComputedStyle(label);
+      return {
+        left: r0.left + parseFloat(s.borderLeftWidth),
+        right: r0.right - parseFloat(s.borderRightWidth),
+        top: r0.top + parseFloat(s.borderTopWidth),
+        bottom: r0.bottom - parseFloat(s.borderBottomWidth),
+      };
+    })();
+    const wordRects = (() => {
+      const range = document.createRange();
+      range.selectNodeContents(label);
+      return Array.from(range.getClientRects());
+    })();
+    const clippedX = Math.max(
+      0,
+      ...wordRects.map((q) => Math.max(inner.left - q.left, q.right - inner.right)),
+    );
+    const clippedY = Math.max(
+      0,
+      ...wordRects.map((q) => Math.max(inner.top - q.top, q.bottom - inner.bottom)),
+    );
     return {
       text: el.textContent ?? '',
-      clippedX: label.scrollWidth - label.clientWidth,
-      clippedY: label.scrollHeight - label.clientHeight,
+      clippedX,
+      clippedY,
       ellipsis: style.textOverflow === 'ellipsis' && style.overflow !== 'visible',
     };
   });

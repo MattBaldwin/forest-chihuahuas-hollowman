@@ -183,7 +183,7 @@ async function boot(): Promise<void> {
   mountUi(uiRoot, store);
   if (DEBUG_HANDLES) {
     // Debugging handle (end-to-end checks read app and game state through it).
-    const { gameStore, holdPhaseForCaptures } = await import('./state/game-store');
+    const { gameStore, holdPhaseForCaptures, pauseReasonsNow } = await import('./state/game-store');
     const { commsStore } = await import('./comms/comms-store');
     const { pinTagSpot, pinPlayerBox, playerBox, tagSize } = await import('./state/tag-store');
     const { interactionStore } = await import('./state/interaction-store');
@@ -193,6 +193,8 @@ async function boot(): Promise<void> {
       __FCH__: {
         app: store,
         game: gameStore,
+        // Why the game stands paused now, if it does (the supervisor: a walk that never moved).
+        pauseReasons: pauseReasonsNow,
         // Review captures hold the phase here, never by writing from a store subscription (#393).
         holdPhase: holdPhaseForCaptures,
         comms: commsStore,

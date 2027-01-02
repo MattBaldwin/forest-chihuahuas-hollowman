@@ -7,6 +7,11 @@ export interface DownedText {
   stakes: string;
   /** What they can do now, or null. */
   hint: string | null;
+  /**
+   * The one thing that matters most, short enough for the card's second row when it must shrink
+   * to a strip off the body (#397 follow-up, the supervisor: "gear stays here" must stay).
+   */
+  short: string;
 }
 
 /**
@@ -21,6 +26,7 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
       stakes:
         'Nobody is left to get you up. Morning comes at camp, and your gear stays here in your pack.',
       hint: null,
+      short: 'Your gear stays here in your pack.',
     };
   }
   if (down.alone) {
@@ -29,6 +35,7 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
       stakes:
         'Nobody can reach you. At 0:00 you wake at camp, and your gear stays here in your pack.',
       hint: null,
+      short: 'Your gear stays here in your pack.',
     };
   }
   // #296 round 12, H: what to do first, in the bright line; what it means, in the dim one.
@@ -37,6 +44,7 @@ export function downedText(down: DownedState, everyoneDown: boolean): DownedText
     title: 'You’re down',
     stakes: 'Crawl toward your teammate.',
     hint: 'Revived, you keep your gear. At 0:00 you wake at camp; your pack stays here.',
+    short: 'Crawl toward your teammate.',
   };
 }
 
@@ -48,5 +56,6 @@ export function respawnText(reason: RespawnReason, leftPack: boolean): DownedTex
       ? 'Your gear is in your pack where you fell. Follow the marker to get it back.'
       : 'You had nothing on you to leave behind.',
     hint: null,
+    short: leftPack ? 'Your gear is where you fell.' : 'You left nothing behind.',
   };
 }

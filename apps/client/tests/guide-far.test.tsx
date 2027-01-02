@@ -20,6 +20,14 @@ describe('the words match the buttons (#397 rule 6)', () => {
     expect(card('guide-step.gather', null)).toMatch(/Go to the deadfall for a stick/);
     expect(card('guide-step.fire', null)).toMatch(/go to the fire/);
   });
+  it('#397 follow-up 4: fiber, go to the reeds first, then strip them', () => {
+    expect(card('guide-step.gather-fiber', null)).toMatch(/^.?Go to the tall reeds for fiber$/);
+    expect(card('guide-step.gather-fiber', null)).not.toMatch(/strip/i);
+    // Beside a lit Gather on a deadfall, a node too: by the kind, the near words (as the stick's).
+    expect(card('guide-step.gather-fiber', lit('RESOURCE_NODE', 'Strip', 'Dry reeds'))).toMatch(
+      /Strip the tall reeds for fiber: press Strip/,
+    );
+  });
   it('names the button once the button says it', () => {
     expect(card('guide-step.search', lit('CONTAINER', 'Search', 'Cooler'))).toMatch(/press Search/);
     expect(card('guide-step.fire', lit('CAMPFIRE', 'Feed', 'Camp fire'))).toMatch(/press Feed/);

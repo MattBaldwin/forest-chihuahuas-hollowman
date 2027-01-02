@@ -23,6 +23,7 @@ import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
 import { glyphSvg, type StatusIcon } from './ping-glyphs';
+import { carvedSvg, type CarvedName } from '../ui/icons/carved-icons';
 import { ARROW_HALF, ARROW_LEN, ARROW_SHAFT, chooseForm, type Form } from './marker-form';
 import styles from './ping-markers.module.css';
 import { setReviveBodies } from '../state/revive-bodies';
@@ -250,10 +251,19 @@ export function slideOff(
   return { ...spot, labelClear: false };
 }
 
+/** The size a carved glyph is drawn at on an edge disc, px (the ping glyphs are 22). */
+const EDGE_GLYPH_PX = 20;
+
 interface Marker {
   root: HTMLDivElement;
   badge: HTMLDivElement;
   glyph: HTMLDivElement;
+  /** The glyph drawn on the screen edge instead of `glyph`, when the look gives one. */
+  edgeGlyph: HTMLDivElement;
+  /** Which carved glyph `edgeGlyph` holds ('' for none). */
+  shownEdgeGlyph: string;
+  /** Last placed as under a HUD card (#397 follow-up 5), for the form's hysteresis. */
+  underCard: boolean;
   label: HTMLDivElement;
   name: HTMLSpanElement;
   distance: HTMLSpanElement;
@@ -346,6 +356,12 @@ export interface GroundRingSpec {
  */
 export interface MarkerLook {
   icon: PingIcon | StatusIcon;
+  /**
+   * #397 follow-up 3 (the supervisor: the gold edge arrow ran through an empty circle): on the
+   * screen edge the disc shows this carved glyph instead of `icon`, and its arrow is built as every
+   * other's. The guide gives the verb Use will show there (a pin on the edge read as "here").
+   */
+  edgeGlyph?: CarvedName;
   name: string;
   color: string;
   who?: string;
@@ -528,6 +544,7 @@ export class PingMarkerLayer {
         marker = this.acquire(ping, look);
         this.active.set(ping.pingId, marker);
       } else if (marker.shownName !== look.name) {
+        this.setEdgeGlyph(marker, look.edgeGlyph);
         marker.shownName = look.name;
         if (look.ring === undefined) {
           marker.name.textContent = look.name;
@@ -668,10 +685,10 @@ export class PingMarkerLayer {
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },
       // A ring marker's disc is larger (44 px across); every head is the same (`ARROW_LEN`), and
-      // all but the guide's stand `ARROW_SHAFT` out on a shaft from the rim.
+      // stands `ARROW_SHAFT` out on a shaft from the rim (the guide's too: #397 follow-up 3).
       disc: (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale,
       arrow: {
-        len: (ARROW_LEN + (m.root.dataset.pingType === 'status.guide' ? 0 : ARROW_SHAFT)) * scale,
+        len: (ARROW_LEN + ARROW_SHAFT) * scale,
         half: ARROW_HALF * scale,
       },
       label: { w: 2 * size(m.labelHalf) * scale, h: size(m.labelHeight) * scale },
@@ -683,7 +700,9 @@ export class PingMarkerLayer {
         ...(me ? [me] : []),
         ...this.peopleBoxes(camera, width, height),
       ],
+      underCard: m.underCard,
     });
+    m.underCard = form.kind === 'side' && form.underCard === true;
     if (form.kind === 'side' && form.noDistance) this.setDistance(m, metres, true);
     this.drawForm(m, form, scale, placed);
     return form;
@@ -754,6 +773,15 @@ export class PingMarkerLayer {
     if (shift === m.labelShift) return;
     m.labelShift = shift;
     m.label.style.transform = shift === 0 ? '' : `translateX(calc(-50% + ${shift}px))`;
+  }
+
+  /** The carved glyph the disc shows on the screen edge (none: `glyph` there too). */
+  private setEdgeGlyph(m: Marker, name: CarvedName | undefined): void {
+    const want = name ?? '';
+    if (m.shownEdgeGlyph === want) return;
+    m.shownEdgeGlyph = want;
+    m.edgeGlyph.innerHTML = name ? carvedSvg(name, EDGE_GLYPH_PX) : '';
+    m.root.dataset.edgeGlyph = name ? 'true' : 'false';
   }
 
   private showEdge(m: Marker, edge: boolean): void {
@@ -972,6 +1000,7 @@ export class PingMarkerLayer {
     const arrow = el('div', styles.arrow);
     const badge = el('div', styles.badge);
     const glyph = el('div', styles.glyph);
+    const edgeGlyph = el('div', styles.edgeGlyph);
     const label = el('div', styles.label);
     const name = el('span', styles.name);
     const distance = el('span', styles.distance);
@@ -992,7 +1021,7 @@ export class PingMarkerLayer {
     arc.setAttribute('class', styles.ringArc!);
     arc.style.strokeDasharray = RING_LENGTH.toFixed(2);
     ringSvg.append(track, arc);
-    badge.append(ringSvg, glyph);
+    badge.append(ringSvg, glyph, edgeGlyph);
     label.append(name, distance);
     // For tests and captures to find the parts (#393: labels clear of the touch buttons).
     badge.dataset.part = 'badge';
@@ -1014,6 +1043,9 @@ export class PingMarkerLayer {
       arc,
       pingId: -1,
       shownName: '',
+      edgeGlyph,
+      shownEdgeGlyph: '',
+      underCard: false,
       shownMetres: Number.NaN,
       labelHalf: -1,
       labelShift: 0,
@@ -1045,6 +1077,7 @@ export class PingMarkerLayer {
     m.pingId = ping.pingId;
     m.shownMetres = Number.NaN;
     m.shownEdge = null;
+    m.underCard = false;
     m.root.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
     m.root.dataset.pingId = String(ping.pingId);
@@ -1062,6 +1095,7 @@ export class PingMarkerLayer {
     delete m.root.dataset.ground;
     m.root.style.transform = '';
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
+    this.setEdgeGlyph(m, look.edgeGlyph);
     m.name.textContent = ring ? '' : name;
     m.shownName = name;
     // Plain text: names are sanitized by the authority and never parsed as markup. A ring marker

@@ -128,9 +128,25 @@ import { type GroundOval, type ScreenBox } from '../comms/ping-markers';
 import { DownedGroundRings, type DrawnBody, ringAxes } from './downed/downed-ground-rings';
 import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
-import { coveredLift, easeLift, type PlayerShape, playerShape } from '../camera/foe-mark-place';
+import {
+  coveredLift,
+  clearOfPlayer,
+  easeLift,
+  LIFT_EXIT,
+  overPlayer,
+  type PlayerShape,
+  playerShape,
+  sideSpot,
+} from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { setPlayerOnScreen } from '../camera/player-screen';
+import { boneScreenBox } from '../camera/bone-box';
+import {
+  ownBodyOnScreen,
+  ownBodyWanted,
+  pinOwnBody,
+  setOwnBodyOnScreen,
+} from '../camera/own-body-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, tagKeepOff, tipToRing, type TagKind } from '../camera/tag-place';
 import { downedTagAim } from '../camera/downed-aim';
@@ -149,12 +165,14 @@ import { offViewOf } from '../camera/off-view';
 import type { Vec3 } from '../comms/ping-aim';
 import { setFoeMark } from '../state/foe-mark';
 import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
+import { setGuideView } from '../ui/guide/guide-point';
 import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
+  ringMeetsBodies,
   ringMeetsPlayer,
   type TargetMarker,
   type TargetOval,
@@ -285,6 +303,12 @@ export function createGameScene({
    * same thing is never ringed twice).
    */
   let markedRing: TargetMarker | null = null;
+  // Where the target rings are seen from, so a band seen edge-on far off is widened to stay whole
+  // (#397 follow-up 5: the camp fire's ring broke into dashes).
+  const ringEyeAt = new Vector3();
+  const ringEye = (): Vector3 => camera.camera.getWorldPosition(ringEyeAt);
+  const ringFocal = (): number =>
+    window.innerHeight / 2 / Math.tan((camera.camera.fov * Math.PI) / 360);
   let useRingAt: { x: number; z: number } | null = null;
   /** The rings on the ground round downed teammates close by (#296 round 12 review). */
   let downedRings: DownedGroundRings | null = null;
@@ -292,6 +316,8 @@ export function createGameScene({
   const outlined = new Set<number>();
   let downedPink: Color | null = null;
   const chestAt = new Vector3();
+  /** Scratch for the guide's view of the world (#397 follow-up 1). */
+  const guideAt = new Vector3();
   /** Where a downed body's chest is drawn, on the ground under it; null with no body drawn. */
   const downedChest = (id: number): { x: number; y: number; z: number } | null => {
     const chest = views.get(id)?.character?.body.getObjectByName('Chest');
@@ -420,6 +446,7 @@ export function createGameScene({
   // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
   // the clear spot right above a pile beside the player).
   const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const ownBodyFeet = new Vector3();
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
   const projectRing = (
@@ -447,6 +474,26 @@ export function createGameScene({
   let foeLifted = false;
   let foeLift = 0;
   let foeLiftAt = 0;
+  /** #397 follow-up 2: the diamond's eased slide beside the player, px (0: at the foe's head). */
+  let foeSlide = 0;
+  /** The player's drawn shape the diamond last kept clear of (test builds read it). */
+  let lastPlayerShape: PlayerShape | null = null;
+  /** The foe's parts a covered diamond may sit over: head down to hands and hips. */
+  const FOE_PARTS = [
+    'Head',
+    'Neck',
+    'Chest',
+    'Spine',
+    'UpperArm.L',
+    'UpperArm.R',
+    'LowerArm.L',
+    'LowerArm.R',
+    'Hand.L',
+    'Hand.R',
+    'Hips',
+  ];
+  const foePartAt = new Vector3();
+  const foeParts: { x: number; y: number }[] = [];
   const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
     const state = gameStore.getState();
     // Down, nothing can be aimed (round 11): no diamond.
@@ -457,6 +504,7 @@ export function createGameScene({
     if (!head || id === null) {
       foeLifted = false;
       foeLift = 0;
+      foeSlide = 0;
       foeLiftAt = 0;
       return setFoeMark(null);
     }
@@ -488,11 +536,50 @@ export function createGameScene({
     }
     // #397 G: covered by the player's own figure, the diamond is lifted over them at the foe's x,
     // a stem down to the foe; the change eased, with hysteresis (`coveredLift`).
+    // #397 follow-up 2 (the supervisor): lifted over the player it still read as a mark on their
+    // own head (10, 20 sideways). Covered, it goes beside the player instead, over the highest
+    // part of the foe that shows (`sideSpot`); none showing, no diamond.
+    // Beside, too, when the diamond over the foe's own head would stand over the player's
+    // (the foe half beside them, its head level with theirs), with hysteresis.
     const lifting = coveredLift(headSpot, markY, me, foeLifted);
-    foeLifted = lifting.lifted;
+    const over = me !== null && overPlayer(spot, me, foeLifted ? LIFT_EXIT : 0);
+    foeLifted = lifting.lifted || over;
+    lastPlayerShape = me;
+    let wantX = 0;
+    let wantY = 0;
+    if (foeLifted && me) {
+      foeParts.length = 0;
+      for (const name of FOE_PARTS) {
+        const bone = body?.getObjectByName(name);
+        if (!bone) continue;
+        bone.getWorldPosition(foePartAt).project(camera.camera);
+        if (foePartAt.z > 1) continue;
+        foeParts.push({ x: ((foePartAt.x + 1) / 2) * width, y: ((1 - foePartAt.y) / 2) * height });
+      }
+      const beside = sideSpot(foeParts, me);
+      if (!beside) {
+        foeLift = 0;
+        foeSlide = 0;
+        foeLiftAt = 0;
+        return setFoeMark(null);
+      }
+      wantX = beside.x - spot.x;
+      wantY = spot.y - beside.y;
+    }
     const t = performance.now();
-    foeLift = easeLift(foeLift, lifting.lift, foeLiftAt === 0 ? 1 : (t - foeLiftAt) / 1000);
+    const dt = foeLiftAt === 0 ? 1 : (t - foeLiftAt) / 1000;
+    foeLift = easeLift(foeLift, wantY, dt);
+    foeSlide = easeLift(foeSlide, wantX, dt);
     foeLiftAt = t;
+    // The keep-out on the place drawn, after the ease (the supervisor's gate: a side change eased
+    // across the player's column for one frame). Moved, the ease goes on from the cleared place.
+    const drawn = clearOfPlayer(
+      { x: spot.x + foeSlide, y: spot.y - foeLift },
+      { x: spot.x + wantX, y: spot.y - wantY },
+      me,
+    );
+    foeSlide = drawn.x - spot.x;
+    foeLift = spot.y - drawn.y;
     // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
     // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
     camera.camera.getWorldPosition(sightFrom);
@@ -509,7 +596,7 @@ export function createGameScene({
       sightShapes,
     );
     setFoeMark({
-      x: spot.x,
+      x: spot.x + foeSlide,
       y: spot.y - foeLift,
       covered,
     });
@@ -655,7 +742,10 @@ export function createGameScene({
       drawn: rect ? drawnTops : null,
       thumbsTop: stickTop(),
     };
-    const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
+    // Nor across anyone else standing at it (point 6 of the #397 follow-up: the cooler, from behind).
+    const ringOverPlayer =
+      ringMeetsPlayer(layout.ring, player) ||
+      (layout.ring !== null && ringMeetsBodies(layout.ring, standingOnScreen(width, height)));
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
     // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
@@ -690,6 +780,7 @@ export function createGameScene({
     // names it), while the object is on screen.
     // A downed teammate has one mark, the pink ring under the body (or its outline): never Use's
     // own ring as well (#397 review of the e9d2993c set: orange inside pink, or drawn across).
+    marker?.setView?.(ringEye(), ringFocal());
     marker?.update(
       ringDrawn && target?.kind !== 'DOWNED_PLAYER' ? (ringBounds ?? bounds) : null,
       performance.now(),
@@ -1116,6 +1207,22 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      // The guide names the crate in view, else says where its target lies (#397 follow-up 1).
+      setGuideView({
+        inFrame: (x, y, z) => {
+          guideAt.set(x, y, z).project(camera.camera);
+          return guideAt.z < 1 && Math.abs(guideAt.x) <= 1 && Math.abs(guideAt.y) <= 1;
+        },
+        forward: () => {
+          camera.camera.getWorldDirection(guideAt);
+          return { x: guideAt.x, z: guideAt.z };
+        },
+        halfWidthDeg: () => {
+          const c = camera.camera;
+          const half = Math.atan(Math.tan(((c.fov / 2) * Math.PI) / 180) * c.aspect);
+          return (half * 180) / Math.PI;
+        },
+      });
       pings = new ScenePings({
         host: renderer.domElement.parentElement ?? document.body,
         camera: camera.camera,
@@ -1626,6 +1733,19 @@ export function createGameScene({
               const { width, height } = renderer.size;
               return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
             },
+            // A fighter's whole body on the screen (CSS px): the box of its bones' points, padded
+            // by `pad` metres round each, and how high its head is (world y, m). #397 follow-up:
+            // the down and wake cards keep off a body lying or getting up.
+            bodyBox: (id: EntityId, pad = 0.15) => {
+              const body = views.get(id)?.character?.body;
+              const { width, height } = renderer.size;
+              return body ? boneScreenBox(body, camera.camera, width, height, pad) : null;
+            },
+            // The local body as the down and wake cards last read it (null: not measured).
+            ownBody: () => ownBodyOnScreen(),
+            // The player's drawn shape the target diamond last kept clear of (#397 follow-up 2).
+            playerShape: () => lastPlayerShape,
+            pinOwnBody,
             // Where a combat particle pool's live particles are on the screen (CSS px), for
             // reviewing whether an effect is in frame (#251): null for one behind the camera.
             particles: (name: string) => {
@@ -1847,6 +1967,7 @@ export function createGameScene({
           local !== null &&
           local !== undefined &&
           groundRingOverPlayer(thing, local, camera.camera, window.innerWidth, window.innerHeight);
+        markedRing.setView?.(ringEye(), ringFocal());
         markedRing.update(
           thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null,
           performance.now(),
@@ -1974,6 +2095,16 @@ export function createGameScene({
       );
       placeInteractPrompt(local);
       placeFoeMark(local);
+      // The whole local body on screen, for the down and wake cards to keep off (#397 follow-up).
+      if (ownBodyWanted()) {
+        const mine = gameStore.getState().localEntityId;
+        const body = mine === null ? undefined : views.get(mine)?.character?.body;
+        const box = body
+          ? boneScreenBox(body, camera.camera, window.innerWidth, window.innerHeight)
+          : null;
+        const ground = body?.getWorldPosition(ownBodyFeet).y ?? 0;
+        setOwnBodyOnScreen(box && { ...box, headUp: box.head === null ? null : box.head - ground });
+      }
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -2039,6 +2170,7 @@ export function createGameScene({
       setTagSpot(null);
       setUseWhere(null);
       setPlayerBox(null);
+      setGuideView(null);
       setLightShown(false);
       setFoeMark(null);
       tagKind = null;

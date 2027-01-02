@@ -191,9 +191,11 @@ export function underCardsFitter<E extends FitCard>(
  * what else the HUD shows in the cards' column (`data-guide-clear`: the XP card, chat lines, the
  * party; #397: in multiplayer upright the guide card lay on the XP card). Not one faded out
  * (#397: the health card, gone at full health, held the guide card under it), but one shown
- * again counts from that frame, while it still fades in (`data-shown`).
+ * again counts from that frame, while it still fades in (`data-shown`). `minOpacity`: fainter
+ * than this does not count (the down and wake cards: the action buttons fading out as the player
+ * goes down leave their place free).
  */
-function obstacles(el: HTMLElement): DOMRect[] {
+export function obstacles(el: HTMLElement, minOpacity = 0): DOMRect[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
       '[data-keep-clear], [data-guide-clear], [data-touch-button], [data-testid="touch-stick"]',
@@ -204,23 +206,47 @@ function obstacles(el: HTMLElement): DOMRect[] {
       (o) =>
         o !== el &&
         !el.contains(o) &&
-        // Shown, or fading in (its opacity still 0 the frame it is shown again).
-        (o.dataset.shown === 'true' || Number(getComputedStyle(o).opacity) > 0),
+        // Drawn (#397 follow-up: down alone, the stick is hidden, and its place is free)...
+        getComputedStyle(o).visibility !== 'hidden' &&
+        // ...and shown, or fading in (its opacity still 0 the frame it is shown again).
+        (o.dataset.shown === 'true' || Number(getComputedStyle(o).opacity) > minOpacity),
     )
     .map((o) => o.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
 }
 
-/** Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`. */
+/**
+ * Fainter than this, a button or card is not in the way of the down and wake cards: the action
+ * buttons fading out as the player goes down leave their place free.
+ */
+export const FAINT = 0.2;
+
+/**
+ * Sent on `window` each time `useLowClear` has placed the low box: the card inside, placed off the
+ * body against that box (`useOffBody`), places itself again at once. A parent's effects run after
+ * its children's, so without this the box moved after the card had placed itself that frame, and
+ * the card was drawn away from its spot (playable build 16: the sideways woke card onto a body,
+ * the upright down card for a frame across one).
+ */
+export const LOW_FIT_EVENT = 'fch-low-fit';
+
+/**
+ * Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`,
+ * every frame. #397 follow-up (playable build 16): refitted twice a second and against buttons at
+ * any opacity, its place stayed lifted over the fading buttons for up to half a second after they
+ * had gone, and the card chose its spot off the body by that passing place. Fainter than `FAINT`
+ * they leave their place free.
+ */
 export function useLowClear(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const fit = () => {
+    let raf = 0;
+    const place = () => {
       for (const p of ['left', 'width', 'transform', 'bottom']) el.style.removeProperty(p);
       const spot = lowSpot(
         el.getBoundingClientRect(),
-        obstacles(el),
+        obstacles(el, FAINT),
         window.innerWidth,
         window.innerHeight,
       );
@@ -233,13 +259,15 @@ export function useLowClear(ref: RefObject<HTMLElement | null>): void {
       el.style.width = `${spot.width.toFixed(1)}px`;
       el.style.transform = 'none';
     };
-    fit();
-    window.addEventListener('resize', fit);
-    const timer = setInterval(fit, 500);
-    return () => {
-      window.removeEventListener('resize', fit);
-      clearInterval(timer);
+    const fit = () => {
+      raf = requestAnimationFrame(fit);
+      place();
+      // (A page stand-in in the unit tests has no events.)
+      if (typeof window.dispatchEvent === 'function')
+        window.dispatchEvent(new Event(LOW_FIT_EVENT));
     };
+    fit();
+    return () => cancelAnimationFrame(raf);
   }, [ref]);
 }
 

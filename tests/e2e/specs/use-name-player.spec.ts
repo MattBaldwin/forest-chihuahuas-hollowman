@@ -58,6 +58,32 @@ async function holdName(page: Page, name: string): Promise<void> {
 async function measure(page: Page) {
   return page.getByTestId('touch-use-name').evaluate((el) => {
     const r = el.getBoundingClientRect();
+    const r0 = r;
+    // How far the words reach past the box's inner edge, across and down: each line's rectangle
+    // (a Range round the text) against the box inside its border. Not scrollWidth/Height, which
+    // count the tail that points down from the name above Use (#397 follow-up 8) as overflow.
+    const inner = (() => {
+      const s = getComputedStyle(el);
+      return {
+        left: r0.left + parseFloat(s.borderLeftWidth),
+        right: r0.right - parseFloat(s.borderRightWidth),
+        top: r0.top + parseFloat(s.borderTopWidth),
+        bottom: r0.bottom - parseFloat(s.borderBottomWidth),
+      };
+    })();
+    const wordRects = (() => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return Array.from(range.getClientRects());
+    })();
+    const clippedX = Math.max(
+      0,
+      ...wordRects.map((q) => Math.max(inner.left - q.left, q.right - inner.right)),
+    );
+    const clippedY = Math.max(
+      0,
+      ...wordRects.map((q) => Math.max(inner.top - q.top, q.bottom - inner.bottom)),
+    );
     const player = (window as unknown as Handles).__FCH__.tag.player();
     const under = Array.from(
       document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
@@ -87,8 +113,8 @@ async function measure(page: Page) {
       place: el.dataset.place ?? null,
       fit: el.dataset.fit ?? null,
       set: { width: el.style.width, maxWidth: el.style.maxWidth },
-      clippedX: el.scrollWidth - el.clientWidth,
-      clippedY: el.scrollHeight - el.clientHeight,
+      clippedX,
+      clippedY,
       under,
       width: innerWidth,
     };

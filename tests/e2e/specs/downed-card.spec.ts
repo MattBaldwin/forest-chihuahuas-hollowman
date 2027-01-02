@@ -33,6 +33,7 @@ async function frames(page: Page) {
       new Promise<
         {
           card: Rect | null;
+          moved: boolean;
           stack: Rect | null;
           rows: number;
           more: string;
@@ -49,6 +50,7 @@ async function frames(page: Page) {
         });
         const out: {
           card: Rect | null;
+          moved: boolean;
           stack: Rect | null;
           rows: number;
           more: string;
@@ -71,6 +73,7 @@ async function frames(page: Page) {
           const stack = document.querySelector<HTMLElement>('[data-testid="downed-stack"]');
           out.push({
             card: card ? box(card.getBoundingClientRect()) : null,
+            moved: !!card && (card.dataset.offBody ?? 'own') !== 'own',
             stack: stack ? box(stack.getBoundingClientRect()) : null,
             rows: document.querySelectorAll('[data-testid="downed-row"]').length,
             more: document.querySelector('[data-testid="downed-row-more"]')?.textContent ?? '',
@@ -84,6 +87,9 @@ async function frames(page: Page) {
               .filter(
                 (el) =>
                   el !== card &&
+                  // Hidden is not there (#397 follow-up: down alone, the stick is hidden, and the
+                  // card may stand over its empty place).
+                  getComputedStyle(el).visibility !== 'hidden' &&
                   (el.dataset.touchButton === undefined ||
                     el.dataset.visible === 'true' ||
                     Number(getComputedStyle(el).opacity) > 0),
@@ -138,56 +144,59 @@ for (const [name, device] of [
       await page.keyboard.press('e');
       await page.keyboard.press('Escape');
       await expect(page.getByTestId('inventory')).toHaveCount(0);
-      // #397: every frame from the moment the card is there, its opacity and its count.
+      // #397: every frame from the moment the card is there, its opacity, its count, and how
+      // high the player's head still is over the ground (#397 follow-up: the card waits until the
+      // body lies; before, it came with the blow and hid the fall).
       await page.evaluate(() => {
-        const seen: { t: number; opacity: number; count: string }[] = [];
+        const seen: { t: number; opacity: number; count: string; headUp: number | null }[] = [];
         (window as unknown as { __cardFrames: typeof seen }).__cardFrames = seen;
-        // The clock starts when the card's arrival does: its animation's own start, on the same
-        // clock as the frames (the document timeline). Not the first frame that sees the card: a
-        // frame can come hundreds of ms after it went in under load, and since the merge of main
-        // (b817e507) the player can be down before this starts watching (the card already there, its
-        // animation 433 ms along at the first frame seen).
+        const w = window as unknown as {
+          __FCH_COMBAT__: { ownBody(): { headUp: number | null } | null };
+        };
         let first = 0;
         const step = (now: number) => {
           const card = document.querySelector<HTMLElement>('[data-testid="downed-screen"]');
           if (card) {
-            const arrive = card
-              .getAnimations()
-              .find((a) => (a as CSSAnimation).animationName?.includes('card-arrive'));
-            first ||= arrive?.startTime == null ? now : Number(arrive.startTime);
+            first ||= now;
             seen.push({
               t: now - first,
               opacity: Number(getComputedStyle(card).opacity),
               count:
                 card.querySelector('[data-testid="downed-countdown"]')?.textContent?.trim() ?? '',
+              headUp: w.__FCH_COMBAT__.ownBody()?.headUp ?? null,
             });
           }
-          if (!card || now - first < 1600) requestAnimationFrame(step);
+          if (!card || Number(getComputedStyle(card).opacity) < 1 || now - first < 600)
+            requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
       });
       await expect(page.getByTestId('downed-screen')).toBeVisible({ timeout: 150_000 });
       await expect
-        .poll(() =>
-          page.evaluate(
-            () =>
-              (window as unknown as { __cardFrames: { t: number }[] }).__cardFrames.at(-1)?.t ?? 0,
-          ),
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __cardFrames: { opacity: number }[] }).__cardFrames.at(-1)
+                  ?.opacity ?? 0,
+            ),
+          { timeout: 30_000 },
         )
-        .toBeGreaterThanOrEqual(1500);
+        .toBe(1);
       const arrival = await page.evaluate(
         () =>
-          (window as unknown as { __cardFrames: { t: number; opacity: number; count: string }[] })
-            .__cardFrames,
+          (
+            window as unknown as {
+              __cardFrames: { t: number; opacity: number; count: string; headUp: number | null }[];
+            }
+          ).__cardFrames,
       );
-      // The fall first: the card is not seen for about its length (0.8 s)...
-      for (const f of arrival.filter((f) => f.t < 650))
-        expect(f.opacity, `at ${Math.round(f.t)} ms the card waits for the fall`).toBeLessThan(
-          0.05,
-        );
-      // ...while its count runs from the start, then it is all there.
+      // The fall itself is watched whole in `downed-card-off-body.spec.ts` (#397 follow-up: the
+      // card waits until the body lies). Here the player can be down before this starts
+      // watching, and the duelist's blows on the lying body replay the fall.
+      // Its count runs from the start, then it is all there.
       expect(arrival[0]?.count, 'the count is there from the first frame').toMatch(/\d:\d\d/);
-      expect(arrival.at(-1)!.opacity, 'whole once the fall is done').toBe(1);
+      expect(arrival.at(-1)!.opacity, 'whole once the body lies').toBe(1);
       await expect(
         page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
       ).toBeAttached({ timeout: 90_000 });
@@ -219,10 +228,12 @@ for (const [name, device] of [
         expect(f.more, `frame ${i}: nobody else down, no "+N"`).toBe('');
         const limit = (vp.height > vp.width ? 0.4 : 0.45) * vp.height;
         expect(f.stack!.bottom, `frame ${i}: the stack ends above ${limit}`).toBeLessThan(limit);
-        // #397 review: low in the picture, off the fight (at the top it cut enemies at the legs).
-        expect(f.card!.top, `frame ${i}: the card low, under 60% of the height`).toBeGreaterThan(
-          0.6 * vp.height,
-        );
+        // #397 review: low in the picture, off the fight (at the top it cut enemies at the legs),
+        // unless the body lies there (#397 follow-up: then it moves off it, `useOffBody`).
+        if (!f.moved)
+          expect(f.card!.top, `frame ${i}: the card low, under 60% of the height`).toBeGreaterThan(
+            0.6 * vp.height,
+          );
         for (const o of f.others)
           expect(
             overlap(f.card!, o.box),
