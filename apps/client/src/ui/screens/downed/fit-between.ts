@@ -191,9 +191,11 @@ export function underCardsFitter<E extends FitCard>(
  * what else the HUD shows in the cards' column (`data-guide-clear`: the XP card, chat lines, the
  * party; #397: in multiplayer upright the guide card lay on the XP card). Not one faded out
  * (#397: the health card, gone at full health, held the guide card under it), but one shown
- * again counts from that frame, while it still fades in (`data-shown`).
+ * again counts from that frame, while it still fades in (`data-shown`). `minOpacity`: fainter
+ * than this does not count (the down and wake cards: the action buttons fading out as the player
+ * goes down leave their place free).
  */
-function obstacles(el: HTMLElement): DOMRect[] {
+export function obstacles(el: HTMLElement, minOpacity = 0): DOMRect[] {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
       '[data-keep-clear], [data-guide-clear], [data-touch-button], [data-testid="touch-stick"]',
@@ -204,8 +206,10 @@ function obstacles(el: HTMLElement): DOMRect[] {
       (o) =>
         o !== el &&
         !el.contains(o) &&
-        // Shown, or fading in (its opacity still 0 the frame it is shown again).
-        (o.dataset.shown === 'true' || Number(getComputedStyle(o).opacity) > 0),
+        // Drawn (#397 follow-up: down alone, the stick is hidden, and its place is free)...
+        getComputedStyle(o).visibility !== 'hidden' &&
+        // ...and shown, or fading in (its opacity still 0 the frame it is shown again).
+        (o.dataset.shown === 'true' || Number(getComputedStyle(o).opacity) > minOpacity),
     )
     .map((o) => o.getBoundingClientRect())
     .filter((r) => r.width > 0 && r.height > 0);
