@@ -11,6 +11,7 @@ import {
   RGBADepthPacking,
   ShaderChunk,
   type Texture,
+  Vector4,
 } from 'three';
 import { plainNear } from './flag';
 import { BOUGH_STEPS, FALLEN, STALK } from './builder';
@@ -49,6 +50,8 @@ export interface SurfaceOptions {
   mossAmount?: number;
   /** Moss ends at a ragged line, as it does on stone; on bark it thins out. */
   mossEdge?: boolean;
+  /** How bright the moon draws its edges at night, if not as its kind has it. */
+  edge?: number;
   /** An edge of light round the silhouette (people). */
   rim?: number;
   /** Sways in the wind by its `aWind` attribute (on wood that `opens`: a branch's radius, m). */
@@ -819,11 +822,11 @@ export const WALLED = 250;
  * people left takes more of it (`edge`) than bark does: it has to stand out from the trees.
  */
 const nightWood = (
-  edge: string,
   lift = 1,
   rooms = false,
   torch = false,
   walls = false,
+  cloth = false,
 ) => /* glsl */ `
   // Inside a tent there is no sky to catch.
   float ltRoom = ${rooms ? 'step( vLtUv.x, - 40.0 ) * step( - 100.0, vLtUv.x )' : '0.0'};
@@ -840,7 +843,7 @@ const nightWood = (
   ${walls ? `ltE *= vLtUv.y > ${(WALLED * 0.8).toFixed(1)} ? 0.15 : 1.0;` : ''}
   // On a twig a few pixels wide it was a row of light dots.
   ltE *= 1.0 - smoothstep( 0.3, 0.8, length( fwidth( vLtNormal ) ) );
-  outgoingLight += ${rooms ? '( 1.0 - 0.9 * ltHouse ) * ' : ''}( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) )${torch ? ` * ( 1.0 - ( 1.0 - 0.7 * ltRoom ) * ${MOON_GOES} )` : ''} * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${edge} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
+  outgoingLight += ${rooms ? '( 1.0 - 0.9 * ltHouse ) * ' : ''}( 1.0 - 0.7 * smoothstep( 0.1, 1.2, ltFireside ) )${torch ? ` * ( 1.0 - ( 1.0 - 0.7 * ltRoom ) * ${MOON_GOES} )` : ''} * ( diffuseColor.rgb * vec3( 0.1, 0.17, 0.23 ) * mix( ${lift.toFixed(1)}, 0.7, ltIn ) + ( 1.0 - ltIn ) * ( 1.0 - 0.8 * max( ltN.y, 0.0 ) ) * ltBroad * ltE * min( 1.0, 9.0 * dot( diffuseColor.rgb, vec3( 0.33 ) ) ) * vec3( 0.012, 0.034, 0.055 ) * ${cloth ? 'mix( ltRimmed, 1.0, step( 50.0, vLtUv.x ) * step( vLtUv.x, 150.0 ) )' : 'ltRimmed'} * ( 1.0 + 3.0 * ltDk ) ) * ltCold;
   // By day the sunlit ground throws a warm light back up on what stands in the shade.
   outgoingLight += diffuseColor.rgb * vec3( 0.2, 0.19, 0.12 ) * ltDay${rooms ? ' * ( 1.0 - 0.7 * ltHouse )' : ''} * ( 1.0 - 0.6 * max( ltN.y, 0.0 ) );`;
 
@@ -1017,7 +1020,7 @@ const MOSSY = /* glsl */ `
   float ltClump = 0.68 * ltN3( vLtWorld * 6.5 ) + 0.32 * ltN3( vLtWorld * 15.0 + 9.0 );
   float ltFine = ltN3( vLtWorld * 34.0 );
   float ltRaw = 0.32 * normalize( vLtNormal ).y + 0.7 * vLtBind.y + 0.75 * ( ltN3( vLtWorld * 1.9 + 5.0 ) - 0.5 ) + 0.24 * ( ltClump - 0.5 ) + 0.1 * ( ltFine - 0.5 ) - mix( 0.92, 0.46, vLtMossy );
-  float ltM = smoothstep( 0.0, 0.07, ltRaw ) * AMOUNT;
+  float ltM = smoothstep( 0.0, 0.07, ltRaw ) * ltGrain.w;
   // Pale crusts of lichen on the bare stone.
   float ltCrust = smoothstep( 0.7, 0.76, ltN3( vLtWorld * 8.0 + 31.0 ) + 0.12 * ( ltFine - 0.5 ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, vec3( 0.36, 0.4, 0.33 ), 0.3 * ltCrust );
@@ -1044,9 +1047,9 @@ const MOSSY = /* glsl */ `
  */
 const FINER = /* glsl */ `{
     vec2 a = dFdx( vLtUv ), b = dFdy( vLtUv );
-    float close = 1.0 - smoothstep( 0.35, 1.1, SCALE * 512.0 * sqrt( max( dot( a, a ), dot( b, b ) ) ) );
+    float close = 1.0 - smoothstep( 0.35, 1.1, ltGrain.x * 512.0 * sqrt( max( dot( a, a ), dot( b, b ) ) ) );
     if ( close > 0.0 ) {
-      const float k = SCALE * 5.0;
+      float k = ltGrain.x * 5.0;
       vec4 fine = textureGrad( ltDetail, vLtUv * k, a * k, b * k );
       ltD.r *= mix( 1.0, 0.55 + 0.8 * fine.r, close );
       ltD.ba += close * 0.6 * ( fine.ba - 0.5 );
@@ -1054,11 +1057,10 @@ const FINER = /* glsl */ `{
   }`;
 
 function surface(o: SurfaceOptions, tint?: string): string {
-  const n = (v: number | undefined, d: number) => (v ?? d).toFixed(4);
   const sample =
     o.lay === 'uv'
-      ? `vec4 ltD = texture2D( ltDetail, vLtUv * ${n(o.scale, 1)} );
-  ${o.opens ? FINER.replaceAll('SCALE', n(o.scale, 1)) : ''}
+      ? `vec4 ltD = texture2D( ltDetail, vLtUv * ltGrain.x );
+  ${o.opens ? FINER : ''}
   vec3 ltP = dFdx( vLtWorld ); vec3 ltQ = dFdy( vLtWorld );
   vec2 ltA = dFdx( vLtUv ); vec2 ltB = dFdy( vLtUv );
   vec3 ltT = ( ltP * ltB.y - ltQ * ltA.y ); vec3 ltS = ( ltQ * ltA.x - ltP * ltB.x );
@@ -1066,16 +1068,16 @@ function surface(o: SurfaceOptions, tint?: string): string {
   float ltF = sign( ltA.x * ltB.y - ltA.y * ltB.x );
   // One uv all over (inside a tent): its slope is nothing but rounding, and that lit single pixels.
   if ( vLtUv.x < - 40.0 ) ltF = 0.0;
-  ltN = normalize( ltN + ( ltT * ltF * ltK * ( ltD.b - 0.5 ) + ltS * ltF * ltK * ( ltD.a - 0.5 ) ) * ${n(o.bump, 1)} );`
+  ltN = normalize( ltN + ( ltT * ltF * ltK * ( ltD.b - 0.5 ) + ltS * ltF * ltK * ( ltD.a - 0.5 ) ) * ltGrain.z );`
       : (() => {
           const p = o.lay === 'bind' ? 'vLtBind' : 'vLtWorld';
           const q = o.lay === 'bind' ? 'vLtBindN' : 'vLtNormal';
           return `vec3 ltW = pow( abs( normalize( ${q} ) ), vec3( 4.0 ) ); ltW /= ( ltW.x + ltW.y + ltW.z );
-  vec3 ltU = ${p} * ${n(o.scale, 1)};
+  vec3 ltU = ${p} * ltGrain.x;
   vec4 ltX = texture2D( ltDetail, ltU.zy ); vec4 ltY = texture2D( ltDetail, ltU.xz ); vec4 ltZ = texture2D( ltDetail, ltU.xy );
   vec4 ltD = ltX * ltW.x + ltY * ltW.y + ltZ * ltW.z;
   vec3 ltG = vec3( 0.0, ltX.a - 0.5, ltX.b - 0.5 ) * ltW.x + vec3( ltY.b - 0.5, 0.0, ltY.a - 0.5 ) * ltW.y + vec3( ltZ.b - 0.5, ltZ.a - 0.5, 0.0 ) * ltW.z;
-  ltN = normalize( ltN + ltG * ${n(o.bump, 1)}${tint ? ' * ltWeave' : ''} );`;
+  ltN = normalize( ltN + ltG * ltGrain.z${tint ? ' * ltWeave' : ''} );`;
         })();
   return /* glsl */ `
   ${o.leaves && !o.solid ? OPEN_VIEW : ''}
@@ -1101,13 +1103,13 @@ ${o.melts && !o.opens ? melt(o.cloth === 'marked') : ''}
   ${
     o.detail
       ? `{ ${sample}
-  diffuseColor.rgb *= mix( 1.0, ltD.r * 2.0, ${n(o.tone, 1)}${tint ? ' * ltWeave' : ''} );
+  diffuseColor.rgb *= mix( 1.0, ltD.r * 2.0, ltGrain.y${tint ? ' * ltWeave' : ''} );
   ${
     !o.moss
       ? ''
       : o.mossEdge
-        ? MOSSY.replaceAll('AMOUNT', n(o.mossAmount, 1))
-        : `float ltM = smoothstep( 0.55, 0.95, ltN.y + ( ltD.g - 0.5 ) * 0.6 ) * ${n(o.mossAmount, 1)};
+        ? MOSSY
+        : `float ltM = smoothstep( 0.55, 0.95, ltN.y + ( ltD.g - 0.5 ) * 0.6 ) * ltGrain.w;
   diffuseColor.rgb = mix( diffuseColor.rgb, ltMoss * ( 0.55 + 0.9 * ltD.g ), ltM );`
   } }`
       : ''
@@ -1215,6 +1217,9 @@ export function trialMaterial(
       ltDetail: { value: o.detail ?? null },
       ltMoss: { value: new Color(o.moss ?? '#000') },
       ltThin: { value: o.thin ?? 1 },
+      // Not constants in the code: surfaces that differ by these alone share one program.
+      ltGrain: { value: new Vector4(o.scale ?? 1, o.tone ?? 1, o.bump ?? 1, o.mossAmount ?? 1) },
+      ltRimmed: { value: o.edge ?? (o.cloth || o.melts ? 4 : o.mossEdge ? 2.2 : 2.8) },
       ltDucks: { value: o.ducks && !plainNear() ? 0.4 : 0 },
       ltPale: { value: o.nightly ?? 1 },
     });
@@ -1283,7 +1288,7 @@ ${o.leaves ? 'varying float vLtCrown; varying vec2 vLtLeaf;' : ''}
 ${o.leaves ? CLEAR : ''}
 ${o.melts && !o.opens ? 'varying float vLtKeep;' : ''}${o.lurks ? 'varying float vLtEye; uniform vec3 ltEyes;' : ''}${o.mossEdge ? 'varying float vLtMossy;' : ''}
 ${PATCHES}
-uniform sampler2D ltDetail; uniform vec3 ltMoss; uniform float ltPale;${o.leaves ? ' uniform float ltThin;' : ''}
+uniform sampler2D ltDetail; uniform vec3 ltMoss; uniform float ltPale; uniform vec4 ltGrain; uniform float ltRimmed;${o.leaves ? ' uniform float ltThin;' : ''}
 ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${extra?.pars ?? ''}`,
       )
       .replace(parsAt, `${parsAt}\n${fragmentPars(o, struct!, direct!)}`)
@@ -1300,18 +1305,12 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
               : extra && !extra.light
                 ? ''
                 : nightWood(
-                    // Every fold of a cloth has an edge: lit like a pole's, it was satin.
-                    o.cloth
-                      ? 'mix( 4.0, 1.0, step( 50.0, vLtUv.x ) * step( vLtUv.x, 150.0 ) )'
-                      : o.melts
-                        ? '4.0'
-                        : o.mossEdge
-                          ? '2.2'
-                          : '2.8',
                     o.cloth === 'marked' ? 2.6 : 1,
                     rooms(o),
                     fades(o),
                     o.cloth === 'marked',
+                    // Every fold of a cloth has an edge: lit like a pole's, it was satin.
+                    !!o.cloth,
                   )) +
           (extra?.light ?? '') +
           // Knee-deep mist lies before a tent; up its side it was a pale smear.
@@ -1346,11 +1345,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
     o.soft,
     !!o.detail,
     o.lay,
-    o.scale,
-    o.tone,
-    o.bump,
     !!o.moss,
-    o.mossAmount,
     !!o.mossEdge,
     o.rim,
     o.wind,

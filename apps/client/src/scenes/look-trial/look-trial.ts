@@ -208,6 +208,18 @@ type Surface =
 const TREE_TAKES = 1.5;
 
 /**
+ * One piece as one untinted instance: the scatter draws these materials instanced, and a plain mesh
+ * of one would link a shader program of its own. White leaves its colour as it is.
+ */
+function instanced(geometry: BufferGeometry, material: Material): InstancedMesh {
+  const mesh = new InstancedMesh(geometry, material, 1);
+  mesh.setColorAt(0, UNTINTED);
+  // Culled as one thing: an instanced mesh with no sphere of its own is never left out.
+  mesh.computeBoundingSphere();
+  return mesh;
+}
+
+/**
  * The look trial's scene (#315): replaces the terrain, forest, sites and sky of the real game when
  * `?look=trial` is on. Presentation only: the authority still walks its own (nearly flat) ground,
  * and `lift` says how much higher the sculpted ground is where a figure stands.
@@ -398,7 +410,8 @@ export class LookTrial {
       twoSided: true,
       melts: true,
     });
-    const black = trialMaterial({ color: '#000' });
+    // As timber: nothing shows on black, and it needs no shader program of its own.
+    const black = trialMaterial({ color: '#000', detail: bark, lay: 'uv', melts: true });
     this.glass = glowMaterial({ color: '#000' });
     this.flames = glowMaterial();
     // The tower's window never goes: plain, the same colour, and one shader program less.
@@ -464,7 +477,15 @@ export class LookTrial {
     this.lurker = trialMaterial({ lurks: true });
     this.lurker.alphaToCoverage = quality.msaaSamples > 0;
     this.materials.push(props, this.lurker);
-    const seat = trialMaterial({ detail: bark, lay: 'uv', scale: 0.7, tone: 0.9, bump: 1.2 });
+    const seat = trialMaterial({
+      detail: bark,
+      lay: 'uv',
+      scale: 0.7,
+      tone: 0.9,
+      bump: 1.2,
+      melts: true,
+      edge: 2.8,
+    });
     this.materials.push(seat);
     setDetailDistance(quality.level === 'LOW' ? 2.5 : 7);
     // For whoever asks what a mesh is made of.
@@ -545,11 +566,8 @@ export class LookTrial {
           },
         );
       }
-      for (const [geometry, m] of [
-        [s.black, black],
-        [s.glass, pane],
-      ] as const)
-        if (geometry) g.add(new Mesh(geometry, m));
+      if (s.black) g.add(instanced(s.black, black));
+      if (s.glass) g.add(new Mesh(s.glass, pane));
       g.position.set(x, drawnHeight(x, z), z);
       g.rotation.y = yaw;
       g.scale.setScalar(size);
@@ -593,12 +611,7 @@ export class LookTrial {
       [boot(), 2.45, -4.3, 1.1, 1.42, 0],
     ] as const) {
       this.hold({ x, z, yaw, size: 1 }, whole([geometry]), shapeOf([geometry], 0.3));
-      // One instance, untinted: the scatter draws the same material instanced, and a plain mesh
-      // of it would link a program of its own (Low had 42 for 40). White leaves its colour as it is.
-      const mesh = new InstancedMesh(geometry, props, 1);
-      mesh.setColorAt(0, UNTINTED);
-      // Culled as one thing, as it was: an instanced mesh with no sphere of its own is never left out.
-      mesh.computeBoundingSphere();
+      const mesh = instanced(geometry, props);
       mesh.position.set(x, drawnHeight(x, z) + (fallen ? 0.055 : 0), z);
       mesh.rotation.set(0, yaw, fallen);
       mesh.castShadow = mesh.receiveShadow = true;
@@ -616,7 +629,9 @@ export class LookTrial {
       [-2.5, 0.3, 1.45, 1.9, 0.21],
       [-0.7, -2.5, 0.35, 2.1, 0.23],
     ] as const) {
-      const mesh = new Mesh(log(len, r, `log${x}`), seat);
+      // Whole and solid: it neither melts at the lens nor lets light through its shadow.
+      const mesh = instanced(solid(log(len, r, `log${x}`)), seat);
+      mesh.customDepthMaterial = this.gaps;
       mesh.position.set(x, drawnHeight(x, z) - 0.03, z);
       mesh.rotation.y = yaw;
       mesh.castShadow = mesh.receiveShadow = true;
