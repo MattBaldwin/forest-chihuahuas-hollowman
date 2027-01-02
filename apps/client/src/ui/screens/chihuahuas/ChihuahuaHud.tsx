@@ -8,7 +8,7 @@ import {
   type PartyRecord,
   type TransformState,
 } from '@fch/protocol';
-import { useEffect, useLayoutEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { gameContent } from '../../../content';
 import {
   challengeText,
@@ -27,6 +27,7 @@ import {
   type TrialView,
 } from '../../../state/chihuahua-store';
 import { useGameState } from '../../../state/game-store';
+import { useHideUnderCards } from '../../hide-under-cards';
 import styles from './ChihuahuaHud.module.css';
 import { setNamingShown } from './naming-shown';
 
@@ -306,8 +307,17 @@ export function PartyList() {
 
 /** The party as chips; an unnamed member's chip brings its naming prompt back. */
 export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
+  // A name never shows through a card over it (playable 16: through the woke card's edge).
+  const list = useRef<HTMLDivElement>(null);
+  useHideUnderCards(list);
   return (
-    <div className={styles.party} data-testid="party-list" aria-label="Party" data-guide-clear>
+    <div
+      ref={list}
+      className={styles.party}
+      data-testid="party-list"
+      aria-label="Party"
+      data-guide-clear
+    >
       {members.map((m) => (
         <button
           key={m.instanceId}
