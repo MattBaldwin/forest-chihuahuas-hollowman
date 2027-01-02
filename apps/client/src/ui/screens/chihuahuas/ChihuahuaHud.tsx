@@ -8,7 +8,7 @@ import {
   type PartyRecord,
   type TransformState,
 } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { gameContent } from '../../../content';
 import {
   challengeText,
@@ -28,6 +28,7 @@ import {
 } from '../../../state/chihuahua-store';
 import { useGameState } from '../../../state/game-store';
 import styles from './ChihuahuaHud.module.css';
+import { setNamingShown } from './naming-shown';
 
 /** How long a cue or notice stays up, ms (matches the CSS fades). */
 const CUE_MS = 2500;
@@ -326,6 +327,11 @@ export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
 /** A small prompt to name a recruit; it never blocks play, and "Later" puts it away. */
 function NamePrompt({ member }: { member: PartyRecord }) {
   const [name, setName] = useState('');
+  // The guide card steps aside while it is up (item 9 of the #397 follow-up).
+  useLayoutEffect(() => {
+    setNamingShown(true);
+    return () => setNamingShown(false);
+  }, []);
   const type = typeDef(member.chihuahuaId);
   return (
     <form
