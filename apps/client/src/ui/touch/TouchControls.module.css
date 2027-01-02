@@ -202,6 +202,13 @@
   opacity: 0.35;
 }
 
+/* #397 blind review of 6b8eaa8b, point 46: a control over a teammate standing there is half
+   strength while nobody touches it, so the teammate shows; pressed, it is whole again. A control
+   giving way to REVIVE keeps its lower 35 %. */
+.button[data-over-mate='true']:not([data-pressed='true'], [data-yield='true']) {
+  opacity: 0.5;
+}
+
 /* The resting stick ring on a revivable body gives way too (still usable: a thumb fills it). */
 .stickBase[data-active='false'][data-yield='true'] {
   opacity: 0.35;
@@ -251,16 +258,24 @@
    ("one gold thing"): on is calm, day and night: a dim amber fill and a soft gold glyph and rim,
    never solid gold and never the brightest outline (that is what the guide asks for). */
 .button[data-on='true'] {
-  color: rgb(240 200 130);
+  /* #397 review (the supervisor): on is clearly lit, but pale warm white, never the gold that
+     means "do this now". */
+  color: rgb(250 244 228);
 }
 
 .button[data-on='true']::before {
-  background: radial-gradient(circle at 50% 35%, rgb(74 56 28 / 92%), rgb(36 27 12 / 92%));
-  border: 1.5px solid rgb(255 196 92 / 55%);
+  background: radial-gradient(circle at 50% 35%, rgb(70 66 58 / 92%), rgb(30 28 24 / 92%));
+  border: 1.5px solid rgb(250 240 215 / 80%);
+}
+
+.button[data-on='true']::after {
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 45%),
+    0 0 12px rgb(255 246 220 / 28%);
 }
 
 .button[data-on='true'] .caption {
-  color: rgb(240 200 130);
+  color: rgb(250 244 228);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
 }
 
@@ -278,27 +293,6 @@
   line-height: 1;
   color: var(--color-ink);
   text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
-}
-
-/* #397 rule 2: the teammate a lit REVIVE is for, directly by the button where no other control
-   is (placed each frame by `ReviveName`), whole (never cut). */
-.reviveName {
-  position: absolute;
-  left: 0;
-  top: 0;
-  z-index: 1;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--hud-panel-bg);
-  border: 1.25px solid rgb(255 196 92 / 75%);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
-  font-family: var(--font-ui);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 15px;
-  white-space: nowrap;
-  color: var(--color-ink);
-  pointer-events: none;
 }
 
 /* The object's name with Use when no tag fits close to it (#296 round 4): a small panel on the
@@ -333,6 +327,14 @@
   pointer-events: none;
   /* #296 round 6: in while the tag slides over (150 ms), out with the tag and ring (120 ms). */
   animation: name-in 150ms ease-out;
+}
+
+/* #397 blind review of 6b8eaa8b, point 6 (and the full set, 16): while the guide lights its
+   target gold (its marker, or a control it asks for), the name beside Use takes a panel's plain
+   edge, as the tags do: one gold thing on screen. */
+:global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
+  .useName {
+  border-color: rgb(201 216 230 / 45%);
 }
 
 .useName[data-leaving='true'] {
@@ -416,7 +418,8 @@
   bottom: calc(100% + 8px);
   right: 0;
   left: auto;
-  translate: none;
+  /* Slid inward where the arc's next button stands over Use's inner corner (#397). */
+  translate: var(--use-name-shift, 0) 0;
 }
 
 [data-mirror='true'] .button .useName[data-place='above'] {
@@ -760,12 +763,14 @@
 }
 
 .button[data-guide='calm'][data-ready='true'] {
-  color: rgb(232 196 140);
+  /* #397 review C: calm is not gold. The verb in the plain light glyph and caption; only a warm
+     dark fill and a faint warm rim say a tap would do something. */
+  color: rgb(228 232 234);
 }
 
 .button[data-guide='calm'][data-ready='true']::before {
-  background: radial-gradient(circle at 50% 35%, rgb(56 40 20 / 92%), rgb(28 20 10 / 92%));
-  border-color: rgb(255 196 92 / 40%);
+  background: radial-gradient(circle at 50% 35%, rgb(44 38 30 / 92%), rgb(16 15 12 / 92%));
+  border-color: rgb(228 214 190 / 38%);
 }
 
 .button[data-guide='calm'][data-ready='true']::after {
@@ -773,7 +778,28 @@
 }
 
 .button[data-guide='calm'][data-ready='true'] .caption {
-  color: rgb(232 200 150);
+  color: rgb(228 232 234);
+}
+
+/* #397 blind review of 6b8eaa8b, point 4: a thing that needs a tool the player lacks. Use names
+   it (CHOP) but is greyed as an unusable control: no warm fill or rim, a grey glyph and caption,
+   the disc itself dimmed, so it never looks like a tap would work. */
+.button[data-blocked='true'][data-ready='true'] {
+  color: rgb(150 154 158);
+  opacity: 0.62;
+}
+
+.button[data-blocked='true'][data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(30 32 34 / 88%), rgb(14 15 16 / 88%));
+  border-color: rgb(160 166 172 / 28%);
+}
+
+.button[data-blocked='true'][data-ready='true']::after {
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
+.button[data-blocked='true'][data-ready='true'] .caption {
+  color: rgb(150 154 158);
 }
 
 /* The stick, while the guide asks the player to walk: lit even at rest (a gold ring and glow). */
@@ -784,4 +810,26 @@
     0 0 0 1px rgb(9 12 16 / 50%),
     0 0 22px rgb(255 170 60 / 55%);
   opacity: 1;
+}
+
+/* #397 blind review of 6b8eaa8b, point 2: REVIVE lying on the downed teammate is no solid disc:
+   no fill and no glow, only its rim, the hand and the word (each with a dark edge to read on the
+   body), so the teammate shows through it. Last, and weighted over every fill: ready, guided,
+   pressed. */
+.button[data-hollow='true'][data-ready][data-guide]::before {
+  background: none;
+}
+
+.button[data-hollow='true'][data-ready][data-guide]::after {
+  box-shadow: none;
+}
+
+.button[data-hollow='true'][data-ready][data-guide] > svg {
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 90%)) drop-shadow(0 1px 2px rgb(0 0 0 / 70%));
+}
+
+.button[data-hollow='true'][data-ready][data-guide] .caption {
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 95%),
+    0 1px 3px rgb(0 0 0 / 85%);
 }

@@ -120,6 +120,12 @@ const HALF_WIDTH = 0.06;
 /** The dark edge each side of the band, m, then a soft fade as wide. */
 const EDGE_WIDTH = 0.035;
 /**
+ * The ring's outer line as seen, outside the target's radius, m: the band's middle, half the band,
+ * and its dark edge. #397 blind review of 6b8eaa8b, point 6: a label's tip ends 6-10 px outside
+ * this line (placed by the band's middle, the tip ran into the amber).
+ */
+export const RING_OUTER = OUT + HALF_WIDTH + EDGE_WIDTH;
+/**
  * Across the band, inner to outer: offset from its middle line (m) and colour (amber or dark
  * edge) with its alpha. Each pair of neighbouring loops is a strip.
  */

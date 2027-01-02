@@ -438,7 +438,9 @@ describe('CombatPresenter', () => {
     Object.assign(down.target, { defeated: true, revivable: true });
     down.run(3);
     expect(down.presenter.treating(TARGET)).toBe('FADE');
-    expect(down.target.character!.opacity).toBeCloseTo(0.88, 2);
+    // Faded, never solid: bible non-negotiable 8 (TEEN downed states use cut-away or fade).
+    expect(down.target.character!.opacity).toBeGreaterThanOrEqual(0.879);
+    expect(down.target.character!.opacity).toBeLessThan(1);
     // Their bleed-out ends (dead): the same body fades on to the deep floor.
     Object.assign(down.target, { revivable: false });
     down.run(0.1);

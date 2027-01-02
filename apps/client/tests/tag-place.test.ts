@@ -6,9 +6,13 @@ import { ResourceNodeType } from '@fch/content';
 import {
   AIM_CLEAR,
   placeTag,
+  playerOutline,
+  tipOnBody,
+  tagTip,
   TAG_GAPS,
   TAIL_HALF,
   TAIL_MAX,
+  TIP_OUT,
   ringGap,
   tagObstacles,
   tagPath,
@@ -85,10 +89,124 @@ describe('the tag sits on its object', () => {
     expect(target.top - (s.top + s.height)).toBeGreaterThanOrEqual(12);
   });
 
-  it('#296 round 4: with no clear spot close to the object, no tag (never one across the player)', () => {
-    // A pile in the lane right ahead of the player: above is the path, below is the player.
+  it('#296 round 4: a pile right ahead of the player: never a tag across them or their path', () => {
+    // Above is the path, below is the player. #397 blind review of 6b8eaa8b: the player is their
+    // drawn outline + 8 device px (and the path the column over their head), so the spot beside
+    // the pile is open; the tip ends at the pile, not on the player.
     const target = { left: 160, top: 400, right: 230, bottom: 445 };
-    expect(placeTag(target, up, SIZE)).toBeNull();
+    const s = placeTag(target, up, SIZE);
+    if (s) {
+      for (const b of playerOutline(up.player!)) expect(overlaps(box(s), b)).toBe(false);
+      const [head] = playerOutline(up.player!);
+      expect(overlaps(box(s), { ...head, top: up.crosshairY, bottom: up.player!.top })).toBe(false);
+      expect(tipOnBody(s, up.player)).toBe(false);
+    }
+  });
+
+  it('#397 blind review of 6b8eaa8b, 32 upright: over the log beside his head, tip on the log', () => {
+    // Device px / 3: his arm to 189, LIGHT from 304, the log's top edge at y 477 around x 247.
+    const player = { left: 128, top: 455, right: 189, bottom: 640 };
+    const ring = { x: 298, y: 539, rx: 168, ry: 72 };
+    const lay: TagLayout = {
+      ...up,
+      crosshairY: 300,
+      player,
+      ring,
+      keepClear: [{ left: 305, top: 465, right: 351, bottom: 511 }],
+    };
+    const s = placeTag({ left: 140, top: 410, right: 466, bottom: 600 }, lay, {
+      width: 108.7,
+      height: 62,
+    })!;
+    expect(s).not.toBeNull();
+    expect(tipOnBody(s, player)).toBe(false);
+    for (const b of playerOutline(player)) expect(overlaps(box(s), b)).toBe(false);
+    // Above the log, not beside the player.
+    expect(s.top + s.height).toBeLessThanOrEqual(ring.y - ring.ry);
+    expect(s.left).toBeGreaterThan(player.right - 20);
+  });
+
+  it('#397 full set, 16 sideways: a small thing just over its ring line: the tip ends at the ring', () => {
+    // Three marshmallows whose drawn box rises 9 px over the far line of their ring.
+    const ring = { x: 432, y: 296, rx: 28, ry: 11 };
+    const lay: TagLayout = {
+      width: 844,
+      height: 390,
+      crosshairY: 195,
+      portrait: false,
+      touch: true,
+      ring,
+    };
+    const s = placeTag({ left: 420, top: 276, right: 444, bottom: 300 }, lay, SIZE)!;
+    expect(s.kind).toBe('ABOVE');
+    const tip = tagTip(s);
+    const line = ring.y - ring.ry;
+    expect(line - tip.y).toBeGreaterThanOrEqual(TIP_OUT[0] - 0.5);
+    expect(line - tip.y).toBeLessThanOrEqual(TIP_OUT[1] + 0.5);
+  });
+
+  it('tagTip is where tagPath draws the tip, every side', () => {
+    const base = {
+      kind: 'ABOVE' as const,
+      left: 100,
+      top: 100,
+      width: 108,
+      height: 40,
+      pointer: 'TAIL' as const,
+    };
+    for (const [aimX, aimY] of [
+      [150, 300],
+      [60, 20],
+      [400, 120],
+      [20, 130],
+      [230, 180],
+    ] as const) {
+      const s = { ...base, aimX, aimY };
+      const out = (x: number, y: number) =>
+        Math.max(s.left - x, x - (s.left + s.width), s.top - y, y - (s.top + s.height));
+      const far = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)]
+        .map((m) => [+m[1]!, +m[2]!] as const)
+        .reduce((a, c) => (out(c[0], c[1]) > out(a[0], a[1]) ? c : a));
+      const t = tagTip(s);
+      expect(t.x).toBeCloseTo(far[0], 0);
+      expect(t.y).toBeCloseTo(far[1], 0);
+    }
+  });
+
+  it('a tip that would end on the player (the ring there behind them) is never used', () => {
+    const player = { left: 128, top: 455, right: 189, bottom: 640 };
+    const at = (aimX: number) =>
+      tipOnBody(
+        {
+          kind: 'BESIDE_LEFT',
+          left: 10,
+          top: 520,
+          width: 108,
+          height: 40,
+          aimX,
+          aimY: 540,
+          pointer: 'TAIL',
+        },
+        player,
+      );
+    // Pointing right into his side: the tip ends just outside his outline.
+    expect(at(300)).toBe(true);
+    // A tag well clear to the left of him, pointing at a thing left of him: fine.
+    expect(
+      tipOnBody(
+        {
+          kind: 'ABOVE',
+          left: 10,
+          top: 300,
+          width: 108,
+          height: 40,
+          aimX: 60,
+          aimY: 380,
+          pointer: 'TAIL',
+        },
+        player,
+      ),
+    ).toBe(false);
   });
 
   it('#296 round 4 review frame: upright with real insets, armed, the pile right of the player', () => {
@@ -278,7 +396,8 @@ describe("#296 round 7: beside the ring, the tail's tip touches the ring's line"
     ring,
   };
 
-  it('stands so its tip lands on the line, not short of it', () => {
+  // #397 blind review of 6b8eaa8b, point 6: the tip ends 6 to 10 px (DPR 3) outside the line.
+  it('stands so its tip ends just outside the line, not on it or short of it', () => {
     const s = placeTag(target, crowded, SIZE)!;
     expect(['BESIDE_RIGHT', 'BESIDE_LEFT']).toContain(s.kind);
     const pts = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)].map((m) => [+m[1]!, +m[2]!]);
@@ -287,7 +406,9 @@ describe("#296 round 7: beside the ring, the tail's tip touches the ring's line"
         ? pts.reduce((a, b) => (b[0]! < a[0]! ? b : a))
         : pts.reduce((a, b) => (b[0]! > a[0]! ? b : a));
     const line = s.kind === 'BESIDE_RIGHT' ? ring.x + ring.rx : ring.x - ring.rx;
-    expect(Math.abs(tip[0]! - line)).toBeLessThanOrEqual(2);
+    const out = s.kind === 'BESIDE_RIGHT' ? tip[0]! - line : line - tip[0]!;
+    expect(out).toBeGreaterThanOrEqual(TIP_OUT[0] - 0.1);
+    expect(out).toBeLessThanOrEqual(TIP_OUT[1] + 0.1);
   });
 });
 
@@ -359,7 +480,7 @@ describe('above its ring, pointing into it (#296 round 10 review)', () => {
         expect(overlaps(box(s!), ringBox)).toBe(false);
         expect(s!.top).toBeLessThan(ring.y);
         expect(s!.top + s!.height).toBeGreaterThan(ring.y);
-        expect(ringGap(box(s!), ring)).toBeLessThanOrEqual(TAIL_MAX);
+        expect(ringGap(box(s!), ring)).toBeLessThanOrEqual(TAIL_MAX - 2 + TIP_OUT[1]);
         return;
       }
       expect(s).not.toBeNull();
@@ -445,7 +566,7 @@ describe('the tail meets the ring sideways (#296 round 12 review)', () => {
     const target = { left: 339.4, top: 304.1, right: 392.6, bottom: 350.5 };
     const s = placeTag(target, l, { width: 108, height: 44 })!;
     expect(s).not.toBeNull();
-    expect(ringGap(box(s), ring)).toBeLessThanOrEqual(TAIL_MAX);
+    expect(ringGap(box(s), ring)).toBeLessThanOrEqual(TAIL_MAX - 2 + TIP_OUT[1]);
     expect([s.aimX, s.aimY]).toEqual([ring.x, ring.y]);
     // Clear of the player and every control, inside the screen.
     expect(overlaps(box(s), l.player!)).toBe(false);
@@ -463,5 +584,173 @@ describe('the tag keeps clear of the HUD cards (#393: in a fight "Cooler" slid u
     expect(overlaps(box(placeTag(target, up, SIZE)!), health)).toBe(true);
     const s = placeTag(target, { ...up, keepClear: [health] }, SIZE)!;
     expect(overlaps(box(s), health)).toBe(false);
+  });
+});
+
+describe('#397 blind review of 6b8eaa8b, points 4 and 6: the tag close to its ring', () => {
+  // Frame 32 upright: a fallen log with a branch stub standing up out of it; LIGHT by the ring's
+  // right end. The label stood 245 px (DPR 3) above the ring.
+  const ring = { x: 290, y: 520, rx: 170, ry: 55 };
+  const flatLog = { left: 140, top: 410, right: 390, bottom: 535 };
+  const l: TagLayout = {
+    width: 390,
+    height: 844,
+    crosshairY: 300,
+    portrait: true,
+    touch: true,
+    keepClear: [{ left: 305, top: 465, right: 351, bottom: 511 }],
+    ring,
+  };
+  const size = { width: 108, height: 62 };
+
+  it('above a thing lying on the ground, the tip ends 6 to 10 px (DPR 3) over the ring', () => {
+    const s = placeTag(flatLog, l, size)!;
+    expect(s).not.toBeNull();
+    const pts = [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)].map((m) => +m[2]!);
+    const tipY = Math.max(...pts);
+    const ringTop = ring.y - ring.ry;
+    expect(ringTop - tipY).toBeGreaterThanOrEqual(TIP_OUT[0] - 0.1);
+    expect(ringTop - tipY).toBeLessThanOrEqual(TIP_OUT[1] + 0.1);
+    // The box's bottom within 60 device px (20 CSS px) of the ring.
+    expect(ringTop - (s.top + s.height)).toBeLessThanOrEqual(20);
+  });
+
+  // Frame 32 upright on the reshoot: the ring's real box (perspective: its far half drawn small).
+  const wide = { x: 298, y: 539, rx: 168, ry: 72 };
+  const log = { left: 140, top: 410, right: 466, bottom: 600 };
+  // The tail's tip: the path's point farthest outside the box.
+  const tipOf = (s: NonNullable<ReturnType<typeof placeTag>>) => {
+    const out = (x: number, y: number) =>
+      Math.max(s.left - x, x - (s.left + s.width), s.top - y, y - (s.top + s.height));
+    return [...tagPath(s).matchAll(/L(-?[\d.]+) (-?[\d.]+)/g)]
+      .map((m) => [+m[1]!, +m[2]!] as const)
+      .reduce((a, c) => (out(c[0], c[1]) > out(a[0], a[1]) ? c : a));
+  };
+  const arcTopAt = (x: number) => {
+    const u = (x - wide.x) / wide.rx;
+    return wide.y - wide.ry * Math.sqrt(Math.max(0, 1 - u * u));
+  };
+
+  it('LIGHT over the ring middle: the tag slides along the top arc, its tip just over it', () => {
+    const lay: TagLayout = {
+      ...l,
+      ring: wide,
+      player: { left: 20, top: 455, right: 60, bottom: 640 },
+      keepClear: [{ left: 305, top: 465, right: 351, bottom: 511 }],
+    };
+    const s = placeTag(log, lay, size)!;
+    expect(s.kind).toBe('SHIFTED');
+    const [tipX, tipY] = tipOf(s);
+    expect(arcTopAt(tipX) - tipY).toBeGreaterThanOrEqual(TIP_OUT[0] - 0.1);
+    expect(arcTopAt(tipX) - tipY).toBeLessThanOrEqual(TIP_OUT[1] + 0.1);
+  });
+
+  it("with no room over the arc (the player's path, LIGHT): beside the ring, off the player, close", () => {
+    const player = { left: 128, top: 455, right: 187, bottom: 640 };
+    const lay: TagLayout = {
+      ...l,
+      ring: wide,
+      player,
+      keepClear: [{ left: 305, top: 465, right: 351, bottom: 511 }],
+    };
+    const s = placeTag(log, lay, size)!;
+    expect(s).not.toBeNull();
+    const b = { left: s.left, top: s.top, right: s.left + s.width, bottom: s.top + s.height };
+    expect(overlaps(b, player)).toBe(false);
+    // Within 60 device px (20 CSS px) of its ring's line.
+    const [tipX, tipY] = tipOf(s);
+    const dx = Math.max(0, wide.x - wide.rx - tipX, tipX - (wide.x + wide.rx));
+    const dy = Math.max(0, wide.y - wide.ry - tipY, tipY - (wide.y + wide.ry));
+    expect(Math.hypot(dx, dy)).toBeLessThanOrEqual(20);
+  });
+
+  it('a thing standing tall above its ring never has the tag over it', () => {
+    const tree = { left: 250, top: 380, right: 330, bottom: 530 };
+    const s = placeTag(tree, { ...l, keepClear: [] }, size)!;
+    expect(s).not.toBeNull();
+    const b = { left: s.left, top: s.top, right: s.left + s.width, bottom: s.top + s.height };
+    expect(overlaps(b, tree)).toBe(false);
+  });
+});
+
+describe('a tip ends on what is drawn, never on the grass over it (#397 blind review of 8bf8fb88)', () => {
+  it("the reeds' outline tops are their seed heads, not the hair-thin spikes over them", () => {
+    const def = gameContent().require(ResourceNodeType, 'resource-node.dry-reeds');
+    for (const stout of [false, true]) {
+      const shape = drawnShape(buildNodeGeometry(def, stout));
+      let top = 0;
+      for (let i = 1; i < shape.points.length; i += 3) top = Math.max(top, shape.points[i]!);
+      // The spikes rise 0.06 to 0.13 over the heads (and set `height`); the outline stops at the
+      // heads.
+      expect(top, `stout ${stout}`).toBeLessThan(shape.height - 0.05);
+      expect(top, `stout ${stout}`).toBeGreaterThan(0.8);
+    }
+  });
+
+  // 17-arrived sideways: reeds close up at the bottom of the picture, their seed heads in two
+  // clumps (x 380 and 520), the outline's box wider than both. Over the box's middle lies grass.
+  const target = { left: 360, top: 250, right: 560, bottom: 420 };
+  const heads = [376, 262, 384, 258, 516, 270, 524, 266, 520, 300, 380, 320];
+  const at: TagLayout = { ...side, crosshairY: 120, ring: { x: 460, y: 400, rx: 60, ry: 14 } };
+
+  it('the tip over the middle is refused; the tag slides until its tip is over a head', () => {
+    expect(placeTag(target, at, SIZE)!.kind).toBe('ABOVE');
+    const s = placeTag(target, { ...at, drawn: heads }, SIZE)!;
+    expect(s).not.toBeNull();
+    const tip = tagTip(s);
+    const under = [];
+    for (let i = 0; i < heads.length; i += 2)
+      if (Math.abs(heads[i]! - tip.x) <= 14 && heads[i + 1]! >= tip.y - 1)
+        under.push(heads[i + 1]! - tip.y);
+    expect(under.length, `tip ${JSON.stringify(tip)} (${s.kind})`).toBeGreaterThan(0);
+    expect(Math.min(...under)).toBeLessThanOrEqual(20);
+  });
+
+  it('with nothing drawn near any spot over the thing, no tip ends over it at all', () => {
+    const far = [200, 330, 700, 330];
+    const s = placeTag(target, { ...at, drawn: far }, SIZE);
+    if (s && (s.kind === 'ABOVE' || s.kind === 'SHIFTED')) {
+      const tip = tagTip(s);
+      expect(far.some((v, i) => i % 2 === 0 && Math.abs(v - tip.x) <= 14)).toBe(true);
+    }
+  });
+});
+
+describe('#397 gate on 1f5dc754: upright, a tag never sinks into the thumbs row', () => {
+  // The use-name e2e frame, scaled: the battery at the feet, level with its ring the long name's
+  // tag ended 0.1 pt under the stick's top (the ring stood 1.6 pt lower once it lay on the ground).
+  const LONG = { width: 108, height: 46 };
+  const target = { left: 130.1, top: 606.3, right: 189.7, bottom: 669.9 };
+  const ring = { x: 161.7, y: 652, rx: 38.9 };
+  const layout: TagLayout = {
+    width: 390,
+    height: 844,
+    crosshairY: 363.1,
+    portrait: true,
+    touch: true,
+    keepClear: [
+      { left: 28, top: 674, right: 142, bottom: 788 }, // the stick's ring
+      { left: 286, top: 684, right: 370, bottom: 768 }, // Use, in the corner
+    ],
+    player: { left: 123.3, top: 441.4, right: 192.9, bottom: 658.8 },
+    safe: { top: 47, right: 0, bottom: 34, left: 0 },
+    ring,
+  };
+
+  it('without the row, level with the ring, it sinks below the stick top', () => {
+    const s = placeTag(target, layout, LONG)!;
+    expect(s.top + s.height).toBeGreaterThan(674);
+  });
+
+  it("with the row, it stands above the stick's top, still beside the ring", () => {
+    const s = placeTag(target, { ...layout, thumbsTop: 674 }, LONG);
+    expect(s, 'a tag, not the name on Use').not.toBeNull();
+    expect(s!.top + s!.height).toBeLessThanOrEqual(674);
+  });
+
+  it('sideways the row does not apply', () => {
+    const wide: TagLayout = { ...side, thumbsTop: 100 };
+    const s = placeTag({ left: 560, top: 250, right: 660, bottom: 320 }, wide, SIZE)!;
+    expect(s.top + s.height).toBeGreaterThan(100);
   });
 });

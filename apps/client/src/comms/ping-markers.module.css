@@ -95,11 +95,11 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
 }
 
+/* A teammate's name as they wrote it, as everywhere else on screen (#397 review: "BEA" here,
+   "Sparring teen" on the downed teammate's marker and card). */
 .name {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ping-color);
 }
 
@@ -163,16 +163,19 @@
 /*
  * Off screen: no stem and no name, an arrow toward the ping instead. One construction for every
  * edge marker (#397 and playable 13, the reviewer: gold, pink and blue alike, only the colour
- * differs): a head `ARROW_LEN` (17 px) long and 20 px across, its base on the disc's rim (19 px:
- * the box is 2 x 36 px), one shadow. The ring marker's disc is larger, so its box is too.
+ * differs): a head `ARROW_LEN` (21 px) long and 16 px across, its base on the disc's rim (19 px:
+ * the box is 2 x 40 px), one shadow. #397 blind review of 8bf8fb88, must 2: the head was nearly
+ * equal-sided (17 by 20), and turned a third of a turn it read as pointing the old way (Bea's,
+ * down-left, read as pointing right): longer than wide, it points along its shaft at any angle.
+ * The ring marker's disc is larger, so its box is too.
  */
 .arrow {
   display: none;
   position: absolute;
-  left: -36px;
-  top: -36px;
-  width: 72px;
-  height: 72px;
+  left: -40px;
+  top: -40px;
+  width: 80px;
+  height: 80px;
   filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
@@ -181,10 +184,10 @@
   position: absolute;
   right: 0;
   top: 50%;
-  margin-top: -10px;
-  border-left: 17px solid var(--ping-color);
-  border-top: 10px solid transparent;
-  border-bottom: 10px solid transparent;
+  margin-top: -8px;
+  border-left: 21px solid var(--ping-color);
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
 }
 
 .marker[data-edge='true'] .stem,
@@ -220,11 +223,11 @@
   z-index: 1;
 }
 
-/* The guide's shaft across its disc, up to the head's base on the rim (36 - 19 = 17 px in). */
+/* The guide's shaft across its disc, up to the head's base on the rim (40 - 19 = 21 px in). */
 .marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
   content: '';
   position: absolute;
-  left: 25px;
+  left: 29px;
   top: 50%;
   width: 31px;
   height: 5px;
@@ -351,12 +354,40 @@
 }
 
 /* A ring marker's arrow is the same head as every other's (#397, one construction), its base on
-   the larger disc's rim (22 px), so its box is 2 x 39 px. */
+   the larger disc's rim (22 px), so its box is 2 x 43 px. */
 .marker[data-layout='ring'] .arrow {
-  left: -39px;
-  top: -39px;
-  width: 78px;
-  height: 78px;
+  left: -43px;
+  top: -43px;
+  width: 86px;
+  height: 86px;
+}
+
+/* #397 blind review of 6b8eaa8b, point 7: every edge arrow but the guide's is shafted too, as the
+   gold one is: a shaft `ARROW_SHAFT` (7 px) long from under the rim, the same head beyond it. The
+   box grows by the shaft each way (badge 2 x 47 px, ring 2 x 50 px). */
+.marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow {
+  left: -47px;
+  top: -47px;
+  width: 94px;
+  height: 94px;
+}
+
+.marker[data-edge='true'][data-layout='ring']:not([data-ping-type='status.guide']) .arrow {
+  left: -50px;
+  top: -50px;
+  width: 100px;
+  height: 100px;
+}
+
+.marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow::after {
+  content: '';
+  position: absolute;
+  right: 21px;
+  top: 50%;
+  width: 10px;
+  height: 5px;
+  margin-top: -2.5px;
+  background: var(--ping-color);
 }
 
 .marker[data-layout='ring'] .badge::after {

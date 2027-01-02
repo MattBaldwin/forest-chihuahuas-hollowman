@@ -23,7 +23,7 @@ import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
 import { glyphSvg, type StatusIcon } from './ping-glyphs';
-import { ARROW_HALF, ARROW_LEN, chooseForm, type Form } from './marker-form';
+import { ARROW_HALF, ARROW_LEN, ARROW_SHAFT, chooseForm, type Form } from './marker-form';
 import styles from './ping-markers.module.css';
 import { setReviveBodies } from '../state/revive-bodies';
 
@@ -678,9 +678,13 @@ export class PingMarkerLayer {
       behind,
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },
-      // A ring marker's disc is larger (44 px across); every arrow is the same (`ARROW_LEN`).
+      // A ring marker's disc is larger (44 px across); every head is the same (`ARROW_LEN`), and
+      // all but the guide's stand `ARROW_SHAFT` out on a shaft from the rim.
       disc: (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale,
-      arrow: { len: ARROW_LEN * scale, half: ARROW_HALF * scale },
+      arrow: {
+        len: (ARROW_LEN + (m.root.dataset.pingType === 'status.guide' ? 0 : ARROW_SHAFT)) * scale,
+        half: ARROW_HALF * scale,
+      },
       label: { w: 2 * size(m.labelHalf) * scale, h: size(m.labelHeight) * scale },
       controls,
       cards,
@@ -709,6 +713,8 @@ export class PingMarkerLayer {
   /** Puts the marker's parts where `form` says (DOM writes only on change where it can). */
   private drawForm(m: Marker, form: Form, scale: number, placed: ScreenBox[]): void {
     if (m.root.dataset.form !== form.kind) m.root.dataset.form = form.kind;
+    const moved = form.kind === 'pin' && form.moved ? 'true' : 'false';
+    if (m.root.dataset.moved !== moved) m.root.dataset.moved = moved;
     // Within reach but out of the picture: the side form with the name alone (tests read it).
     const near = String(form.kind === 'side' && form.noDistance);
     if (m.root.dataset.near !== near) m.root.dataset.near = near;
@@ -793,7 +799,6 @@ export class PingMarkerLayer {
       right: width - inset.right,
       bottom: height - inset.bottom,
     };
-    const controls = this.edgeClear();
     const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
     const oval = ping.entityId !== null ? this.oval(ping.entityId) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
@@ -837,22 +842,12 @@ export class PingMarkerLayer {
       if (m.root.dataset.form !== 'near') m.root.dataset.form = 'near';
       this.showEdge(m, false);
       const me = player ? this.playerBox(camera, player, width, height) : null;
-      // Clear of the controls (a ring hugging the stick reads as a second one), and clear of the
-      // controls and the player's own box together; else the body's outline.
-      const ofControls = ringClearShare(camera, chest, view, controls, width, height, [], oval);
-      const clear = ringClearShare(
-        camera,
-        chest,
-        view,
-        controls,
-        width,
-        height,
-        me ? [me] : [],
-        oval,
-      );
+      // The same mark both ways up (#397 review): the ground ring, also under the controls (they
+      // give way over a revivable body, `revive-bodies`); the body's outline only when the
+      // player's own figure hides most of the ring.
+      const clear = ringClearShare(camera, chest, view, [], width, height, me ? [me] : [], oval);
       const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
-      const look: GroundLook =
-        ofControls < RING_CLEAR_MIN + back || clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
+      const look: GroundLook = clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
       if (m.groundLook !== look) {
         m.groundLook = look;
         m.root.dataset.ground = look;

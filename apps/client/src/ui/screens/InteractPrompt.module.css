@@ -48,22 +48,11 @@
   /* A label on a phone, never a control (Use is): a press on it reaches what lies under it. */
   pointer-events: none;
 }
+/* Names break only between words (#397, playing 13: "Fallen hardwo / od"). */
 .prompt[data-touch='true'] .label {
   text-wrap: balance;
-  /* Between words only (playable 13: "Fallen / hardw / ood" beside "Needs a tool"): a word longer
-     than the box widens it (`min-width` above). */
   overflow-wrap: normal;
-}
-
-/* On a phone what it lacks goes on its own line under the name, never beside it. */
-.prompt[data-touch='true'][data-blocked='true'] {
-  flex-direction: column;
-  gap: 2px;
-}
-
-.prompt[data-touch='true'] .need {
-  padding-left: 0;
-  border-left: 0;
+  word-break: normal;
 }
 
 /* A name's last word with its count: one piece, on one line (#397: "Marshmallow ×" / "2"). */
@@ -166,6 +155,16 @@
   stroke: rgb(201 216 230 / 28%);
 }
 
+/* #397 blind review of 6b8eaa8b, point 6: while the guide's gold marker is drawn, the one gold
+   thing on screen is what it points at; a loot or thing label takes the plain edge (a panel's).
+   #397 full set, 16: the same while the guide lights a control instead (the pack button, a touch
+   button or the stick: `data-guide='guided'`). */
+:global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
+  .shape
+  path:not(:global(.carved-shadow), [data-blocked='true']) {
+  stroke: rgb(201 216 230 / 45%);
+}
+
 .prompt[data-blocked='true'] {
   color: var(--color-ink-soft);
 }
@@ -207,6 +206,18 @@
   font-size: var(--font-size-xs);
   color: var(--color-danger-text);
   border-left: 1px solid var(--color-line-strong);
+}
+
+/* On a phone "Needs a tool" has its own line under the name, never split (#397, playing 13). */
+.prompt[data-touch='true'][data-blocked='true'] {
+  flex-direction: column;
+  gap: 2px;
+}
+
+.prompt[data-touch='true'] .need {
+  padding-left: 0;
+  white-space: nowrap;
+  border-left: 0;
 }
 
 .channel {

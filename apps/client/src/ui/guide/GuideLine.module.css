@@ -51,11 +51,12 @@
   text-wrap: balance;
 }
 
-/* A button's icon in the words (#397): the backpack for "Inventory", on the text's line. */
+/* A button's icon in the words (#397): the backpack for "Inventory", on the text's line. Its
+   own side space is the gap after it, so nothing more there (#397 review: a gap before the comma). */
 .icon {
   display: inline-block;
   vertical-align: -0.2em;
-  margin: 0 0.1em;
+  margin: 0 -0.08em 0 0.1em;
   line-height: 0;
 }
 

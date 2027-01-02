@@ -249,6 +249,12 @@ export class LocalGameHost {
   private lowFor = 0;
   private downYouFrom: { x: number; z: number } | null = null;
   private executionerDone = false;
+  /**
+   * `?spar=1`: the executioner hits the sparring teen until it goes down, then stands idle
+   * (#397 gate: it went on swinging, and a player walking past the body took its heavy blows,
+   * 26 each, until they were down and the stick did nothing).
+   */
+  private teenDown = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -526,7 +532,7 @@ export class LocalGameHost {
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
       for (const f of this.sparring) {
-        const idle = f.role === 'EXECUTIONER' && this.executionerDone;
+        const idle = f.role === 'EXECUTIONER' && (this.executionerDone || this.teenDown);
         sim.setCombatantControl(f.eid, {
           buttons: idle ? 0 : sparButtons(f.role, tick),
           yaw: f.yaw,
@@ -535,6 +541,10 @@ export class LocalGameHost {
       sim.tickOnce();
       if (this.seeker) this.stepSeeker(sim);
       if (this.options.sparring?.downYou) this.stepDownYou(sim);
+      else if (this.sparring.length > 0 && !this.teenDown)
+        this.teenDown = sim.events
+          .peek()
+          .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === SPAR_TEEN_ID);
     }
     if (ticks > 0) this.publish();
     if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {
