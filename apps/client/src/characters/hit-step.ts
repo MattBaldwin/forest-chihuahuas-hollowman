@@ -34,7 +34,7 @@ const AGAIN: readonly [readonly Step[], readonly Step[]] = [
   ],
 ];
 const AGAIN_SECONDS = 0.92;
-const AGAIN_SHIFT = 0.33;
+const AGAIN_SHIFT = 0.31;
 /** After a heavy blow the body goes on moving: the feet keep catching up with it. */
 const HEAVY: readonly [readonly Step[], readonly Step[]] = [
   [
@@ -73,7 +73,7 @@ const ALOFT = 0.05;
 /** The foot in the air goes no faster than this, light and heavy (m/s). */
 const STEPS_AT = [5.2, 8.7] as const;
 /** Hips: how far they sink (m) and turn with the blow (rad), light and heavy. */
-const DIP = [0.06, 0.11] as const;
+const DIP = [0.06, 0.08] as const;
 /** ... and out of a dodge, its feet still far apart. */
 const DIP_WIDE = 0.12;
 const SHIFT_WIDE = 0.28;
@@ -122,6 +122,8 @@ const LET_GO = 14;
  */
 const STAYS_LOW = 0.26;
 const RISES_BY = 0.42;
+/** One who staggers is thrown back, and keeps down by only so much of it: lower, no foot caught them. */
+const STAGGERS_UP = 0.5;
 
 /** In a blow of its own for so long after it was struck (s), it has nothing left to catch. */
 const FOUGHT_ON = 0.3;
@@ -442,7 +444,7 @@ export class HitStep {
     hips.addScaledVector(push, shift * this.strength * this.size);
 
     want.copy(push).multiplyScalar(give * shift * this.size);
-    want.y -=
+    let down =
       give *
       (this.trips ? TRIPS : heavy && this.comesUp ? DIP_WIDE : DIP[heavy]!) *
       this.upright *
@@ -450,8 +452,10 @@ export class HitStep {
     if (this.root) {
       const up = hips.y - this.root.getWorldPosition(this.ground).y - this.low;
       const lies = 1 - ease((t - STAYS_LOW) / (RISES_BY - STAYS_LOW));
-      if (up > 0) want.y -= up * lies * this.gives;
+      // (One or the other: both together, they sat down on nothing.)
+      down = Math.max(down, up * lies * this.gives * (heavy ? STAGGERS_UP : 1));
     }
+    want.y -= down;
     const still = (1 - ease((t - FIRST) / LEFT_OVER)) * weight;
     want.addScaledVector(this.left, still);
     this.moved.copy(want);

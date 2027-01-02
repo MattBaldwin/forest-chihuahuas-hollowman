@@ -888,6 +888,7 @@ export class BlowBody {
       return false;
     }
     this.walkFeet(dt, clock?.left ?? 0, pace);
+    this.standsSince = this.stepping[this.front]! < 0 ? this.standsSince + dt : 0;
     this.gives(landsNow ? 0 : dt, landsNow ? 0 : real);
     if (clock) this.staysOn(clock, dt, real);
     else this.stays *= Math.exp(-dt / COMES_AFTER);
@@ -920,6 +921,8 @@ export class BlowBody {
     return began;
   }
 
+  /** The front foot has stood where it stands for so long (s). */
+  private standsSince = 0;
   /** Which way the body as a whole faced on the last frame (rad). */
   private faced = 0;
 
@@ -2325,8 +2328,11 @@ export class BlowBody {
       setWorldRotation(bones.hips, p, legs);
       // (Whatever hangs from the hips and the spine is brought along once, by the last of them.)
       bones.hips.updateWorldMatrix(false, false);
-      if (all) for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
-      if (all) this.givesWay();
+      // (With a stick before the arm looks for where it lies too: it hangs from those hips.)
+      if (all || !this.isBare) {
+        for (const [thigh] of rig.legs) thigh.updateMatrixWorld(true);
+        this.givesWay();
+      }
       if (all) for (let i = 0; i < 2; i++) this.stand(i, legs);
     }
     // The spine turns by thirds from the hips to the chest, whoever has the hips.
@@ -2487,7 +2493,9 @@ export class BlowBody {
     let short = 0;
     this.drawsBack();
     for (let i = 0; i < 2; i++) {
-      const gives = !this.isBare && i === this.front && this.stepping[i]! < 0 ? since : guard;
+      // (From when it stands there, and not only from the contact: then the hips came up over it as the
+      // stick came down, and the boot slid back 5 cm in the one picture that shows the blow.)
+      const gives = this.isBare || i !== this.front ? guard : Math.max(guard, this.standsSince);
       if (gives <= 0) continue;
       v.copy(this.feet[i]!);
       v.y += this.ankle[i]! + this.rises(v.x, v.z);
@@ -2530,7 +2538,8 @@ export class BlowBody {
     let heel = Math.min(most, Math.max(drives, (behind - 0.16) * 2.2));
     if (heel > 0) this.onItsBall(i, heel, drives, points);
     // The leg at its full length behind: the heel comes up further before the foot is dragged.
-    const inBlow = i !== this.front && this.since < this.through;
+    // (Until it steps: let go with the end of the blow it was dragged 7 cm in that picture.)
+    const inBlow = i !== this.front && this.since < this.through + this.standsFor();
     if (!this.isBare && (inBlow || (this.winds && this.stepping[i]! < 0)) && share > 0.98)
       for (let more = 0; more < 4 && heel < most; more++) {
         const short = rig.beyond(leg, v);
