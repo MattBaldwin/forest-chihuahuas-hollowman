@@ -40,8 +40,11 @@ const UNHINDERED = 0.5;
 const PUSH = 0.06;
 const FLY = 0.03;
 const LAND = 0.17;
-/** The lean the way it goes, and against it as it brakes (rad); the hips' share. */
-const LEAN = 0.74;
+/**
+ * The lean the way it goes, and against it as it brakes (rad); the hips' share. (At twice this, one who got
+ * away backwards lay along the view of a camera that looks down from behind: head, back and knees one ball.)
+ */
+const LEAN = 0.38;
 const LEAST_LEAN = 0.3;
 /** Bent this far, a body still counts as upright (rad). */
 const UPRIGHT = 0.15;
