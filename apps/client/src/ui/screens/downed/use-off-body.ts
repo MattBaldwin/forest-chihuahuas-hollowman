@@ -24,8 +24,8 @@ export function cardFrame(): Frame {
 /**
  * Keeps the card in `ref` off the local player's own body (`offBody`), every frame while it is
  * shown: moved with `translate` (its arrival animates `transform`), narrowed at a side, or drawn
- * as one line (`data-line`). Its own place, as the CSS and the other fitting put it, stands while
- * nothing is in the way.
+ * as a strip (`data-line`). Its own place, as the CSS and the other fitting put it, stands while
+ * nothing is in the way. Once seen, it stays put unless the body comes under it.
  */
 export function useOffBody(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
@@ -54,21 +54,21 @@ export function useOffBody(ref: RefObject<HTMLElement | null>): void {
         : p.top + el.offsetTop;
       const own: Box = { left, top, right: left + size.w, bottom: top + size.h };
       const upright = window.innerHeight > window.innerWidth;
-      const spot = offBody(
-        own,
-        ownBodyOnScreen(),
-        obstacles(el, FAINT),
-        cardFrame(),
-        upright,
-        held,
-      );
+      const body = ownBodyOnScreen();
+      const others = obstacles(el, FAINT);
+      // Seen once it shows at all (the down card waits unseen for the fall, `useLying`).
+      const seen = Number(getComputedStyle(el).opacity) > 0.05;
+      const spot = offBody(own, body, others, cardFrame(), upright, held, seen);
+      // The last choice and what it went by, for checks and stills (not read by the game).
+      (el as HTMLElement & { offBodyWhy?: unknown }).offBodyWhy = { own, body, others, spot };
       const moved = Math.abs(spot.left - own.left) > 0.5 || Math.abs(spot.top - own.top) > 0.5;
-      held = moved || spot.line ? spot : null;
+      held = spot;
       // Its shape first (one line, or narrowed at a side), then the move from where it is drawn
       // in that shape: in one line it sits lower in a card held at its bottom.
       const narrow = spot.right - spot.left < size.w - 0.5;
       el.style.width = narrow ? `${(spot.right - spot.left).toFixed(1)}px` : '';
       el.dataset.line = spot.line ? 'true' : 'false';
+      el.dataset.bare = spot.bare ? 'true' : 'false';
       // Where it was put and why, for checks: its own place or a move.
       el.dataset.offBody = moved
         ? [spot.left, spot.top, spot.right, spot.bottom].map(Math.round).join(',')

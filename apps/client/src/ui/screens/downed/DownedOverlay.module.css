@@ -270,8 +270,9 @@
 }
 
 /*
- * Moved off the player's own body (`useOffBody`), it glides there; as one line, only the title
- * and the count (#397 follow-up: "sideways at a side or as one line at the bottom").
+ * Moved off the player's own body (`useOffBody`), it glides there; as a strip, the title and the
+ * count, and under them the one thing that matters most (#397 follow-up: "sideways at a side or
+ * as one line at the bottom"; the supervisor: "gear stays here" stays).
  */
 .card {
   transition: translate 220ms ease-out;
@@ -279,14 +280,35 @@
 
 .card[data-line='true'] {
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 44px;
+  height: 66px;
   padding-block: 0;
 }
 
 .card[data-line='true'] .stakes,
 .card[data-line='true'] .hint {
+  display: none;
+}
+
+.short {
+  display: none;
+}
+
+.card[data-line='true'] .short {
+  display: block;
+  margin: 0;
+  font-size: var(--font-size-sm);
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.card[data-line='true'][data-bare='true'] {
+  height: 44px;
+}
+
+.card[data-line='true'][data-bare='true'] .short {
   display: none;
 }
 

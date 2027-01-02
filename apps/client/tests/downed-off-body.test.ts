@@ -48,11 +48,12 @@ describe('offBody: the down and wake cards keep off the player’s body', () => 
     expect(spot.bottom).toBe(UP.bottom);
   });
 
-  it('upright, one line over the body when it fills the rest', () => {
+  it('upright, the bare strip over the body when it fills the rest', () => {
     const card = box(24, 589, 366, 700);
     const body = box(100, 112, 290, 790);
     const spot = offBody(card, body, [], UP, true);
     expect(spot.line).toBe(true);
+    expect(spot.bare).toBe(true);
     expect(spot.bottom).toBeLessThanOrEqual(body.top - FIT_GAP);
     expect(spotFree(spot, body, [])).toBe(true);
   });
@@ -170,8 +171,30 @@ describe('offBody: the down and wake cards keep off the player’s body', () => 
   it('keeps the place it stands in while that stays free (no hopping as the body settles)', () => {
     const card = box(212, 287, 632, 374);
     const held = { ...box(419, 287, 785, 374), line: false };
-    const spot = offBody(card, box(300, 190, 380, 350), [], SIDE, false, held);
+    const spot = offBody(card, box(300, 190, 380, 350), [], SIDE, false, held, true);
     expect(spot).toBe(held);
+  });
+
+  it('once seen, stays put while controls come and go; moves only when the body comes under it', () => {
+    const card = box(24, 537, 366, 648);
+    const held = { ...card, line: false };
+    const button = [box(289, 541, 367, 619)];
+    expect(offBody(card, box(155, 232, 247, 344), button, UP, true, held, true)).toBe(held);
+    const moved = offBody(card, box(155, 500, 247, 640), button, UP, true, held, true);
+    expect(moved).not.toBe(held);
+    expect(spotFree(moved, box(155, 500, 247, 640), [])).toBe(true);
+  });
+
+  it('unseen, a spot it held while the buttons faded gives way to its own place (up-2)', () => {
+    // The supervisor's up-2: held as a strip at the bottom while the buttons still faded out;
+    // by the time it is seen the whole lower half is free, so the FULL card in its own place.
+    const frame = box(12, 12, 378, 652);
+    const card = box(24, 537, 366, 648);
+    const body = box(155, 232, 247, 344);
+    const top = [box(24, 24, 212, 66), box(222, 24, 366, 86), box(222, 94, 366, 138)];
+    const strip = { ...box(65, 586, 325, 652), line: true };
+    const spot = offBody(card, body, top, frame, true, strip, false);
+    expect(spot).toEqual({ ...card, line: false });
   });
 
   it('with no body drawn, its own place', () => {

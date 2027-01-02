@@ -17,8 +17,10 @@ import { FIT_GAP, type Box } from './fit-between';
  * When none is free of everything: of those off the body, the one covering least of the rest.
  */
 
-/** The height of the card as one line, CSS px. */
-export const LINE_HEIGHT = 44;
+/** The height of the card as a strip (title and count, and its short line), CSS px. */
+export const LINE_HEIGHT = 66;
+/** The strip without its short line, where even that does not fit, CSS px. */
+export const BARE_HEIGHT = 44;
 /** The widest the card is as one line, CSS px (its title and count: "You're down 0:37"). */
 export const LINE_WIDTH = 260;
 /** The narrowest a card at a side may be, CSS px: narrower, its words stack too tall. */
@@ -35,6 +37,8 @@ export interface Frame {
 /** A place for the card: its box on screen, and whether it is drawn as one line. */
 export interface OffBodySpot extends Box {
   line: boolean;
+  /** A strip without its short line (`BARE_HEIGHT`). */
+  bare?: boolean;
 }
 
 /** How much of `b` the box `a` covers, px². */
@@ -125,12 +129,24 @@ export function offBodySpots(
     frame.top,
   ];
   for (const top of lineTops) for (const left of lefts) at(left, top, lineW, LINE_HEIGHT, true);
+  // Last, without its short line (only the title and the count), where nothing else keeps off it.
+  const bareTops = [
+    frame.bottom - BARE_HEIGHT,
+    ...underTop,
+    body.bottom + FIT_GAP,
+    body.top - FIT_GAP - BARE_HEIGHT,
+    frame.top,
+  ];
+  const n = out.length;
+  for (const top of bareTops) for (const left of lefts) at(left, top, lineW, BARE_HEIGHT, true);
+  for (let i = n; i < out.length; i++) out[i]!.bare = true;
   return out;
 }
 
 /**
- * The card's place (see the file's comment). `held`, the place it stands in now: kept while it is
- * still free, so the card does not hop between places as the body settles.
+ * The card's place (see the file's comment). `held`, the place it stands in now, and `seen`,
+ * whether it shows: once seen it keeps `held` unless the body comes under it; unseen, it takes the
+ * first free place afresh, its own place first.
  */
 export function offBody(
   card: Box,
@@ -139,9 +155,13 @@ export function offBody(
   frame: Frame,
   upright: boolean,
   held: OffBodySpot | null = null,
+  seen = false,
 ): OffBodySpot {
+  // Once seen, it stays where it is unless the body comes under it (the supervisor: a card that
+  // moves while it is read is lost); the controls round it no longer move it. Before, it takes
+  // the first free place afresh each frame, its own place first.
+  if (seen && held && (!body || spotFree(held, body, []))) return held;
   if (!body) return { ...card, line: false };
-  if (held && spotFree(held, body, others)) return held;
   const spots = offBodySpots(card, body, frame, upright, others);
   const free = spots.find((s) => spotFree(s, body, others));
   if (free) return free;
