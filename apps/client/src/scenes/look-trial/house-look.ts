@@ -131,6 +131,7 @@ float ltFinds( int room, vec3 p, vec3 sun ) {
   return most;
 }
 // The shaft of light under a hole, as seen from there as far as p: how much of it is in between.
+// None right before the lens: with the camera in it, it was a veil over the whole picture.
 float ltShaft( vec4 hole, vec3 eye, vec3 p ) {
   vec3 r = p - eye;
   float far = length( r );
@@ -143,7 +144,7 @@ float ltShaft( vec4 hole, vec3 eye, vec3 p ) {
   float down = dot( eye + r * t - hole.xyz, ltFalls );
   float wide = hole.w * ( 0.8 + 0.16 * max( down, 0.0 ) );
   float in1 = exp( - 1.6 * off * off / ( wide * wide ) );
-  return in1 * wide / sqrt( nn ) * smoothstep( 0.1, 1.3, down ) * ( 1.0 - 0.5 * smoothstep( 0.5, 4.0, down ) ) * smoothstep( - wide, wide, far - t ) * step( 0.0, t ) * step( 0.01, hole.w );
+  return in1 * wide / sqrt( nn ) * smoothstep( 0.1, 1.3, down ) * ( 1.0 - 0.5 * smoothstep( 0.5, 4.0, down ) ) * smoothstep( - wide, wide, far - t ) * smoothstep( 0.8, 3.2, t ) * step( 0.01, hole.w );
 }
 // What comes in, at a spot and for a surface that faces n: from all round, off the boards, under a hole, and under the openings.
 vec4 ltComesIn( int room, vec3 p, vec3 n ) {
