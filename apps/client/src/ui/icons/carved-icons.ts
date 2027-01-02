@@ -26,6 +26,7 @@ export type CarvedName =
   | 'pickUp'
   | 'feed'
   | 'strip'
+  | 'chop'
   | 'chat'
   | 'map'
   | 'pack'
@@ -396,6 +397,27 @@ function build(): Record<CarvedName, Carving> {
     cuts: [slit(8.4, 3.6, 8.4, 8.6, 0.8)],
   };
 
+  // Chop (#397 blind review of 8bf8fb88, should 6: CHOP showed the gathering hand): a felling
+  // axe, its handle from lower left to upper right, the head's broad blade hanging from its end.
+  const chopOpts = { r: -38, s: 0.94, tx: -1.4, ty: -1 };
+  // prettier-ignore
+  const chop: Carving = {
+    body: xfAll(
+      [
+        taper([[1.2, 12], [16.6, 12]], 2.4, 2.8),
+        ell(1.4, 12, 1.3, 1.8, 0, 360, 10),
+        // The head: a short poll over the handle, the blade flaring down to a wide, curved edge.
+        [
+          [14.4, 9], [19.6, 9], [19.8, 13.6], [22.8, 18.2],
+          ...ell(17.2, 19.2, 6, 3.2, 10, 170, 8),
+          [11.6, 18.2], [14.2, 13.6],
+        ],
+      ],
+      chopOpts,
+    ),
+    cuts: xfAll([slit(3.6, 12, 12.4, 12, 0.7), slit(15, 17.4, 19.6, 17.4, 0.8)], chopOpts),
+  };
+
   // Use: an open hand, reaching.
   const interact: Carving = {
     body: xfAll(hand(), { r: 24, tx: 1.8, ty: 0.4 }),
@@ -605,6 +627,7 @@ function build(): Record<CarvedName, Carving> {
     pickUp,
     feed,
     strip,
+    chop,
     chat,
     map,
     pack,
@@ -679,6 +702,7 @@ const NAMES: readonly CarvedName[] = [
   'fist',
   'feed',
   'strip',
+  'chop',
 ];
 
 function compile(): Record<CarvedName, string> {

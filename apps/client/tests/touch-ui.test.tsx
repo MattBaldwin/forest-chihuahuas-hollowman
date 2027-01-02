@@ -45,11 +45,13 @@ describe('touch UI (#219)', () => {
     expect(seen).toEqual([true, false]);
   });
 
-  it('paints Attack gold exactly while the diamond is drawn over its foe (#397 (c))', () => {
+  it('paints Attack gold by whether a blow would land, not by the diamond (#397 G)', () => {
+    // Sideways the diamond can be hidden by the player's own figure while a blow lands (0 of 80
+    // samples); the gold follows the melee assist's choice instead (attackHot, selectFoeInAim).
     const hot = () =>
       /data-testid="touch-attack"[^>]*data-hot="true"/.test(renderToStaticMarkup(<TouchOverlay />));
     setFoeMarkShown(true);
-    expect(hot()).toBe(true);
+    expect(hot()).toBe(false);
     setFoeMarkShown(false);
     expect(hot()).toBe(false);
   });
@@ -98,10 +100,10 @@ describe('the chat keeps clear of the idle stick (#296)', () => {
 
 describe('the Light button follows the light (#421 review)', () => {
   it('is told each time the light switches, once a change, and not after it stops listening', async () => {
-    const { onLightShown, setLightShown } = await import('../src/state/light-shown');
+    const { lightShown, onLightShown, setLightShown } = await import('../src/state/light-shown');
     setLightShown(false);
     const seen: boolean[] = [];
-    const stop = onLightShown((on) => seen.push(on));
+    const stop = onLightShown(() => void seen.push(lightShown()));
     // Published every frame by the scene: only a switch is told.
     for (const on of [false, true, true, true, false, false, true]) setLightShown(on);
     stop();

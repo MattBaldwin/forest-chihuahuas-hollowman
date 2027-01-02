@@ -36,6 +36,18 @@ export interface TagLayout extends PromptLayout {
    * A tag beside or below the object aims here, and sits level with it when that is clear.
    */
   ring?: { x: number; y: number; rx?: number; ry?: number } | null;
+  /**
+   * The thing's drawn top points on screen, CSS px, x then y (`projectBounds`' `tops`). With them a
+   * tag above the thing is used only where something drawn lies just under its tip (#397 blind
+   * review of 8bf8fb88: close up, "Dry reeds" ended on grass over the seed heads).
+   */
+  drawn?: readonly number[] | null;
+  /**
+   * The top of the thumbs' row (the stick's drawn top), CSS px. Upright on a touch screen no tag
+   * goes below it (#296 round 7: a long name never sits between the thumbs; #397 gate on
+   * 1f5dc754: level with a ring at the feet, the tag's bottom had sunk 0.1 px into that row).
+   */
+  thumbsTop?: number | null;
 }
 /*
  * `ring.ry`: half the ring's drawn height (to its front edge), CSS px (#296 round 10 review: a
@@ -70,10 +82,8 @@ export const TAG_GAPS = [14, 12, 16, 18, 20] as const;
 export const AIM_CLEAR = 22;
 /** Kept clear of a touch button, px. */
 const CONTROL_GAP = 8;
-/** Kept clear of the player and the object, px. */
+/** Kept clear of the object, px (the player: their outline + `OUTLINE_GAP`). */
 const BODY_GAP = 4;
-/** Upright: the lane ahead reaches this far either side of the player's drawn width, px. */
-export const LANE_MARGIN = 24;
 /** Kept inside the screen's sides, px. */
 const EDGE = 8;
 /** Beside or below the object, the gap to it, px: the tail spans it, short as above. */
@@ -82,8 +92,6 @@ const SIDE_GAP = 8;
 export const TAIL_MAX = 8;
 /** Half the tail's root, px (#296 round 6: a larger tail than round 4's 6). */
 export const TAIL_HALF = 8;
-/** How far the tail's tip runs onto the ring's line, px (so it reads as touching). */
-const RING_TOUCH = 1;
 /** Beside the object, the tail's line stays this far or more inside the tag's top and bottom, px. */
 const BESIDE_INSET = 10;
 /** Beside the object, the step of a slide up or down to clear a button, px. */
@@ -93,6 +101,60 @@ const MAX_SHIFT = 240;
 const SHIFT_STEP = 4;
 /** Kept clear round the ring's drawn line (its band and dark edges), px. */
 const RING_CLEAR = 6;
+/**
+ * How far outside its ring a tag's tail tip ends, px: the nearest and the farthest tried (#397
+ * blind review of 6b8eaa8b, point 6: 6 to 10 px at DPR 3, so 2 to 3.3 CSS px; the tip once
+ * stopped 42 device px short, and a label over a log stood 245 px above it).
+ */
+export const TIP_OUT = [8 / 3, 10 / 3] as const;
+/**
+ * A thing drawn this many times wider than tall lies on the ground (a log, a plank): whatever
+ * sticks up from it (a branch stub) does not lift its tag off the ring (the same review, point 4).
+ */
+export const FLAT_RATIO = 1.6;
+
+/**
+ * Whether the tag's tip goes to the ring itself: the thing does not stand above its ring's top
+ * (its keep-clear line), or lies flat. Otherwise the tag goes above the thing's drawn top.
+ */
+/** How far along a wide ring's top arc a tag may slide: this share of its half width. */
+const RING_SLIDE = 0.6;
+
+/** How far a tag may slide along `ring`'s top arc, px: none on a ring narrower than a tag. */
+function ringSlide(ring: { rx: number }): number {
+  return RING_SLIDE * ring.rx;
+}
+
+/** The top of the ring's line at screen `x`, px. */
+function arcTop(ring: { x: number; y: number; rx: number; ry: number }, x: number): number {
+  const u = ring.rx > 0 ? (x - ring.x) / ring.rx : 0;
+  return ring.y - ring.ry * Math.sqrt(Math.max(0, 1 - u * u));
+}
+
+/** Where the tail's tip falls under a tag at `left`, `w` wide, aimed at `aimX` (`tagPath`). */
+function tipOver(left: number, w: number, aimX: number): number {
+  const r = 6;
+  const root = Math.min(left + w - r - TAIL_HALF, Math.max(left + r + TAIL_HALF, aimX));
+  const reach = TAIL_MAX - 2;
+  return Math.min(root + reach, Math.max(root - reach, aimX));
+}
+
+export function tipToRing(
+  target: ScreenRect,
+  ring: TagLayout['ring'],
+): ring is NonNullable<TagLayout['ring']> & { rx: number; ry: number } {
+  if (!ring || ring.rx === undefined || ring.ry === undefined) return false;
+  const w = target.right - target.left;
+  const h = target.bottom - target.top;
+  return target.top >= ring.y - ring.ry - RING_CLEAR - RING_RISE || w >= FLAT_RATIO * h;
+}
+
+/**
+ * How far a thing may rise over its ring's far line, CSS px, and still count as in the ring (the
+ * tip then ends `TIP_OUT` over the ring line, at the thing's top). #397 full set, 16 sideways:
+ * three marshmallows whose drawn box rose 9 px over the ring's line had the tag's tip 20 px up in the air.
+ */
+const RING_RISE = 12;
 
 type Box = { left: number; top: number; right: number; bottom: number };
 
@@ -106,6 +168,21 @@ const grow = (r: Box, by: number): Box => ({
   bottom: r.bottom + by,
 });
 
+/**
+ * The part of the thing a tag keeps off, CSS px: its drawn box, grown by `BODY_GAP`. A thing whose
+ * tag points into its ring keeps the tag off only what stands below the ring's keep-clear line (a
+ * log's branch stub, a pile's stick tips, may lie under the tag: #397 blind review of 6b8eaa8b,
+ * point 4). Exported for the end-to-end check of the same rule.
+ */
+export function tagKeepOff(target: ScreenRect, l: TagLayout): Box {
+  return tipToRing(target, l.ring)
+    ? {
+        ...grow(target, BODY_GAP),
+        top: Math.max(target.top - BODY_GAP, l.ring.y - l.ring.ry - RING_CLEAR),
+      }
+    : grow(target, BODY_GAP);
+}
+
 /** Everything the tag keeps clear of, as boxes. */
 export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
   const cx = l.crosshairX ?? l.width / 2;
@@ -116,7 +193,7 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
       right: cx + AIM_CLEAR,
       bottom: l.crosshairY + AIM_CLEAR,
     },
-    grow(target, BODY_GAP),
+    tagKeepOff(target, l),
   ];
   const ring = l.ring;
   if (ring && ring.rx !== undefined && ring.ry !== undefined) {
@@ -130,18 +207,123 @@ export function tagObstacles(target: ScreenRect, l: TagLayout): Box[] {
   for (const c of l.keepClear ?? []) out.push(grow(c, CONTROL_GAP));
   const p = l.player;
   if (p) {
-    out.push(grow(p, BODY_GAP));
+    // #397 blind review of 6b8eaa8b, 32 upright: the player's drawn outline (head over shoulders)
+    // + 8 device px, not one box as wide as the shoulders from the feet to the crosshair. A label
+    // over the log beside the player's head no longer counts as on the player or their path.
+    const [head, body] = playerOutline(p);
+    out.push(grow(head, OUTLINE_GAP), grow(body, OUTLINE_GAP));
     // Upright: the path ahead, from the player's head up to the crosshair (#273).
     if (l.portrait && l.touch && p.top > l.crosshairY) {
       out.push({
-        left: p.left - LANE_MARGIN,
+        left: head.left - OUTLINE_GAP,
         top: l.crosshairY,
-        right: p.right + LANE_MARGIN,
+        right: head.right + OUTLINE_GAP,
         bottom: p.top,
       });
     }
   }
   return out;
+}
+
+/** The player's head, as a share of their drawn box's width and height. */
+const HEAD_WIDE = 0.45;
+const HEAD_TALL = 0.17;
+
+/** 8 device px at DPR 3: how far a label keeps from a drawn outline, CSS px. */
+const OUTLINE_GAP = 8 / 3;
+
+/** The player's drawn outline as two boxes: the head, then shoulders to feet. */
+export function playerOutline(p: ScreenRect): readonly [Box, Box] {
+  const w = p.right - p.left;
+  const cx = (p.left + p.right) / 2;
+  const neck = p.top + (p.bottom - p.top) * HEAD_TALL;
+  return [
+    { left: cx - (w * HEAD_WIDE) / 2, top: p.top, right: cx + (w * HEAD_WIDE) / 2, bottom: neck },
+    { left: p.left, top: neck, right: p.right, bottom: p.bottom },
+  ];
+}
+
+/**
+ * Where the tail of a tag drawn at `s` ends (as `tagPath` draws it, `radius` its corners).
+ */
+export function tagTip(s: TagSpot, radius = 6): { x: number; y: number } {
+  const x0 = s.left;
+  const y0 = s.top;
+  const x1 = x0 + s.width;
+  const y1 = y0 + s.height;
+  const r = Math.min(radius, s.height / 2);
+  const reach = TAIL_MAX - 2;
+  const along = (lo: number, hi: number, v: number) =>
+    Math.min(hi - r - TAIL_HALF, Math.max(lo + r + TAIL_HALF, v));
+  const lean = (q: number, aim: number) => Math.min(q + reach, Math.max(q - reach, aim));
+  if (s.aimY >= y1)
+    return { x: lean(along(x0, x1, s.aimX), s.aimX), y: Math.min(s.aimY - 2, y1 + reach) };
+  if (s.aimY <= y0)
+    return { x: lean(along(x0, x1, s.aimX), s.aimX), y: Math.max(s.aimY + 2, y0 - reach) };
+  if (s.aimX >= x1)
+    return { x: Math.min(s.aimX - 2, x1 + reach), y: lean(along(y0, y1, s.aimY), s.aimY) };
+  return { x: Math.max(s.aimX + 2, x0 - reach), y: lean(along(y0, y1, s.aimY), s.aimY) };
+}
+
+/**
+ * Whether a tag's tip ends on or at the player's body: at the tip, or just past it toward what it
+ * points at (the thing or its ring, there hidden by them). #397 blind review of 6b8eaa8b: "Fallen
+ * hardwood, needs a tool" ended at the player's arm, the ring there behind them, and read as the
+ * player's label. Then the next place is tried.
+ */
+export function tipOnBody(s: TagSpot, player: ScreenRect | null | undefined): boolean {
+  if (!player) return false;
+  const tip = tagTip(s);
+  const dx = s.aimX - tip.x;
+  const dy = s.aimY - tip.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const past = { x: tip.x + (dx / len) * TIP_OUT[1], y: tip.y + (dy / len) * TIP_OUT[1] };
+  const inside = (b: Box, q: { x: number; y: number }) =>
+    q.x >= b.left && q.x <= b.right && q.y >= b.top && q.y <= b.bottom;
+  return playerOutline(player).some((b) => {
+    const g = grow(b, OUTLINE_GAP);
+    return inside(g, tip) || inside(g, past);
+  });
+}
+
+/** How far across from a tip something drawn may lie and still be under it, CSS px. */
+const DRAWN_X = 14;
+/** How far under a tip something drawn may lie, CSS px: the widest gap over the top, and some. */
+const DRAWN_Y = Math.max(...TAG_GAPS) - (TAIL_MAX - 2) + 6;
+
+/**
+ * The x of the thing's drawn tops a tag above it may aim at instead of its middle: those within
+ * the top gap of its outline's top, the highest first, one per 8 px. None for a tag into its ring.
+ */
+function drawnAims(
+  target: ScreenRect,
+  drawn: readonly number[] | null | undefined,
+  toRing: boolean,
+): number[] {
+  if (toRing || !drawn) return [];
+  const tops: [number, number][] = [];
+  for (let i = 0; i + 1 < drawn.length; i += 2)
+    if (drawn[i + 1]! <= target.top + TAG_GAPS[0]) tops.push([drawn[i]!, drawn[i + 1]!]);
+  tops.sort((a, b) => a[1] - b[1]);
+  const out: number[] = [];
+  for (const [x] of tops) if (out.every((o) => Math.abs(o - x) >= 8)) out.push(x);
+  return out;
+}
+
+/**
+ * Whether something drawn lies just under the tip of a tag above the thing: one of `drawn`'s top
+ * points within `DRAWN_X` across and `DRAWN_Y` below it. Without points, yes. #397 blind review of
+ * 8bf8fb88: a tip may end on what is drawn of the thing, never on the grass over it; where no spot
+ * over it has that, the next kind of spot is tried, and with none there is no tip at all.
+ */
+export function tipOverDrawn(s: TagSpot, drawn: readonly number[] | null | undefined): boolean {
+  if (!drawn || drawn.length < 2) return true;
+  const tip = tagTip(s);
+  for (let i = 0; i + 1 < drawn.length; i += 2) {
+    const dy = drawn[i + 1]! - tip.y;
+    if (Math.abs(drawn[i]! - tip.x) <= DRAWN_X && dy >= -1 && dy <= DRAWN_Y) return true;
+  }
+  return false;
 }
 
 /**
@@ -166,7 +348,10 @@ export function placeTag(
   const band = promptBand({ ...l, keepClear: [] });
   const inset = l.safe ?? { top: 0, right: 0, bottom: 0, left: 0 };
   const top = Math.max(band.top, inset.top + EDGE);
-  const bottom = l.height - inset.bottom - EDGE;
+  const bottom = Math.min(
+    l.height - inset.bottom - EDGE,
+    l.portrait && l.touch && l.thumbsTop != null ? l.thumbsTop : Infinity,
+  );
   const leftEdge = inset.left + EDGE;
   const rightEdge = l.width - inset.right - EDGE;
   const obstacles = tagObstacles(target, l);
@@ -177,6 +362,13 @@ export function placeTag(
   const topOf = fullRing
     ? Math.min(target.top, fullRing.y - fullRing.ry! - RING_CLEAR)
     : target.top;
+  // The tag's bottoms tried above the thing, best first: with the tip going to the ring, so that
+  // it ends `TIP_OUT` outside the ring's line; else the gaps over the thing's drawn top.
+  const reach = TAIL_MAX - 2;
+  const toRing = tipToRing(target, fullRing);
+  const bottoms: readonly number[] = toRing
+    ? TIP_OUT.map((out) => fullRing!.y - fullRing!.ry! - out - reach)
+    : TAG_GAPS.map((gap) => topOf - gap);
   const clampX = (left: number) => Math.min(rightEdge - w, Math.max(leftEdge, left));
   const box = (left: number, t: number): Box => ({ left, top: t, right: left + w, bottom: t + h });
   const clear = (b: Box): boolean =>
@@ -186,7 +378,7 @@ export function placeTag(
     b.right <= rightEdge + 0.5 &&
     !obstacles.some((o) => overlaps(b, o));
 
-  const spot = (kind: TagKind, b: Box): TagSpot => {
+  const spot = (kind: TagKind, b: Box, drawnX: number | null = null): TagSpot => {
     let aimX = tcx;
     let aimY = target.top;
     const ring = l.ring;
@@ -205,6 +397,10 @@ export function placeTag(
     } else if (kind === 'BELOW') {
       aimY = target.bottom;
     }
+    if (drawnX !== null) {
+      aimX = drawnX;
+      aimY = target.top;
+    }
     return {
       kind,
       left: b.left,
@@ -217,21 +413,48 @@ export function placeTag(
     };
   };
 
+  const free = (s: TagSpot): boolean =>
+    !tipOnBody(s, l.player) &&
+    (toRing || (s.kind !== 'ABOVE' && s.kind !== 'SHIFTED') || tipOverDrawn(s, l.drawn));
+
   const tryKind = (kind: TagKind): TagSpot | null => {
     switch (kind) {
       case 'ABOVE': {
-        const left = clampX(tcx - w / 2);
-        for (const gap of TAG_GAPS) {
-          const b = box(left, topOf - gap - h);
-          if (clear(b)) return spot('ABOVE', b);
+        // Over the thing's middle; else (#397 blind review of 8bf8fb88: nothing drawn under that
+        // tip) over one of its drawn tops, the highest first, the tip at it.
+        for (const at of [null, ...drawnAims(target, l.drawn, toRing)]) {
+          const left = clampX((at ?? tcx) - w / 2);
+          for (const bottom of bottoms) {
+            const b = box(left, bottom - h);
+            const s = spot('ABOVE', b, at);
+            if (clear(b) && free(s)) return s;
+          }
         }
         return null;
       }
       case 'SHIFTED': {
-        const t = topOf - TAG_GAPS[0] - h;
+        const t = bottoms[0]! - h;
         const cx = l.crosshairX ?? l.width / 2;
         // Smallest slide first; at a tie, away from the crosshair.
         const away = tcx >= cx ? 1 : -1;
+        if (toRing) {
+          // #397 blind review of 6b8eaa8b, point 4: over a wide ring (a fallen log's) the tag may
+          // slide along its top arc, its tip `TIP_OUT` over the arc below it, not only over the
+          // ring's middle (where a thumb button stood, and the tag fell beside the player).
+          const reachX = ringSlide(fullRing!);
+          for (let d = SHIFT_STEP; d <= Math.min(MAX_SHIFT, reachX); d += SHIFT_STEP) {
+            for (const dir of [away, -away]) {
+              const left = tcx - w / 2 + dir * d;
+              if (left !== clampX(left)) continue;
+              const tip = tipOver(left, w, fullRing!.x);
+              for (const out of TIP_OUT) {
+                const b = box(left, arcTop(fullRing!, tip) - out - reach - h);
+                if (clear(b) && free(spot('SHIFTED', b))) return spot('SHIFTED', b);
+              }
+            }
+          }
+          return null;
+        }
         // Only while the object's middle stays under the tag (12 px in from its ends), so the
         // tail still drops straight onto it.
         const maxShift = Math.min(MAX_SHIFT, w / 2 - 12);
@@ -240,7 +463,7 @@ export function placeTag(
             const left = tcx - w / 2 + dir * d;
             if (left !== clampX(left)) continue;
             const b = box(left, t);
-            if (clear(b)) return spot('SHIFTED', b);
+            if (clear(b) && free(spot('SHIFTED', b))) return spot('SHIFTED', b);
           }
         }
         return null;
@@ -253,14 +476,14 @@ export function placeTag(
           // leaning down into the ring. #296 round 12 review: only where the short tail reaches
           // the ring's line (sideways, with the item at the player's feet, the spot beside the
           // player stood 35 px over the ring and its tail stopped short).
-          const reach = TAIL_MAX - 2;
           const t = topOf - TAG_GAPS[0] - h;
           for (const left of right
             ? [fullRing.x - reach - 12, target.right + SIDE_GAP]
             : [fullRing.x + reach + 12 - w, target.left - SIDE_GAP - w]) {
             if (left !== clampX(left)) continue;
             const b = box(left, t);
-            if (clear(b) && ringGap(b, fullRing) <= TAIL_MAX) return spot(kind, b);
+            if (clear(b) && ringGap(b, fullRing) <= TAIL_MAX && free(spot(kind, b)))
+              return spot(kind, b);
           }
           // Upright, with the object at the player's feet, the player's body takes every spot
           // above it: then level with the ring, just beside it (never over its front edge), its
@@ -270,14 +493,17 @@ export function placeTag(
           // review, rule 2: tall reeds, the player just left of them sideways, and the name went
           // to the Use button 184 pt away), beside the thing's box, still level with the ring.
           const lefts = right
-            ? [fullRing.x + fullRing.rx! + RING_CLEAR, target.right + BODY_GAP + 0.5]
-            : [fullRing.x - fullRing.rx! - RING_CLEAR - w, target.left - BODY_GAP - 0.5 - w];
+            ? [fullRing.x + fullRing.rx! + reach + TIP_OUT[0], target.right + BODY_GAP + 0.5]
+            : [
+                fullRing.x - fullRing.rx! - reach - TIP_OUT[0] - w,
+                target.left - BODY_GAP - 0.5 - w,
+              ];
           for (const left of lefts) {
             if (left !== clampX(left)) continue;
             for (let d = 0; d <= h / 2 - BESIDE_INSET; d += SLIDE_STEP) {
               for (const dir of d === 0 ? [0] : [1, -1]) {
                 const b = box(left, level + dir * d);
-                if (clear(b)) return spot(kind, b);
+                if (clear(b) && free(spot(kind, b))) return spot(kind, b);
               }
             }
           }
@@ -291,12 +517,11 @@ export function placeTag(
         const tries: { left: number; t: number }[] = [];
         if (ring) {
           const t = Math.min(target.bottom - h / 2, ring.y - h / 2);
-          // Close enough that the tail's tip lands on the ring's line, when that is clear.
+          // Close enough that the tail's tip ends just outside the ring's line, when that is clear.
           if (ring.rx !== undefined) {
-            const reach = TAIL_MAX - 2;
             const edge = right ? ring.x + ring.rx : ring.x - ring.rx;
             tries.push({
-              left: right ? edge + reach - RING_TOUCH : edge - reach + RING_TOUCH - w,
+              left: right ? edge + reach + TIP_OUT[0] : edge - reach - TIP_OUT[0] - w,
               t,
             });
           }
@@ -306,7 +531,7 @@ export function placeTag(
         for (const { left, t } of tries) {
           if (left !== clampX(left)) continue;
           const b = box(left, t);
-          if (clear(b)) return spot(kind, b);
+          if (clear(b) && free(spot(kind, b))) return spot(kind, b);
         }
         // #296 round 9: slid a little up or down (a button just above or below the level spot),
         // while the line the tail runs along still meets the tag's side `BESIDE_INSET` or more
@@ -318,7 +543,7 @@ export function placeTag(
             for (const { left } of tries) {
               if (left !== clampX(left)) continue;
               const b = box(left, aimY - h / 2 + dir * d);
-              if (clear(b)) return spot(kind, b);
+              if (clear(b) && free(spot(kind, b))) return spot(kind, b);
             }
           }
         }
@@ -328,7 +553,7 @@ export function placeTag(
         // Never below the ring: it would sit over its front edge (#296 round 10).
         if (fullRing) return null;
         const b = box(clampX(tcx - w / 2), target.bottom + SIDE_GAP);
-        return clear(b) ? spot('BELOW', b) : null;
+        return clear(b) && free(spot('BELOW', b)) ? spot('BELOW', b) : null;
       }
     }
   };

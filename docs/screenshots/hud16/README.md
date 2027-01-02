@@ -2,23 +2,110 @@
 
 **#397 now carries the whole stack.** It merges `main` (`b817e507`) and goes to `main` by itself; #300, #340 and #343 are in it and close as included. These pictures are of the four together. The README beside each PR's name (`README-300.md`, `README-340.md`, `README-343.md`, `README-397.md`) lists what in the pictures is that PR's work.
 
+## The blind review of `6b8eaa8b`: points 1–9, 46, the label on a body, and every tip checked
+
+**Frames:** all 58 at the top of this folder were shot again (DPR 3, held clock, no counter) on builds of this head. 16, 18 and 19 were shot last, on the final build with point 6 extended (below). Every frame was opened at full size. `17-guide-fiber-sideways-day` is new. The `fixes/`, `markers/` and `ring/` folders were not shot again.
+
+1. **Ring through the body.** A downed body's depth copies draw before the ground ring, so the ring never shows where the body covers it. An e2e test compares torso pixels with the ring on and off; it fails on the old code both ways up. (`15-*`, `25-*-revive-wins-*`)
+2. **REVIVE over the body is hollow** (rim, hand, word). Controls over the body or its ring give way. REVIVE that stands clear of the body stays solid (`25-*-revive-wins-upright`, about 500 px away).
+3. **No name beside REVIVE.**
+4. **"Needs a tool":** CHOP is greyed like an unusable Use. A ring's screen box is its projected outline, so the label's tip lands by the log. (`32-*`)
+5. **The lifted foe diamond has no stem.** (`29`)
+6. **Tips end 8–10 device px outside the ring's outer line.** Labels take the plain edge while the guide marks a thing in gold, **and now also while the guide lights a control** (the pack, the stick): the tag's edge, the name beside Use and its pointer (`16-*`, where the gold is on the pack). Tests in `use-name-pointer.test.ts` fail without either CSS rule.
+7. **Crew edge arrows have the gold arrows' shaft.** (`27-*-edge-*`)
+8. **The name on Use points at its ring.**
+9. **The marker dot sits above the reeds and the flame.** (`17-guide-fiber-*`, `05`, `06`)
+10. **LIGHT, USE and JUMP fade to half over a standing teammate while untouched.** (`25-*`)
+
+**A label is never tipped at a body (32 upright, must).** A label standing above the player's waist was tested against the walking lane, so its tip could end at his arm. The player is now two boxes, the head and shoulders-to-feet (`playerOutline`), grown by 8 px, plus the head's column up to the aim point. A spot is refused when its tip, or the point just past it toward the thing, falls inside them (`tipOnBody`), and the next spot is tried. In `32-needs-a-tool-upright` the label stands over the log between the player and LIGHT, with its tip on the log's ring. Tests in `tag-place.test.ts`: the reviewed 32 layout, a tip that would end on the player is never used, and `tagTip` matches where `tagPath` draws the tip on every side.
+
+**A thing just over its ring line (full set, 16 sideways).** The marshmallows' drawn box rose 9 px above the ring's line, so the placer read them as standing and aimed the tip at them rather than past the ring. The ring test now allows 12 px (`RING_RISE`). The test for it fails without the fix.
+
+**The name of something ahead ("Cooler", #315)** is not drawn during a fight's quiet, and it is not drawn upright at all. It has a fixed place above the horizon, which upright falls in the treetops, far from the thing. Sideways, out of a fight, it still shows. There are three tests in `fight-quiet-tag.test.tsx`, and two of them fail without the fix.
+
+**Every tipped label checked for what lies at its tip.** Each capture records the tip of every drawn label, meaning the point of its path farthest outside its box. A sheet crops 80 CSS px around each tip. Nine labels in the set carry a tip:
+
+| Frame                           | Label           | At the tip                                 |
+| ------------------------------- | --------------- | ------------------------------------------ |
+| 11-pack-take-approach upright   | Your pack       | the ring                                   |
+| 11-pack-take upright            | Your pack       | the ring                                   |
+| 11-pack-take sideways           | Your pack       | the ring                                   |
+| 16-guide-equip-fist sideways    | Marshmallow ×4  | the ring                                   |
+| 17-guide-fiber-arrived upright  | Dry reeds       | the ring                                   |
+| 17-guide-fiber-arrived sideways | Dry reeds       | **grass, ~34 CSS px above the reed heads** |
+| 28-guide-and-health sideways    | Camp fire · out | the ring                                   |
+| 32-needs-a-tool upright         | Fallen hardwood | the ring, behind the log                   |
+| 32-needs-a-tool sideways        | Fallen hardwood | the log                                    |
+
+No tip ends on a body. The one miss is the reeds close up sideways. The tag aims at the top of the reeds' projected outline, and that outline sits a few centimetres above the drawn heads. At about 1.5 m from the camera, those centimetres become 34 px. This is left as a finding and not changed here.
+
+## The supervisor's 02:31Z and 02:35Z points: the ring across the player, one downed mark, reeds behind, 12-left
+
+**Frames shot again** (DPR 3, held clock, opened at full size): `11-pack-take-approach-*`, `11-pack-take-*`, `15-fight-by-fire-*`, `25-fight-fire-dying-*` and `25-fight-fire-dying-revive-wins-*` (all both ways) and `12-edge-marker-left-upright-day`, on a build of this branch before the node rule below; `17-guide-fiber-upright-day` and `17-guide-fiber-arrived-*` (both ways; sideways is new) on the final build. The node rule cannot change the first group: a pack comes before a node not faced, a fight holds nodes back, and in `12-edge-marker-left` no node stands within reach. A reshoot of `12` on the final build was not used: the sidestep ended on the camp fire.
+
+1. **The marked ring never draws across the player.** The guide's or pack's ground ring left out its see-through copy while the ring meets the player on screen, as Use's own ring already did (`ring-on-screen.ts`, tested with a real camera upright and sideways in `marked-ring-over-player.test.ts`). `11-pack-take-approach-*`: no pale band across the neck or the hand.
+2. **One mark for a downed teammate.** The pink ring under the body only: no orange Use ring is ever drawn for a downed player, and nothing is drawn over the body. `downed-marker.spec.ts` now checks that Use's ring is off in every frame by the body. `15-fight-by-fire-*`, `25-fight-fire-dying-revive-wins-*`.
+3. **Reeds behind, in reach: STRIP** (the owner's fiber step). **Sim change:** a resource node within reach can be worked facing any way (`anyFacing`, as a pack, a downed teammate and the camp fire already are), and starting any channel turns the body (never the camera) to its target. Tests in `gathering-sim.test.ts`. **Client:** what is faced always wins; with nothing faced, the guide's marked node in reach comes next, then the other things taken whatever the look, then any other node in reach. In a fight no node is offered (the 3 m / 6 m rule, unchanged), and the scene passes no marks. The ring and name stand on the node Use takes. Tests in `guide-thing-in-reach.test.ts`: stones faced at 1.5 m beat reeds behind at 0.8 m, even with the reeds marked; nothing faced, the marked reeds behind beat nearer stones. `17-guide-fiber-arrived-*`: STRIP lit, the ring and "Dry reeds" on the reeds.
+4. **12-edge-marker-left**, shot again from further left. The sidestep carried the player about 9 m, not 1 m; the frame is clear of the lamp post.
+
+## The full set again, from `e9d2993c` (supervisor, p13)
+
+**Frames:** every picture at the top of this folder was shot anew from `e9d2993c` (`3f6339c4` after it changes only a test and formatting; its build is byte for byte the same). DPR 3, held clock, no counter. Each was opened at full size before it was added. The `fixes/`, `markers/` and `ring/` folders are older and were not shot again.
+
+**New frames:**
+
+- `28-guide-and-health-sideways-day`: the guide card and the health card both shown, sideways. Out of a fight, at full health, the health card shows while stamina is spent (swings at the air here), under the "Fire out" line.
+- `29-fight-foe-covered-sideways-day`: the player's figure covers the foe. The diamond is lifted clear of the player, with its stem down to the foe (the stem ends at the player's hair).
+- `30-fight-foe-beside-sideways-day`: the foe beside the player; the diamond over the foe's own head.
+- `31-light-on-beside-gold-attack-sideways-day`: LIGHT on (its pale rim) beside a gold ATTACK: two looks that cannot be mistaken for each other.
+- `32-needs-a-tool-upright-day` and `-sideways-day`: beside the fallen hardwood with no hatchet. CHOP is not gold, the guide line is not about Chop, and "Needs a tool" has its own line below the name, broken between whole words. Shot where the player starts beside it: a timed walk away and back did not reliably end beside it again.
+- `16-guide-equip-fist-*` replaces `16-guide-equip-*` (the same step, unarmed).
+
+**Found while checking:** the pack's ground ring drawn through the player in `11-pack-take-approach`. Cured in the round above.
+
+## The four cures (supervisor, p13): one head, `01343410`
+
+Four small commits on `2cf1675c`, each with a test that fails on the code before it:
+
+1. **A guide or pack marker keeps its disc until Use names the thing** (`16e1d9ac`). The guide's marker and the pack's marker no longer turn into a plain ground ring as the player comes near (the reeds in `17-guide-fiber-arrived` keep their side tag, and the ring shows only under 1 m). They give way when Use names the thing. Tested in `marker-until-used.test.ts`.
+2. **A touch button fades where it stands, then may move** (`25b460d0`). When a button leaves the cluster (Use gives way to ATTACK, or the other way), it fades out in place (160 ms) before the slots close up, so nothing slides across the thumb. Tested in `button-fade-place.test.ts`.
+3. **Use is quiet with a foe in reach; a use label is two lines at most** (`18507e71`). With a hostile within 3 m, or one winding up or striking within 6 m, Use rests: no FEED and no fire label, whatever the fire's fuel. A downed player in reach (REVIVE) still wins. A long use name keeps to two lines, with the place falling back to a short form. Tested in `fight-close-use.test.ts` and `touch-layout` tests. (Ranges 3 m and 6 m, as the supervisor accepted.)
+4. **Your own pack stays on Use with a foe close, like a revive** (`01343410`). Picking your pack back up is never held back by a fight. Tested in `fight-close-use.test.ts`.
+
+What this changes in the pictures:
+
+- **`25-fight-fire-dying-*`** now shows the fight by a dying fire (110 s of fuel) with the duelist inside 3 m: **Use rests** (plain "Use", no FEED), ATTACK up, the sparring teen still standing. It used to show FEED lit beside ATTACK.
+- **`25-fight-fire-dying-revive-wins-*`** is unchanged in meaning: once the teen is down beside the player, REVIVE wins even with the foe close.
+- **`25-fight-fire-burns-well-*` is retired** (all four) and its frames are removed. Under cure 3, Use rests with a foe in reach whatever the fuel, so it would show the same as `25-fight-fire-dying-*`.
+- `17-guide-fiber-arrived` shows cure 1 (the reeds keep their tag up close). `20` shows USE quiet beside a fist ATTACK.
+- `15-fight-by-fire-*` shows REVIVE lit with a foe close, the rule cure 4 follows for your own pack.
+
+Checks on `01343410`: client unit suite 2158 passed, lint and typecheck clean, and the seven related e2e specs (`fight-use`, `use-name`, `use-name-player`, `use-name-armed-sideways`, `touch-controls`, `downed-marker`, `edge-marker-clear`) 14/14, both ways.
+
+## The supervisor's 10:06Z and 10:17Z points: every frame shot anew, the downed teen's fade kept, the tag-card spec
+
+**Heads.** Every frame in this folder comes from one head, `01343410` (build b28), the last of the four commits below. Each was shot anew on it (DPR 3, held clock, counter off) and opened at full size before it went in. No frame in the set is older than the code. (The subfolders `fixes/`, `markers/` and `ring/` are not the set: they are before-and-after records of earlier fixes, each on the head its section names.)
+
+**New sideways:** `16-guide-equip`, `18-guide-stick-back` and `19-guide-stick-edge`. The walk through the guide's steps used to turn on the spot when Search was not lit at once and never came back. It now waits up to 8 s for Search where the player starts and walks only if it does not come. **Still not in the set sideways: `17-guide-fiber` and `17-guide-fiber-arrived`.** The upright pair shows the step, and the placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`.
+
+**The Light button was one press behind (`c184d394`).** The whole e2e run before this push had one red: `light-on.spec` (3 of 3 alone; green on 12-28). The sim switched the light on at the tap, but the button kept its old look until the next touch, because it read the light only when the touch overlay redrew, and that is at the touch, before the sim has switched. So at dusk and night LIGHT was drawn unlit with the beam on (the old `05`, `06` and `14` frames). Now the button follows each change of the drawn light. The night scene's script no longer taps Light (it starts on at night), so `14` shows the light on, as its step says. Tested in `light-shown.test.ts` (fails on the old code), `light-on.spec` 3/3 and `flashlight-follows-sim.spec` 3/3.
+
+**`06-fire-out-embers` is out of the set, both ways.** Its old frames showed LIGHT unlit with the light on, so they are removed. Two reshoots on `c184d394` never caught the embers line: at DPR 3 the page loads and steps back more slowly than the embers' short glow (one run waited until day). The state is covered by the guide's tests, and `06-fire-out-cold` shows the fire out at night.
+
+**Known: by day the downed teen reads a little pale.** At the 0.88 fade floor, a revivable downed `TEEN` lets some of the bright leaf litter show through by day (`25-fight-fire-dying-revive-wins-*`). At night it reads solid (`15-fight-by-fire-*`). The supervisor allowed one try (10:06Z): firm up the body's own shading at that floor, only for the downed teen, with no rim, outline or glow. I compared four builds on `25` revive-wins and `15` upright: the current fade, the shading 16% darker, 26% darker, and a solid body for reference. At night all four look the same. By day the paleness is the litter showing through, and darker shading does not remove it while the fade stays. It was not a clear win, so the change was reverted. The fade and its test are unchanged (bible 8 keeps the fade).
+
+**The tag-card spec (`d962c85f`).** Since `c1f2cd2c`, Use names the thing the player faces, so a spec that drops the battery while facing the camp fire reads the fire, not the battery. The spec now backs away from the fire before the drop (the stick pulled back for 3 s). The limit in the check is unchanged. Checked by hand on the playable-12 build, with the battery dropped beside the fire, at fire fuel 60 and 10:
+
+- facing the fire, Use reads Feed;
+- turned about 180°, it reads "Pick up Flashlight battery ×5", and the pick-up works.
+
 ## The supervisor's 22:20Z decisions and 21:31Z / 22:46Z answers: the fire in a fight, down alone or with a team, the disc below its thing, the name past REVIVE's reach
 
-**Heads.** Code is at `2e5cbf8c`. The machine was loaded and walks overshot, so a scene was shot again only where its code changed or its frame came out wrong. Each frame below is named with the head it was shot on (DPR 3, held clock, the counter off). The code between the heads only moves a marker or its label where it would overlap a card or a control or run off the screen (`a962d52d`, `a2cb4dac`, `31c45644`, `e31118b1`, `2e5cbf8c`), sets the woke card low sideways (`16f62a50`), and adds the own-pack guide line (`729bb979`, shown only while the player's own pack is out, which no frame below on an older head has). Every frame left on an older head was checked: none has an edge label, or a marker on or near a card or that row, so none can differ.
+**`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the four `25-*` frames.
 
-- **`2e5cbf8c`** (build b18, final): `07` and `08` both ways (`08` sideways shows the woke card low), `10-fight-attack` both ways, `12-edge-marker-*`, `20` both ways, `27-*` (all four).
-- **`31c45644`** (b16): `16-guide-equip-upright`, `18-guide-stick-back-upright` and `06-fire-out-cold-sideways`.
-- **`a2cb4dac`** (b15): `05` both ways, `06-fire-out-cold-upright`, `11-pack-take-approach` both ways, `11-pack-take-sideways`, `21` both ways, `26` both ways.
-- **`a962d52d`** (b14): `25-*` (all six) and `11-pack-take-upright`.
-- **`5a56692d`** (b13): `01`, `02`, `10-fight-attack-clear`, `14-night-guide`, `15-fight-by-fire` and `24` (all both ways), plus `06-fire-out-embers-upright`, `17-guide-fiber-upright`, `17-guide-fiber-arrived-upright` and `19-guide-stick-edge-upright`.
+**`04-fire-tag-feed-armed` is retired** and its old frames are removed (an older look and an older guide). The guide teaches feeding the fire only after its earlier steps, which that scene (standing at the fire) never reaches. The fire is shown by `05` (dying), `06` (out) and `25-*` (in a fight).
 
-**Not in this set, sideways: `16`, `18`, `19`, `17-guide-fiber` and `06-fire-out-embers`.** The script that walks the guide's steps does not reach them sideways. It shoots too late, after the guide has moved on to the night line, in three runs. The embers line (2 s of fuel) never came up sideways in two runs. The upright frames show the same steps; their placement sideways is covered by `marker-in-view-pinned.test.ts` and `edge-disc-never-on-control.test.ts`. **`23-longest-stem` is retired:** no stem longer than about 200 px came up in two runs of its search, and `26-thing-under-top-cards-sideways` shows that one.
-
-**`15-fight-fire-behind` is retired** and its old frames are removed: they showed the old rule. The scene waited for FEED in a fight with a fire burning well. Under decision 1, Use rests then, so FEED never comes (the script waited until the player was killed). The fire in a fight is now shown by the six `25-*` frames, in its three states.
-
-**`04-fire-tag-feed-armed` is retired** and its old frames are removed (an older look and an older guide). The guide teaches feeding the fire only after its earlier steps, which that scene (standing at the fire) never reaches. The fire is shown by `05` (dying), `06` (out) and `25-*` (FEED armed, in a fight).
-
-**`22-camp-fire-armed` is retired** (all four) and its frames are removed. Nothing in them was armed any more: since decision 1 Use rests by a fire that burns well, so there was no ring, no FEED and no tag, and the fire hung off the corner. Being armed by the fire is shown by `25-fight-fire-dying-*` (FEED lit beside ATTACK) and the fire's own states by `05` and `06`.
+**`22-camp-fire-armed` is retired** (all four) and its frames are removed. Nothing in them was armed any more: since decision 1 Use rests by a fire that burns well, so there was no ring, no FEED and no tag, and the fire hung off the corner. Being armed by the fire is shown by `25-fight-fire-dying-*` (since cure 3: Use resting beside ATTACK, the foe in reach) and the fire's own states by `05` and `06`.
 
 **12-bottom** is not in the set. Since #397 rule 1, a thing behind the camera takes the side edge its arrow points out of, so no marker reaches the bottom edge. The 12-bottom script found none in two runs, and the earlier set had no such frame either.
 
@@ -28,7 +115,7 @@
   - Use reads FEED only while the fire is dying (at most `FIRE_LOW_SECONDS`, 120 s of fuel) and LIGHT only while it is out. It is idle while the fire burns well.
   - A revive in reach wins over both.
   - Tested in `fight-quiet.test.ts` (the four cases plus the revive).
-  - Frames: `25-fight-fire-dying-*` (FEED, ATTACK up, the duelist's blows landing), `25-fight-fire-dying-revive-wins-*` (the sparring teen down beside the player: REVIVE) and `25-fight-fire-burns-well-*` (300 s of fuel: Use idle).
+  - Frames: `25-fight-fire-dying-*` and `25-fight-fire-dying-revive-wins-*`. Since cure 3 (above) the dying frame shows Use resting, as the duelist is inside 3 m; `25-fight-fire-burns-well-*` is retired.
 - **Down alone and with a team.**
   - Alone means single player, or every connected player down. There is no stick and no LIGHT, and the card says what happens at 0:00 (`07-going-down-*`).
   - With a teammate who can come, the stick stays ("Crawl toward your teammate.") and LIGHT stays (`24-down-with-team-*`).
@@ -320,6 +407,8 @@ Conflicts in the join, resolved by hand: `GameHud.tsx` (#397's HUD with #409's e
 - Every picture was opened and checked before it was sent.
 
 ## The frames, and the remarks they answer
+
+_This table is the record of an earlier round. It describes the frames as they were then. The frames in this folder now are the ones listed at the top, and their details (health, clock, distances, which markers are up) differ._
 
 Remarks, by who made them:
 

@@ -489,6 +489,16 @@ describe('Use and Attack swap slots safely (#296 round 3)', () => {
     const glyphs = ['interact', 'feed', 'gather', 'strip'].map((n) => CARVED[n as never]);
     expect(new Set(glyphs).size).toBe(4);
   });
+
+  it("CHOP shows an axe, by the node's tool kind (#397 blind review of 8bf8fb88, should 6)", () => {
+    expect(useIcon('RESOURCE_NODE', 'LOG', 'CHOPPING')).toBe('chop');
+    // A node worked by hand (an axe only speeds up the deadfall: its verb is Gather), or with
+    // another tool, keeps its glyph.
+    expect(useIcon('RESOURCE_NODE', 'WOOD_PILE')).toBe('gather');
+    expect(useIcon('RESOURCE_NODE', 'STONE_PILE', 'PRYING')).toBe('gather');
+    expect(useIcon('RESOURCE_NODE', 'FIBER_PATCH')).toBe('strip');
+    expect(CARVED.chop).not.toBe(CARVED.gather);
+  });
 });
 
 describe('BLOCK shows near a foe or one coming for the player (#296 round 3)', () => {

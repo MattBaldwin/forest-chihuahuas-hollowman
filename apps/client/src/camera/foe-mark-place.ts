@@ -88,3 +88,67 @@ export function foeHeadCovered(
   const b = player.body;
   return head.x >= b.left && head.x <= b.right && head.y >= b.top && head.y <= b.bottom;
 }
+
+/** The diamond's drawn half-height, px (14 px turned 45 degrees and scaled 1.3: `.foeMark`). */
+export const DIAMOND_TIP = 13;
+/**
+ * How far over the player's outline a lifted diamond's tip stands, px. No stem fills the gap (#397
+ * blind review of 6b8eaa8b, point 5: no stem may end on the player).
+ */
+export const LIFT_CLEAR = 14;
+/** Hysteresis: a lifted diamond comes down only once the head is this far clear, px. */
+export const LIFT_EXIT = 8;
+/** The lift eases to its new height over about this long, s (no hop). */
+export const LIFT_EASE_S = 0.15;
+
+/** The top of the player's drawn outline at screen x (hair included), or null if x misses it. */
+export function outlineTopAt(x: number, player: PlayerShape): number | null {
+  const h = player.head;
+  const dx = Math.abs(x - h.x);
+  const tops: number[] = [];
+  if (dx < h.r) tops.push(h.y - Math.sqrt(h.r * h.r - dx * dx));
+  if (x >= player.body.left && x <= player.body.right) tops.push(player.body.top);
+  return tops.length > 0 ? Math.min(...tops) : null;
+}
+
+/** Whether the head lies within the player's shape grown by `pad` px. */
+function within(head: { x: number; y: number }, p: PlayerShape, pad: number): boolean {
+  const h = p.head;
+  if (Math.hypot(head.x - h.x, head.y - h.y) <= h.r + pad) return true;
+  const b = p.body;
+  return (
+    head.x >= b.left - pad &&
+    head.x <= b.right + pad &&
+    head.y >= b.top - pad &&
+    head.y <= b.bottom + pad
+  );
+}
+
+/**
+ * #397 G (the supervisor): with the foe's head covered by the player's own figure (sideways, the
+ * foe straight behind them), the diamond stays at the foe's own x and is lifted only until its tip
+ * clears the player's outline by `LIFT_CLEAR`, so it never reads as a mark on the player. No stem
+ * (blind review of 6b8eaa8b, point 5: a stem down from it ended on the player). Not covered: as before (no lift). `wasLifted` gives hysteresis:
+ * once lifted, it stays so until the head is `LIFT_EXIT` px clear of the outline.
+ * Returns the lift wanted, px upward from the mark's own place (0: none).
+ */
+export function coveredLift(
+  head: { x: number; y: number },
+  markY: number,
+  player: PlayerShape | null,
+  wasLifted: boolean,
+): { lifted: boolean; lift: number } {
+  if (!player) return { lifted: false, lift: 0 };
+  const lifted = wasLifted ? within(head, player, LIFT_EXIT) : foeHeadCovered(head, player);
+  if (!lifted) return { lifted: false, lift: 0 };
+  const top = outlineTopAt(head.x, player) ?? player.head.y - player.head.r;
+  const y = top - LIFT_CLEAR - DIAMOND_TIP;
+  return { lifted: true, lift: Math.max(0, markY - y) };
+}
+
+/** One frame of the lift's ease toward `target` (an exponential reaching ~95 % in `LIFT_EASE_S`). */
+export function easeLift(current: number, target: number, dtS: number): number {
+  const k = 1 - Math.exp((-3 * Math.max(0, dtS)) / LIFT_EASE_S);
+  const next = current + (target - current) * k;
+  return Math.abs(next - target) < 0.25 ? target : next;
+}

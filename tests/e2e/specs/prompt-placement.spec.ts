@@ -26,6 +26,8 @@ type PromptWindow = {
   __FCH_PROMPT_TARGET__: () => Rect | null;
   __FCH_TAG_INPUT__: () => {
     layout: { ring: { x: number; y: number; rx?: number; ry?: number } | null };
+    keepOff?: Rect | null;
+    toRing?: boolean;
   } | null;
 };
 
@@ -75,7 +77,17 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
     b.right <= a.left + slack ||
     a.bottom <= b.top + slack ||
     b.bottom <= a.top + slack;
-  expect(apart(p, t, 2), `the prompt clears ${what}`).toBe(true);
+  // It clears the part of the thing it keeps off (#397 blind review of 6b8eaa8b, point 4: a
+  // thing whose tag points into its ring keeps it off only what stands below the ring's line; a
+  // pile's stick tips may lie under it). Measured against the whole drawn box too, for the notes.
+  const keepOff = await page.evaluate(
+    () => (window as unknown as PromptWindow).__FCH_TAG_INPUT__()?.keepOff ?? null,
+  );
+  note(
+    `${what}: keep-off ${JSON.stringify(keepOff)}, whole box clear ${apart(p, t, 2)}, over it by ${Math.max(0, p.bottom - t.top).toFixed(1)} px`,
+  );
+  expect(keepOff, 'the keep-off box').not.toBeNull();
+  expect(apart(p, keepOff!, 2), `the prompt clears ${what}`).toBe(true);
   // Tied to it (#296 rounds 3 and 4): 12 to 20 px above its drawn top, or, moved aside to stay
   // clear of the crosshair, the player or the controls, right beside or below it; always with
   // the short tail, never a long pointer.
@@ -96,7 +108,18 @@ async function expectPromptClear(page: Page, what: string): Promise<void> {
       bottom: ring.y + ring.ry,
     };
     expect(apart(p, ringBox, 0.5), `the tag is off ${what}'s ring`).toBe(true);
-    if (p.bottom <= ringBox.top + 0.5) {
+    const toRing = await page.evaluate(
+      () => (window as unknown as PromptWindow).__FCH_TAG_INPUT__()?.toRing ?? false,
+    );
+    if (toRing && p.bottom <= ringBox.top + 0.5) {
+      // #397 blind review of 6b8eaa8b, points 4 and 6: a thing lying flat, or no higher than its
+      // ring's line, has its tag's tail tip end 8/3 to 10/3 px outside the ring's line: the tag's
+      // bottom the tail's reach (6) and that over the line, or lower where it slid along the arc.
+      note(`${what}: tag into the ring, ${(ringBox.top - p.bottom).toFixed(1)} px over its top`);
+      expect(ringBox.top - p.bottom, `the tag's tip ends at ${what}'s ring`).toBeLessThanOrEqual(
+        6 + 10 / 3 + 1,
+      );
+    } else if (p.bottom <= ringBox.top + 0.5) {
       const topOf = Math.min(t.top, ringBox.top - 6);
       expect(topOf - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeGreaterThanOrEqual(11);
       expect(topOf - p.bottom, `the tag sits 12 to 20 px above ${what}`).toBeLessThanOrEqual(21);

@@ -149,3 +149,35 @@ export function setPlayerBox(
 export function playerBox(): { left: number; top: number; right: number; bottom: number } | null {
   return player;
 }
+
+/**
+ * The screen box of the ring round the thing Use names, while it is drawn (#397 review F, 11
+ * upright: "Your pack" lay on the ring, and the stick's resting ring across the pack). The name
+ * beside Use keeps off it, and the resting stick ring fades where it lies on it. Per frame.
+ */
+let namedRing: { left: number; top: number; right: number; bottom: number } | null = null;
+
+export function setNamedRingBox(
+  box: { left: number; top: number; right: number; bottom: number } | null,
+): void {
+  namedRing = box ? { left: box.left, top: box.top, right: box.right, bottom: box.bottom } : null;
+}
+
+export function namedRingBox(): {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+} | null {
+  return namedRing;
+}
+
+/** Whether a circle (centre, radius) touches a box. */
+export function circleOnBox(
+  c: { x: number; y: number; r: number },
+  b: { left: number; top: number; right: number; bottom: number },
+): boolean {
+  const x = Math.max(b.left, Math.min(c.x, b.right));
+  const y = Math.max(b.top, Math.min(c.y, b.bottom));
+  return Math.hypot(c.x - x, c.y - y) < c.r;
+}

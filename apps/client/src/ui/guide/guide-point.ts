@@ -5,7 +5,7 @@ import { gameContent } from '../../content';
 import {
   CONTAINER_GROUND_RADIUS,
   CONTAINER_HEIGHT,
-  FIRE_HEIGHT,
+  FIRE_FLAME_TOP,
   nodeHeight,
 } from '../../scenes/gathering/target-heights';
 import { gameStore } from '../../state/game-store';
@@ -198,7 +198,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
           y: site.y,
           z: site.z,
           name: resolveText(def.name),
-          top: nodeHeight(site.size),
+          top: nodeHeight(site.size, def.form),
           ground: site.size / 2,
         }
       : null;
@@ -230,7 +230,7 @@ function target(p: GuidePoint, x: number, z: number, y: number): Target | null {
     y: fy ?? y,
     z: campfire.z,
     name: FIRE_NAME,
-    top: FIRE_HEIGHT,
+    top: FIRE_FLAME_TOP,
     ground: fireGround,
   };
 }

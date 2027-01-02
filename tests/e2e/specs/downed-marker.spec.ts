@@ -30,6 +30,8 @@ interface Frame {
   ground: boolean;
   /** Which of the two the marker chose (`ring` or `outline`; empty off the ground form). */
   look: string;
+  /** Use's own ring drawn (#397: never for a downed teammate; the pink mark is their one mark). */
+  useRing: boolean;
   /** The disc's box, when the disc is drawn (not in the ground form). */
   disc: Rect | null;
   edge: boolean;
@@ -68,7 +70,11 @@ async function frames(page: Page, count = 60) {
           // body's outline is lit instead (#296 round 12 review).
           const combat = (
             window as unknown as {
-              __FCH_COMBAT__: { downedRings(): number[]; downedOutlines(): number[] };
+              __FCH_COMBAT__: {
+                downedRings(): number[];
+                downedOutlines(): number[];
+                useRing(): boolean;
+              };
             }
           ).__FCH_COMBAT__;
           const drawn = combat.downedRings().length + combat.downedOutlines().length;
@@ -78,6 +84,7 @@ async function frames(page: Page, count = 60) {
             mode: marker?.dataset.mode ?? '',
             ground: drawn > 0,
             look: marker?.dataset.ground ?? '',
+            useRing: combat.useRing(),
             disc: badge && visible ? box(badge.getBoundingClientRect()) : null,
             edge: marker?.dataset.edge === 'true',
             stem: stem ? stem.getBoundingClientRect().height : 0,
@@ -183,6 +190,9 @@ for (const [name, device] of [
             if (f.look === 'outline') outlines++;
             expect(f.ground, `turn ${turn}, frame ${i}: the ground ring or outline`).toBe(true);
             expect(f.disc, `turn ${turn}, frame ${i}: no disc`).toBeNull();
+            // One mark for a downed teammate (#397 review of the e9d2993c set): the pink ring or
+            // outline, never Use's own ring as well (orange inside pink, or drawn across the body).
+            expect(f.useRing, `turn ${turn}, frame ${i}: no Use ring round the body`).toBe(false);
             continue;
           }
           expect(f.ground, `turn ${turn}, frame ${i}: no ground ring off it`).toBe(false);
@@ -246,6 +256,228 @@ for (const [name, device] of [
     }
   });
 
+  // #397 blind review of 6b8eaa8b, point 1: the teen is drawn at 0.88 and the pink ring behind
+  // them shone through. Their torso looks the same with the ring drawn and hidden, at every step
+  // of the turn.
+  // In two halves of the turn (#397 gate: five shots a spot, 24 spots upright, came to 220-238 s
+  // in one test, at the edge of its 240 s). Each half turns the same way from the start; the
+  // second shoots only from turn 5, so together they take every shot and check the one test took.
+  for (const [half, first, last] of [
+    ['turns 0-4', 0, 4],
+    ['turns 5-8', 5, 8],
+  ] as const)
+    test(`${name}: the pink ring never shows through the downed body (${half})`, async ({
+      browser,
+    }) => {
+      test.setTimeout(240_000);
+      const { defaultBrowserType: _b, ...dev } = device;
+      const context = await browser.newContext({ ...dev });
+      const page = await context.newPage();
+      try {
+        await page.goto('/?kit=1&spar=1');
+        await acceptContentWarning(page);
+        await page.getByTestId('menu-single-player').tap();
+        await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+        await expect(
+          page.locator('[data-testid="status-markers"] [data-layout="ring"]').first(),
+        ).toBeAttached({ timeout: 90_000 });
+        const vp = page.viewportSize()!;
+        const cdp = await context.newCDPSession(page);
+        const y = Math.round(vp.height * 0.42);
+        const x0 = Math.round(vp.width * 0.45);
+        const stroke = Math.round(vp.width * 0.25);
+        let checked = 0;
+        for (let turn = 0; turn <= last; turn++) {
+          if (turn > 0) {
+            await touch(cdp, 'touchStart', x0, y);
+            for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', x0 + (stroke * i) / 6, y);
+            await touch(cdp, 'touchEnd', 0, 0);
+          }
+          await page.waitForTimeout(400);
+          if (turn < first) continue;
+          const [f] = await frames(page, 1);
+          if (f?.mode !== 'ground' || f.look !== 'ring') continue;
+          // Where the torso is on the screen: the chest, and halfway from the hips to it.
+          const spots = await page.evaluate(() => {
+            const w = window as unknown as {
+              __FCH__: {
+                game: {
+                  getState(): {
+                    entities: Record<string, { kind?: string; player?: { name?: string } }>;
+                    localEntityId?: number | null;
+                  };
+                };
+              };
+              __FCH_COMBAT__: {
+                downedProbe(id: number): { hips: number[] | null; chest: number[] | null } | null;
+              };
+            };
+            const s = w.__FCH__.game.getState();
+            const teen = Object.entries(s.entities).find(
+              ([id, e]) => +id !== s.localEntityId && e.kind === 'PLAYER',
+            );
+            const probe = teen ? w.__FCH_COMBAT__.downedProbe(+teen[0]) : null;
+            if (!probe?.chest || !probe.hips) return [];
+            const [cx, cy] = probe.chest as [number, number];
+            const [hx, hy] = probe.hips as [number, number];
+            return [
+              [cx, cy],
+              [(cx + hx) / 2, (cy + hy) / 2],
+              [(cx + 3 * hx) / 4, (cy + 3 * hy) / 4],
+            ];
+          });
+          // The game held still while the shots are taken: no time passes (the camera settling
+          // after the turn, the body's breath) and the fire's flicker is pinned. Left running, the
+          // first shot differed from the three after it (a pixel's red 98, 93, 94, 95: on, off, on,
+          // off), which read as the ring (#397 gate on 1f5dc754).
+          await page.evaluate(() =>
+            Object.assign(window, { __FCH_HOLD__: true, __FCH_STEADY_LIGHTS__: true }),
+          );
+          // The first shot is of a held frame: on a software renderer a frame takes longer than
+          // the waits below, and a shot of the frame before the hold differed in most pixels.
+          const drawn = () =>
+            page.evaluate(() =>
+              (window as unknown as { __FCH_FRAMES__(): number }).__FCH_FRAMES__(),
+            );
+          const from = await drawn();
+          await expect.poll(drawn, { timeout: 20_000 }).toBeGreaterThanOrEqual(from + 2);
+          // The game alone: every page element hidden but the canvas.
+          const hide = await page.addStyleTag({
+            content:
+              '* { visibility: hidden !important; } canvas { visibility: visible !important; }',
+          });
+          await page.waitForTimeout(100);
+          // Each spot with the ring drawn, then the same frame with it hidden: behind a body at
+          // 0.88 it showed as a faint pink shift (red and blue up, green not), not as pure pink.
+          // The ring held at 0 or 1 (and its arc held still) until released with null.
+          const ring = (v: number | null) =>
+            page.evaluate(async (o) => {
+              (
+                window as unknown as { __FCH_TAGS__: { downedRingOpacity(v: number | null): void } }
+              ).__FCH_TAGS__.downedRingOpacity(o);
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }, v);
+          const half = 4;
+          const shown = spots.filter(
+            ([sx, sy]) =>
+              sx! - half >= 0 &&
+              sy! - half >= 0 &&
+              sx! + half <= vp.width &&
+              sy! + half <= vp.height,
+          );
+          const clips = async () =>
+            Promise.all(
+              shown.map(async ([sx, sy]) =>
+                (
+                  await page.screenshot({
+                    clip: { x: sx! - half, y: sy! - half, width: 2 * half, height: 2 * half },
+                  })
+                ).toString('base64'),
+              ),
+            );
+          // Ring on, off, on, off: a pixel counts only where both "on" shots agree and both "off"
+          // shots agree (a swinging arm over the spot between shots is not the ring).
+          await ring(1);
+          const on = await clips();
+          await ring(0);
+          const off = await clips();
+          await ring(1);
+          const again = await clips();
+          await ring(0);
+          const offAgain = await clips();
+          // And with the body hidden: a pixel counts only where the body is drawn (a spot by the
+          // head took in the ground past it, where the ring rightly shows; #397 gate on 1f5dc754).
+          const bodyShown = (on: boolean) =>
+            page.evaluate(async (on) => {
+              const w = window as unknown as {
+                __FCH__: {
+                  game: {
+                    getState(): {
+                      entities: Record<string, { kind?: string }>;
+                      localEntityId?: number | null;
+                    };
+                  };
+                };
+                __FCH_TAGS__: { bodyShown(id: number, on: boolean): void };
+              };
+              const s = w.__FCH__.game.getState();
+              for (const [id, e] of Object.entries(s.entities))
+                if (+id !== s.localEntityId && e.kind === 'PLAYER')
+                  w.__FCH_TAGS__.bodyShown(+id, on);
+              await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            }, on);
+          await bodyShown(false);
+          const bare = await clips();
+          await bodyShown(true);
+          await ring(null);
+          for (const [k, [sx, sy]] of shown.entries()) {
+            const shift = await page.evaluate(
+              async ([a, b, c2, d2, e2]) => {
+                const read = async (b64: string) => {
+                  const img = new Image();
+                  img.src = `data:image/png;base64,${b64}`;
+                  await img.decode();
+                  const c = document.createElement('canvas');
+                  c.width = img.width;
+                  c.height = img.height;
+                  const g = c.getContext('2d')!;
+                  g.drawImage(img, 0, 0);
+                  return g.getImageData(0, 0, c.width, c.height).data;
+                };
+                const [p, q, p2, q2, bareGround] = [
+                  await read(a!),
+                  await read(b!),
+                  await read(c2!),
+                  await read(d2!),
+                  await read(e2!),
+                ];
+                const same = (x: Uint8ClampedArray, y: Uint8ClampedArray, i: number) =>
+                  Math.abs(x[i]! - y[i]!) < 5 &&
+                  Math.abs(x[i + 1]! - y[i + 1]!) < 5 &&
+                  Math.abs(x[i + 2]! - y[i + 2]!) < 5;
+                let n = 0;
+                for (let i = 0; i < p.length; i += 4) {
+                  // Both "on" shots alike and both "off" shots alike: nothing moved over it.
+                  if (!same(p, p2, i) || !same(q, q2, i)) continue;
+                  // The body is drawn here: hiding it changes the pixel.
+                  if (same(q, bareGround, i)) continue;
+                  const lifted = (x: Uint8ClampedArray, y: Uint8ClampedArray) => {
+                    const dr = x[i]! - y[i]!;
+                    const dg = x[i + 1]! - y[i + 1]!;
+                    const db = x[i + 2]! - y[i + 2]!;
+                    // Toward the ring's pink (240, 116, 111): red and blue up, well over green (a
+                    // flicker of the fire's warm light lifts red and green together).
+                    // Measured (#397 blind review of 6b8eaa8b, point 1): through the 0.88 body the
+                    // ring lifted a torso pixel by up to (6, 2, 4); drawn after the body's depth,
+                    // never more than (2, 1, 1).
+                    return dr >= 4 && db >= 2 && dr - dg >= 3;
+                  };
+                  // The ring shows steadily, in both pairs: one shot alone lifted a pixel by 4 once
+                  // while the ring stayed on (#397 gate on 1f5dc754).
+                  if (lifted(p, q) && lifted(p2, q2)) n++;
+                }
+                return n;
+              },
+              [on[k], off[k], again[k], offAgain[k], bare[k]] as const,
+            );
+            checked++;
+            expect(
+              shift,
+              `turn ${turn}: the ring shows through the torso at ${sx!.toFixed(0)},${sy!.toFixed(0)}`,
+            ).toBe(0);
+          }
+          await hide.evaluate((el) => (el as Element).remove());
+          await page.evaluate(() =>
+            Object.assign(window, { __FCH_HOLD__: false, __FCH_STEADY_LIGHTS__: false }),
+          );
+        }
+        note(`${name} (${half}): ${checked} torso spots checked`);
+        expect(checked, 'the torso was checked with the ring drawn').toBeGreaterThan(2);
+      } finally {
+        await context.close();
+      }
+    });
+
   // Round 12 blind review: sideways at 7 m the stem's foot stood on empty ground, moved aside off
   // the local player whose body hid the teammate's. A foot is only ever drawn on the body.
   test(`${name}: walking away, the stem's foot is always on the teammate's body`, async ({
@@ -255,6 +487,18 @@ for (const [name, device] of [
     const { defaultBrowserType: _b, ...dev } = device;
     const context = await browser.newContext({ ...dev });
     const page = await context.newPage();
+    // #397 gate: twice, inside the whole suite only, the player never moved. What the page saw
+    // (focus lost, a pointer cancelled) is kept, so a failure says why.
+    await page.addInitScript(() => {
+      const log: string[] = [];
+      (window as unknown as { __walkEvents: string[] }).__walkEvents = log;
+      for (const type of ['blur', 'focus', 'pointerdown', 'pointerup', 'pointercancel'])
+        window.addEventListener(
+          type,
+          () => log.push(`${type}@${Math.round(performance.now())}`),
+          true,
+        );
+    });
     try {
       await page.goto('/?kit=1&spar=1');
       await acceptContentWarning(page);
@@ -267,6 +511,15 @@ for (const [name, device] of [
       const sy = stick.y + stick.height / 2;
       // Back away from the teen (the stick pulled down, and a little left so the body, drawn
       // straight ahead, is not hidden behind the player: #397 point A), the camera behind.
+      const under = await page.evaluate(
+        ([x, y]) => {
+          const el = document.elementFromPoint(x, y) as HTMLElement | null;
+          const named = el?.closest<HTMLElement>('[data-testid],[data-touch-button]');
+          const tag = named?.dataset.testid ?? named?.dataset.touchButton ?? 'nothing named';
+          return `${tag} (${el?.tagName.toLowerCase() ?? 'none'}) at ${Math.round(performance.now())}`;
+        },
+        [sx, sy] as const,
+      );
       await cdp.send('Input.dispatchTouchEvent', {
         type: 'touchStart',
         touchPoints: [{ x: sx, y: sy, id: 1 }],
@@ -277,6 +530,13 @@ for (const [name, device] of [
           touchPoints: [{ x: sx - (11 * i) / 6, y: sy + (22 * i) / 6, id: 1 }],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
+      const walk = {
+        first: null as number | null,
+        last: -1,
+        localDown: false,
+        stickActive: 0,
+        frames: 0,
+      };
       // #397, the supervisor: a stem over 150 px reads as a line across the picture. Each stem
       // drawn is counted by its length: up to 150 px, the ordinary case; up to 300 only where no
       // nearer spot is clear; longer, never.
@@ -340,8 +600,19 @@ for (const [name, device] of [
               );
             })(),
             stem: r ? r.height : 0,
+            localDown: !!s.entities[s.localEntityId]?.player?.downed,
+            stickActive:
+              document.querySelector<HTMLElement>('[data-testid="touch-stick"] [data-active]')
+                ?.dataset.active === 'true' ||
+              document.querySelector<HTMLElement>('[data-testid="touch-stick"]')?.dataset.active ===
+                'true',
           };
         });
+        walk.first ??= f.metres;
+        walk.last = f.metres;
+        walk.localDown ||= f.localDown;
+        if (f.stickActive) walk.stickActive++;
+        walk.frames++;
         if (f.metres >= 7) seen.far++;
         if (f.mode === 'edge') {
           // #397 forms: where no pin spot over the body is clear (hidden behind the player,
@@ -376,6 +647,14 @@ for (const [name, device] of [
         if (seen.far > 10) break;
         await page.waitForTimeout(50);
       }
+      const events = await page.evaluate(() =>
+        (window as unknown as { __walkEvents: string[] }).__walkEvents.slice(-12).join(' '),
+      );
+      note(
+        `${name}: walked ${walk.first?.toFixed(1)} → ${walk.last.toFixed(1)} m in ${walk.frames} frames; ` +
+          `stick held in ${walk.stickActive}; local player down: ${walk.localDown}; ` +
+          `under the press: ${under}; page events: ${events}`,
+      );
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
       note(
         `${name}: ${seen.foot} feet on the body (at most ${worst.toFixed(1)} px off hips to chest), ${seen.behind} beside the player`,

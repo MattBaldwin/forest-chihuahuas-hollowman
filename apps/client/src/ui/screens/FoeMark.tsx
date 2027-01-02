@@ -31,15 +31,17 @@ export function FoeMark({ armed }: { armed: boolean }) {
     };
   }, []);
   return (
-    <div
-      ref={ref}
-      data-testid="foe-mark"
-      className={styles.foeMark}
-      data-armed={armed ? 'true' : 'false'}
-      data-shown="false"
-      data-covered="false"
-      aria-hidden="true"
-    />
+    <>
+      <div
+        ref={ref}
+        data-testid="foe-mark"
+        className={styles.foeMark}
+        data-armed={armed ? 'true' : 'false'}
+        data-shown="false"
+        data-covered="false"
+        aria-hidden="true"
+      />
+    </>
   );
 }
 
