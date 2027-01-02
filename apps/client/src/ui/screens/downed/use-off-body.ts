@@ -7,6 +7,9 @@ import { offBody, type Frame, type OffBodySpot } from './off-body';
 /** Fainter than this, a button or card is not in the way (the buttons fading out as they go down). */
 const FAINT = 0.2;
 
+/** From this opacity on, the card is seen and holds its place (the arrival has ended). */
+const SHOWN = 0.999;
+
 /** The HUD's margin inside the safe area, CSS px (`--space-3`). */
 const MARGIN = 12;
 
@@ -56,8 +59,11 @@ export function useOffBody(ref: RefObject<HTMLElement | null>): void {
       const upright = window.innerHeight > window.innerWidth;
       const body = ownBodyOnScreen();
       const others = obstacles(el, FAINT);
-      // Seen once it shows at all (the down card waits unseen for the fall, `useLying`).
-      const seen = Number(getComputedStyle(el).opacity) > 0.05;
+      // Held only once fully shown. Through its arrival (the down card waits unseen for the fall,
+      // `useLying`, then fades in) it is placed afresh each frame: its own place can still be
+      // settling then, lifted over controls that are still fading out, and a spot chosen to keep
+      // off that passing place would be kept for the whole count (build 16, up-2).
+      const seen = Number(getComputedStyle(el).opacity) >= SHOWN;
       const spot = offBody(own, body, others, cardFrame(), upright, held, seen);
       // The last choice and what it went by, for checks and stills (not read by the game).
       (el as HTMLElement & { offBodyWhy?: unknown }).offBodyWhy = { own, body, others, spot };
