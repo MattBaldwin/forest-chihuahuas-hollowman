@@ -16,7 +16,7 @@ import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
 import { GoingOver } from './going-over';
 import { Leaping } from './leaping';
-import { blowOn, ducks, fallen, fights, felled, strikes } from './fighting';
+import { blowOn, ducks, fallen, fights, felled, strikes, twisted } from './fighting';
 import { Lying, type LyingArm } from './lying';
 import { underfoot as terrain } from './footing';
 import { standingHeight } from '../../characters/standing-height';
@@ -164,6 +164,16 @@ const TAIL = { back: 0.9, fore: 0.3, slack: 0.16, wider: 0.12, steps: 0.25 };
 const SWAYS = 0.09;
 /** Two calves in their trousers touch at about this, from middle to middle (metres). */
 const BRUSH = 0.145;
+/**
+ * A chest turned by a blow takes the arm with the light along: by so much of its turn about the spine
+ * (bent back as well, the shoulders swing further round than that), and so soon after it (1/s).
+ */
+const GOES_ALONG = 1.6;
+/** ... and by less when the chest comes round towards it: then there is nothing to go out of the way of. */
+const COMES_ALONG = 0.4;
+const ALONG = 24;
+/** Meanwhile its elbow goes out round the chest no faster than this (radians a second). */
+const WIDENS = 3;
 /** From here on one gives way to the other. */
 const NEARS = 0.2;
 /** What is left of the lift of a step straight on, taken down in a crouch: as high as others, it hopped. */
@@ -504,6 +514,11 @@ export class Carriage extends Bone {
     // (Here, and not where it moves by itself: after a blow had turned it round the arm with the light
     // went from stretched out to tucked in, in the picture in which that was over.)
     this.wide *= passed > 0.25 ? 0 : Math.exp(-9 * dt);
+    if (passed > 0.25) this.follow.set(0);
+    const turned = twisted(model);
+    const out = this.carries[0]?.has === turned > 0;
+    this.follow.to((out ? GOES_ALONG : COMES_ALONG) * turned, dt);
+    this.widest = Math.abs(turned) > 0.02 ? this.wide + WIDENS * dt : Infinity;
     const eased =
       this.fight +
       MathUtils.clamp(own - this.fight, -dt / (this.still > 0 ? 0.45 : 0.22), dt / 0.09);
@@ -1269,12 +1284,22 @@ export class Carriage extends Bone {
   }
 
   private wide = 0;
+  /** How far out that may be in this picture. */
+  private widest = Infinity;
+  /**
+   * How far round the arm with the light goes with a chest that a blow turns, a picture or two after
+   * it: it stayed pointing ahead, and was flung out straight to the side as the chest went from under it.
+   */
+  private readonly follow = new Spring(ALONG, 1);
+  get follows(): number {
+    return this.follow.at;
+  }
   /**
    * How far behind the shoulders are, for the arm that goes out round them: out at once, but back in
    * no faster than an arm, though a turn on the move ends between two frames.
    */
   widens(trails: number): number {
-    return (this.wide = Math.max(this.wide, trails));
+    return (this.wide = Math.max(this.wide, Math.min(this.widest, trails)));
   }
 
   get scurries(): boolean {

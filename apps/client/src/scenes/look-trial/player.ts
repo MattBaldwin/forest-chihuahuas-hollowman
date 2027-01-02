@@ -431,7 +431,9 @@ class FistSkeleton extends Skeleton {
     const line = at('UpperArmL', arm.across).sub(at('UpperArmR', arm.from));
     const e = this.carriage()!.parent!.matrixWorld.elements;
     // The line from the right shoulder to the left, against the model's own.
-    const right = Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
+    const turned = Math.atan2(line.x * e[8]! + line.z * e[10]!, line.x * e[0]! + line.z * e[2]!);
+    // (Turned by a blow the arm goes along, and has that much less to go round.)
+    const right = turned + this.carriage()!.follows;
     return this.carriage()!.widens(this.lit() === 'R' ? right : -right);
   }
 

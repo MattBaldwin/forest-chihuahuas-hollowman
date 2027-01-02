@@ -11,6 +11,8 @@ const DAMPING = 0.55;
 /** Bones from the waist up: share of the bend, and how far behind the one below each follows (s). */
 const SHARE = [0.22, 0.22, 0.2, 0.16, 0.3];
 const LAG = [0, 0.012, 0.012, 0.02, 0.016];
+/** The first so many of them carry the shoulders. */
+const CHEST = 3;
 /** The furthest it bends at full strength (rad). */
 const BEND = 1;
 /** The speed that sends the spring that far: an undisturbed swing out reaches this share of it. */
@@ -106,6 +108,13 @@ export class HitJolt {
 
   get active(): boolean {
     return this.moving;
+  }
+
+  /** How far round to its left the blow has the chest turned now (rad). */
+  get turned(): number {
+    let sum = 0;
+    for (let i = 0; i < CHEST; i++) sum += this.follow[i]!.y * SHARE[i]!;
+    return sum;
   }
 
   private advance(dt: number, damping = DAMPING): void {

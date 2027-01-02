@@ -116,6 +116,8 @@ export interface PosesBody {
   poseBody(): void;
   /** How much of the arm it leaves to the hold (0 to 1, all by default): none on the ground. */
   readonly lets?: number;
+  /** How far round to its left the arm goes with a body that a blow turns (radians, 0 by default). */
+  readonly follows?: number;
   /** How bright its light may be (0 to 1, all by default): out for one struck down. */
   readonly shines?: number;
   /** Whether it is struck down: its light goes out where it was, not round with the hand. */
@@ -151,6 +153,8 @@ export class FlashlightHold {
   private readonly gripPoint = new Vector3();
   private readonly handBasisInv = new Matrix4();
   private readonly aim = new Vector3(0, 0, -1);
+  /** Where the arm points: along the aim, but for what a blow turns the body by. */
+  private readonly points = new Vector3(0, 0, -1);
   // Scratch (no per-frame allocation).
   private readonly s = new Vector3();
   private readonly e = new Vector3();
@@ -402,12 +406,14 @@ export class FlashlightHold {
     const lets = this.poses?.lets ?? 1;
     const w = this.weight * (1 - HOLD_TUNING.loose * this.loose) * lets;
     if (w > 1e-3) {
-      this.pose(upper, fore, hand, facingYaw, w);
+      const follows = this.poses?.follows ?? 0;
+      this.points.copy(this.aim).applyAxisAngle(Y, follows);
+      this.pose(upper, fore, hand, facingYaw + follows, w);
       // The arm only gets the barrel close to the aim; turn the flashlight in the fist the last
       // few degrees, so the lens, the beam and the light all point exactly along it.
       root.updateMatrixWorld();
       const has = this.v1.setFromMatrixColumn(root.matrixWorld, 1).normalize();
-      const to = this.v3.copy(has).lerp(this.aim, w).normalize();
+      const to = this.v3.copy(has).lerp(this.points, w).normalize();
       // About the grip point, so the barrel stays in the fist (not about the tail cap).
       const turn = this.qAnim.setFromUnitVectors(has, to);
       const pivot = hand.localToWorld(this.c.copy(this.gripPoint));
@@ -429,7 +435,7 @@ export class FlashlightHold {
 
   private pose(upper: Object3D, fore: Object3D, hand: Object3D, yaw: number, w: number): void {
     const T = HOLD_TUNING;
-    const A = this.aim;
+    const A = this.points;
     // Body-relative side (the elbow goes out from the body), aim-relative forward and pitch.
     this.right.set(Math.cos(yaw), 0, -Math.sin(yaw));
     if (this.side === 'L') this.right.negate();

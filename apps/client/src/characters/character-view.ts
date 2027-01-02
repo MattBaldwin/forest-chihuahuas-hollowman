@@ -886,6 +886,11 @@ export class CharacterView {
     return this.swinging ? 1 : 0;
   }
 
+  /** How far round to its left a blow it took has its chest now (radians). */
+  get twisted(): number {
+    return this.jolt?.turned ?? 0;
+  }
+
   /** Its blow is posed whole, from the feet up, and not a stock clip's. */
   get fromItsFeet(): boolean {
     return this.blows?.active ?? false;
