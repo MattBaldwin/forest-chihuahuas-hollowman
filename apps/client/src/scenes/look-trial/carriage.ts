@@ -14,12 +14,13 @@ import { Aside } from './aside';
 import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
 import { Leaping } from './leaping';
-import { blowOn, ducks, fallen, fights, felled } from './fighting';
+import { blowOn, ducks, fallen, fights, felled, strikes } from './fighting';
 import { Lying, type LyingArm } from './lying';
 import { underfoot as terrain } from './footing';
 import { standingHeight } from '../../characters/standing-height';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
+import { StickClear } from './stick-clear';
 import { Spring } from './spring';
 import { LANDS, Toppling } from './toppling';
 
@@ -313,6 +314,9 @@ export class Carriage extends Bone {
   carries: readonly Carry[] = [];
   /** How it stands about. */
   private ease: Ease | null = null;
+  /** What keeps the stick off its legs, and when that last did. */
+  private stick: StickClear | null = null;
+  private cleared = -1;
   /** How it jumps, and lands. */
   private leap: Leaping | null = null;
   /** How near its body the arm with the light may hang (0 to 1): standing about, and not coming round. */
@@ -370,7 +374,17 @@ export class Carriage extends Bone {
     else this.whole = own;
     if (struck < 0) this.falls = null;
     if (this.falls) this.topples(model);
-    else this.give(model, struck >= 0);
+    else {
+      const was = this.cleared;
+      this.give(model, struck >= 0);
+      this.cleared = this.now();
+      const passed = this.cleared - was;
+      // (Getting up it leans on that hand.)
+      const busy = strikes(model) || this.rises;
+      const { elements: e } = model.matrixWorld;
+      const facing = Math.atan2(e[8]!, e[10]!);
+      this.stick?.pose(facing, MathUtils.clamp(passed, 0, 0.1), was < 0 || passed > 0.5, busy);
+    }
     // Struck down: the fall begins from the pose the blow found it in.
     if (struck >= 0 && !this.falls) {
       if (!this.bones) this.find(model);
@@ -439,7 +453,9 @@ export class Carriage extends Bone {
     const passed = Math.max(0, t - this.asked);
     const dt = Math.min(passed, 0.1);
     this.asked = t;
-    const eased = this.fight + MathUtils.clamp(own - this.fight, -dt / 0.22, dt / 0.09);
+    const eased =
+      this.fight +
+      MathUtils.clamp(own - this.fight, -dt / (this.still > 0 ? 0.45 : 0.22), dt / 0.09);
     this.fight = MathUtils.clamp(eased, 0, 1);
     // (By the clock, however slow the pictures come, or it is still on its knees seconds later. Only a
     // stop, as while the camp it wakes at is put up, does not count.)
@@ -680,6 +696,10 @@ export class Carriage extends Bone {
       fresh: 1,
       hung: 0,
     }));
+    const [upper, , hand] = this.flung[1]!;
+    this.stick = new StickClear({ upper: upper!, hand: hand! }, this.feet, (held) =>
+      this.ease!.long(held),
+    );
     this.runners = this.feet.map((f) => ({
       ankle: f.ankle,
       heading: 0,

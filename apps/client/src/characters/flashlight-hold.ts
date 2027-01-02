@@ -130,6 +130,8 @@ export class FlashlightHold {
   /** 0 = arm swinging free, 1 = fully raised and aiming. */
   weight = 0;
   private loose = 0;
+  /** How fast it does (1/s). */
+  private loosens = 0;
   private side: HoldSide = 'R';
   private body: Object3D | null = null;
   private poses: PosesBody | null = null;
@@ -385,7 +387,13 @@ export class FlashlightHold {
 
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
-    this.loose += (loose - this.loose) * (1 - Math.exp(-HOLD_TUNING.looseRate * dt));
+    // (It sets off gently too: the moment a blow was over the arm swung 40 degrees in one picture.)
+    for (let left = dt; left > 1e-6; left -= 0.004) {
+      const h = Math.min(left, 0.004);
+      const rate = HOLD_TUNING.looseRate;
+      this.loosens += (rate * rate * (loose - this.loose) - 2 * rate * this.loosens) * h;
+      this.loose += this.loosens * h;
+    }
     const lets = this.poses?.lets ?? 1;
     const w = this.weight * (1 - HOLD_TUNING.loose * this.loose) * lets;
     if (w > 1e-3) {
