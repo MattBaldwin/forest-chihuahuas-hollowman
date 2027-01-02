@@ -178,7 +178,9 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
   // step is not yet done (#393).
-  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight, naming }) : false;
+  const showing = shown
+    ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight, naming })
+    : false;
   const pointing = shown && showing && !shown.done ? (shown.step.point ?? null) : null;
   // Before paint: the target's name is in the first frame of the step's words.
   useLayoutEffect(() => {
