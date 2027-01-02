@@ -10,6 +10,8 @@ interface Fighter {
   readonly swinging?: boolean;
   /** A light blow has its feet (#310): no clip tells of it. */
   readonly steps?: boolean;
+  /** How far round to its left a blow has its chest (radians). */
+  readonly twisted?: number;
 }
 
 const views = new WeakMap<Object3D, () => Fighter | null>();
@@ -31,6 +33,12 @@ export function fights(model: Object3D): number {
 export function strikes(model: Object3D): boolean {
   const root = model.parent?.parent;
   return (root ? views.get(root)?.()?.swinging : false) === true;
+}
+
+/** How far round to its left a blow on a model's character has its chest now (radians). */
+export function twisted(model: Object3D): number {
+  const root = model.parent?.parent;
+  return (root ? views.get(root)?.()?.twisted : undefined) ?? 0;
 }
 
 /** Whether a model's character is down. */
