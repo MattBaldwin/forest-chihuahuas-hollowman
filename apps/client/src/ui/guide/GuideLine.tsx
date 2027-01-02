@@ -238,7 +238,7 @@ export function withButtonIcons(words: string): ReactNode {
       ? [part]
       : [
           <span key={i} className={styles.icon} role="img" aria-label="Inventory">
-            <CarvedIcon name="pack" size={17} />
+            <CarvedIcon name="pack" size={17} fitWidth />
           </span>,
           part,
         ],

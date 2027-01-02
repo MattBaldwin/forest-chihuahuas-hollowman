@@ -726,13 +726,26 @@ export const CARVED_NAMES = NAMES;
  * Each glyph's ink, top to bottom, on its grid (#296 round 8): a touch button centres its glyph
  * and caption as a pair by what is drawn, not by the 24-unit box (crouch's ink sits low in it).
  */
-export const CARVED_INK: Readonly<Record<CarvedName, { top: number; bottom: number }>> =
-  Object.fromEntries(
-    NAMES.map((n) => {
-      const ys = [...CARVED[n].matchAll(/-?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1]));
-      return [n, { top: Math.min(...ys), bottom: Math.max(...ys) }];
-    }),
-  ) as Record<CarvedName, { top: number; bottom: number }>;
+export const CARVED_INK: Readonly<
+  Record<CarvedName, { top: number; bottom: number; left: number; right: number }>
+> = Object.fromEntries(
+  NAMES.map((n) => {
+    const at = [...CARVED[n].matchAll(/(-?[\d.]+) (-?[\d.]+)/g)];
+    const xs = at.map((m) => Number(m[1]));
+    const ys = at.map((m) => Number(m[2]));
+    return [
+      n,
+      // Left and right as well (#397 follow-up 5: a glyph set in a line of words is spaced
+      // by its ink, not by its 24-unit box).
+      {
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+      },
+    ];
+  }),
+) as Record<CarvedName, { top: number; bottom: number; left: number; right: number }>;
 
 /**
  * A carved glyph as an `<svg>` string in `currentColor` (for the world markers, which are built
