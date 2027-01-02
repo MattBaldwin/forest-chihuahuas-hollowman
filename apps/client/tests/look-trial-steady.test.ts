@@ -55,6 +55,7 @@ describe('the player from picture to picture (#326)', () => {
           'third blow',
           'misses',
           'is hit',
+          'is turned',
           'staggers',
           'guards',
         ].map((does) => ({ rate, near, does })),
@@ -70,6 +71,7 @@ describe('the player from picture to picture (#326)', () => {
         const n = ['blow', 'second blow', 'third blow', 'misses'].indexOf(does);
         if (n >= 0) it.strike('moveset.club', n === 3 ? null : 1.2, rest, n % 3);
         if (does === 'is hit' || does === 'staggers') it.view.struck(0, 1, n ? 1 : 0.5);
+        if (does === 'is turned') it.view.struck(0, 1, 0.5, 1);
         if (does === 'staggers') {
           it.view.stumble();
           it.live(0.4, { ...rest, action: 'STAGGER' });
