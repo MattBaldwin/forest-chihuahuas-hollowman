@@ -53,13 +53,41 @@ for (const [name, viewport] of [
     await offer.tap();
     const prompt = page.getByTestId('name-prompt');
     await expect(prompt).toBeVisible({ timeout: 10_000 });
-    // For a second and a half: the name card up, no guide card, nothing over it.
+    // For a second and a half: the name card up, no guide card, and no other card on it (sideways
+    // the XP card the recruiting gave lay on it).
+    const cardsOn = () =>
+      page.evaluate(() => {
+        const form = document.querySelector<HTMLElement>('[data-testid="name-prompt"]');
+        if (!form) return [];
+        const f = form.getBoundingClientRect();
+        return Array.from(
+          document.querySelectorAll<HTMLElement>('[data-keep-clear], [data-guide-clear]'),
+        )
+          .filter((c) => !c.contains(form) && !form.contains(c))
+          .filter((c) => {
+            const s = getComputedStyle(c);
+            return s.visibility !== 'hidden' && Number(s.opacity) > 0.2;
+          })
+          .filter((c) => {
+            const r = c.getBoundingClientRect();
+            return (
+              r.width > 0 &&
+              r.left < f.right &&
+              f.left < r.right &&
+              r.top < f.bottom &&
+              f.top < r.bottom
+            );
+          })
+          .map((c) => c.dataset.testid ?? c.className);
+      });
     for (let i = 0; i < 15; i++) {
       const naming = await box(page, 'name-prompt');
       const line = await box(page, 'guide-line');
       expect(naming, 'the name card stays up').not.toBeNull();
       expect(line, `${name}: no guide card while the name card is up`).toBeNull();
       if (naming && line) expect(meets(naming, line)).toBe(false);
+      // Given its moment to go under a card that came with it.
+      if (i >= 5) expect(await cardsOn(), `${name}: cards on the name card`).toEqual([]);
       await page.waitForTimeout(100);
     }
     note(`${name}: the name card alone at the top`);
