@@ -31,6 +31,9 @@ const FINDS = [
   ['poi-part.supply-crate', 'LOOT', 1, 0.42],
 ] as const;
 
+/** Room beside them that one walks through: measured from round things, so a bit more than it takes (m). */
+const PASSES = 1.2;
+
 const round = (v: number) => Math.round(v * 1000) / 1000 + 0;
 
 /**
@@ -87,6 +90,21 @@ export function stampOf(
     }
     throw new Error(`No free spot near z ${z}`);
   };
+  /** Moved on a little from what stands beside it, if one would look past it there and not get past. */
+  const passed = <T extends { x: number; z: number }>(at: T, r: number): T => {
+    const mark = taken.at(-1)!;
+    taken.pop();
+    const wide = ({ x, z }: { x: number; z: number }) => free(x, z) - r;
+    let best: { x: number; z: number } = at;
+    for (let out = 0; out <= 0.5 && wide(best) < PASSES; out += 0.05)
+      for (let k = 0; k < 16; k++) {
+        const a = (k * Math.PI) / 8;
+        const to = { x: round(at.x + Math.cos(a) * out), z: round(at.z + Math.sin(a) * out) };
+        if (trailDistance(to.x, to.z) > 1.3 && wide(to) > wide(best)) best = to;
+      }
+    taken.push({ ...mark, x: best.x, z: best.z });
+    return { ...at, x: best.x, z: best.z };
+  };
   /** Spread from beside the camp to the foot of the tower. */
   const spread = (i: number, n: number, shift: number) => 4 - 68 * ((i + shift) / n);
 
@@ -99,7 +117,7 @@ export function stampOf(
         slot,
         loot,
         // At the way's edge: whoever walks by has it before them.
-        ...spot(spread(i, FINDS.length, 0.3), 1.35, 1.9, r),
+        ...passed(spot(spread(i, FINDS.length, 0.3), 1.35, 1.9, r), r),
       },
     ],
   }));
