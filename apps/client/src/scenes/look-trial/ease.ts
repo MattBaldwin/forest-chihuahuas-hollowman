@@ -162,7 +162,7 @@ export class Ease {
   }
 
   /** How far what is held reaches from the hand (m). */
-  private long(held: Object3D): number {
+  long(held: Object3D): number {
     let long = this.reach.get(held);
     if (long === undefined) {
       long = 0.1;
@@ -183,9 +183,11 @@ export class Ease {
                 corner.set(x, y, z).applyMatrix4(o.matrixWorld).distanceTo(root),
               );
       });
+      // (Whatever its size was then: it is made life-size only once it is in the hand.)
+      long /= sized.setFromMatrixScale(held.matrixWorld).y;
       this.reach.set(held, long);
     }
-    return long;
+    return long * sized.setFromMatrixScale(held.matrixWorld).y;
   }
 }
 
@@ -217,6 +219,7 @@ const downward = ([a, o]: readonly [number, number], to: Vector3) =>
     .set(0, -Math.cos(a) * Math.cos(o), 0)
     .addScaledVector(ahead, Math.sin(a) * Math.cos(o))
     .addScaledVector(out, Math.sin(o));
+const sized = new Vector3();
 const was = new Quaternion();
 const turn = new Quaternion();
 const basis = new Matrix4();

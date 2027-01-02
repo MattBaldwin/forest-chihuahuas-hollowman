@@ -27,6 +27,12 @@ export function fights(model: Object3D): number {
   return own.swinging || own.steps ? 1 : own.combatLayer.weight;
 }
 
+/** Whether a model's character strikes a blow of its own now. */
+export function strikes(model: Object3D): boolean {
+  const root = model.parent?.parent;
+  return (root ? views.get(root)?.()?.swinging : false) === true;
+}
+
 /** Whether a model's character is down. */
 export function felled(model: Object3D): boolean {
   const root = model.parent?.parent;
