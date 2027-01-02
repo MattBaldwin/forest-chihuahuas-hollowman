@@ -6,8 +6,6 @@ import {
   LookupTexture,
   LUT3DEffect,
   NoiseEffect,
-  SMAAEffect,
-  SMAAPreset,
   BlendFunction,
   RenderPass,
   ToneMappingEffect,
@@ -33,6 +31,7 @@ import {
   readGlCaps,
   typeName,
 } from '../gl-caps';
+import { ColorSmaa, oneSceneTarget } from '../one-scene-target';
 import { bakeLut, bakeLutHalf, type GradeParams, NEUTRAL_GRADE } from './grade';
 import type { LookSettings } from './look-settings';
 
@@ -89,6 +88,7 @@ export class PostPipeline {
     const type = frameBufferType(this.caps);
     const samples = msaaSamples(q.msaaSamples, this.caps);
     this.composer = new EffectComposer(renderer, { frameBufferType: type, multisampling: samples });
+    oneSceneTarget(this.composer);
     chosenFormats.set('post.target', `${typeName(type)}×${samples}`);
     this.renderPass = new RenderPass(scene, camera);
     this.bloom = q.bloom
@@ -122,7 +122,7 @@ export class PostPipeline {
     // Aberration and SMAA sample the graded image at offsets, so each needs a pass of its own;
     // grain goes last so it is never smeared.
     const sampled = [
-      ...(q.smaa ? [new SMAAEffect({ preset: SMAAPreset.HIGH })] : []),
+      ...(q.smaa ? [new ColorSmaa()] : []),
       ...(this.aberration ? [this.aberration] : []),
     ];
     if (sampled.length) {
