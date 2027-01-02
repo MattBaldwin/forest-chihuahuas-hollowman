@@ -1,11 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { LYING_HEAD_UP, ownBodyOnScreen, wantOwnBody } from '../../../camera/own-body-screen';
 import { safeInsets } from '../../../camera/safe-insets';
-import { obstacles, type Box } from './fit-between';
+import { FAINT, obstacles, type Box } from './fit-between';
 import { offBody, type Frame, type OffBodySpot } from './off-body';
-
-/** Fainter than this, a button or card is not in the way (the buttons fading out as they go down). */
-const FAINT = 0.2;
 
 /** From this opacity on, the card is seen and holds its place (the arrival has ended). */
 const SHOWN = 0.999;
@@ -73,6 +70,9 @@ export function useOffBody(ref: RefObject<HTMLElement | null>): void {
       // in that shape: in one line it sits lower in a card held at its bottom.
       const narrow = spot.right - spot.left < size.w - 0.5;
       el.style.width = narrow ? `${(spot.right - spot.left).toFixed(1)}px` : '';
+      // It glides to a new spot only once shown; before, a move is made unseen or nearly so, in
+      // one frame, and never slides across the body on its way (build 16).
+      el.style.transition = seen ? '' : 'none';
       el.dataset.line = spot.line ? 'true' : 'false';
       el.dataset.bare = spot.bare ? 'true' : 'false';
       // Where it was put and why, for checks: its own place or a move.

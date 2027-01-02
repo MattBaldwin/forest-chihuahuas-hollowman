@@ -215,16 +215,29 @@ export function obstacles(el: HTMLElement, minOpacity = 0): DOMRect[] {
     .filter((r) => r.width > 0 && r.height > 0);
 }
 
-/** Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`. */
+/**
+ * Fainter than this, a button or card is not in the way of the down and wake cards: the action
+ * buttons fading out as the player goes down leave their place free.
+ */
+export const FAINT = 0.2;
+
+/**
+ * Keeps the low card in `ref` clear of the stick and the buttons (`lowSpot`), as `useFitBetween`,
+ * every frame. #397 follow-up (playable build 16): refitted twice a second and against buttons at
+ * any opacity, its place stayed lifted over the fading buttons for up to half a second after they
+ * had gone, and the card chose its spot off the body by that passing place.
+ */
 export function useLowClear(ref: RefObject<HTMLElement | null>): void {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
+    let raf = 0;
     const fit = () => {
+      raf = requestAnimationFrame(fit);
       for (const p of ['left', 'width', 'transform', 'bottom']) el.style.removeProperty(p);
       const spot = lowSpot(
         el.getBoundingClientRect(),
-        obstacles(el),
+        obstacles(el, FAINT),
         window.innerWidth,
         window.innerHeight,
       );
@@ -238,12 +251,7 @@ export function useLowClear(ref: RefObject<HTMLElement | null>): void {
       el.style.transform = 'none';
     };
     fit();
-    window.addEventListener('resize', fit);
-    const timer = setInterval(fit, 500);
-    return () => {
-      window.removeEventListener('resize', fit);
-      clearInterval(timer);
-    };
+    return () => cancelAnimationFrame(raf);
   }, [ref]);
 }
 
