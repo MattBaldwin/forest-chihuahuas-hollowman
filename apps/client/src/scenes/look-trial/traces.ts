@@ -49,6 +49,10 @@ export interface Trace {
   body?: BufferGeometry;
   /** How close the player can get (m). */
   solid: number;
+  /** What stands with it as a thing of its own, and where (m, across and ahead). */
+  with?: readonly (readonly [kind: string, x: number, z: number])[];
+  /** All of that together, for the room it needs. */
+  plan?: BufferGeometry;
   /** How far it lies along the ground (m), if it is set to the slope and not upright. */
   lies?: number;
   /** Where its posts stand, if they are slight: grass comes up round each (m). */
@@ -1088,13 +1092,28 @@ function pack(): Trace {
 /** One more chair, on its own, much too close to a tree. It faces the trunk. */
 function loneChair(): Trace {
   const { wood, cloth: seat } = chair(CANVAS);
-  const b = new Builder();
-  rod(b, [V(0, -0.2, 1.05), V(0.03, 1.1, 1.02), V(-0.05, 2.3, 1.08)], 0.12, c('#54433a'), 9);
-  rod(b, [V(0.02, 1.7, 1.04), V(0.5, 2.0, 1), V(0.8, 2.05, 1.05)], 0.04, c('#54433a'), 6);
-  const lamp = lantern(b, V(0.66, 2.02, 1.02));
-  const shape = mergeGeometries([wood, seat!, b.geometry()])!;
-  return { shape, clear: 1.9, solid: 0.7, lies: 0.4, lamp, flame: flame(lamp), spark: spark(lamp) };
+  const shape = mergeGeometries([wood, seat!])!;
+  const plan = mergeGeometries([shape, chairPost().shape.translate(0, 0, POST_AHEAD)])!;
+  return { shape, plan, clear: 1.9, solid: 0.7, lies: 0.4, with: [['chairPost', 0, POST_AHEAD]] };
 }
+/** The trunk that chair faces, and the lantern on it. By itself: each goes for the camera alone. */
+function chairPost(): Trace {
+  const b = new Builder();
+  rod(b, [V(0, -0.2, 0), V(0.03, 1.1, -0.03), V(-0.05, 2.3, 0.03)], 0.12, c('#54433a'), 9);
+  rod(b, [V(0.02, 1.7, -0.01), V(0.5, 2.0, -0.05), V(0.8, 2.05, 0)], 0.04, c('#54433a'), 6);
+  const lamp = lantern(b, V(0.66, 2.02, -0.03));
+  const shape = b.geometry();
+  return {
+    shape,
+    clear: 0.9,
+    solid: 0.14,
+    lies: 0.4,
+    lamp,
+    flame: flame(lamp),
+    spark: spark(lamp),
+  };
+}
+const POST_AHEAD = 1.05;
 
 /** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */
 function pointer(
@@ -1709,6 +1728,7 @@ export const TRACES = {
   shelter,
   pack,
   loneChair,
+  chairPost,
   sign,
   notices,
   greenTent,
