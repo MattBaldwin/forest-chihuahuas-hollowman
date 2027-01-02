@@ -15,9 +15,9 @@ const ROOM = 0.02 + 0.025;
 const MOST = 0.5;
 const WRIST = 1.1;
 const TRIES = 20;
-/** A stick on its way down to the leg is kept off it that much sooner (s), up to so far off (m). */
-const AHEAD = 0.085;
-const FAR = 0.055;
+/** A stick on its way down to the leg is kept off it that much sooner (s), up to so far off (m): at ease, and from a guard. */
+const AHEAD = 0.12;
+const FAR = [0.065, 0.08] as const;
 /** How soon it is out there, and back (1/s); and no faster than this (rad/s). */
 const SOON = 24;
 const BACK = 6;
@@ -49,8 +49,8 @@ export class StickClear {
     this.legs = legs;
   }
 
-  /** `facing`: the way the body faces (rad). `strikes`: a blow of its own, which goes where it must. */
-  pose(facing: number, dt: number, fresh: boolean, strikes: boolean): void {
+  /** `facing`: the way the body faces (rad). `strikes`: a blow of its own, which goes where it must. `guard`: how far it is in a pose of the fight (0 to 1). */
+  pose(facing: number, dt: number, fresh: boolean, strikes: boolean, guard: number): void {
     const { upper, hand } = this.arm;
     const held = hand.children.find((own) => own.name === 'held-item' && own.visible);
     let want = 0;
@@ -73,7 +73,7 @@ export class StickClear {
       const now = this.clears(0);
       const nears = fresh || dt <= 0 ? 0 : Math.max(0, this.was - now) / dt;
       this.was = now;
-      const room = ROOM + Math.min(FAR, nears * AHEAD);
+      const room = ROOM + Math.min(MathUtils.lerp(...FAR, guard), nears * AHEAD);
       for (let i = 0; i <= TRIES; i++) {
         const turns = (MOST * i) / TRIES;
         const clear = this.clears(turns);

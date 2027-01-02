@@ -3,8 +3,8 @@ import { HOLD_TUNING } from '../src/characters/flashlight-hold';
 import type { LoadedRig } from '../src/characters/rig-loader';
 import { standOn } from '../src/scenes/look-trial/footing';
 import { GRIP } from '../src/scenes/look-trial/player';
-import { jumps, LAMP, type Limit, STEADY, TIP } from './fixtures/pose-steps';
-import { clock, type Picture, steady, steadyRig } from './fixtures/steady-figure';
+import { jumps, LAMP, type Limit, most, STEADY, TIP } from './fixtures/pose-steps';
+import { clock, type Led, type Picture, steady, steadyRig } from './fixtures/steady-figure';
 
 /*
  * No part of the player jumps from one picture to the next, whenever the thumb lets go, and the stick
@@ -12,8 +12,20 @@ import { clock, type Picture, steady, steadyRig } from './fixtures/steady-figure
  * the feet was green: those were measured a step at a time.
  */
 const RATES = [60, 30, 20, 10];
+const GAITS: Record<string, Led> = {
+  sneak: { speed: 1.7, mode: 'CROUCH' },
+  walk: { speed: 1.8 },
+  jog: { speed: 3.6 },
+  run: { speed: 6.4, mode: 'SPRINT' },
+};
 /** A leg's own stride is more than an arm's (17 cm and 30 degrees at a run): setting off, a step that stops. */
 const LEGS: Limit = { far: 0.22, turn: 36 };
+/** Down into a crouch and up again the hips go 30 cm themselves. */
+const LOW: Limit = { far: 0.15, turn: 25 };
+/** An arm at a run goes 11 cm by itself. */
+const RUN: Limit = { far: 0.14, turn: 25 };
+/** The stick may touch the cloth (m). */
+const CLOTH = 0.006;
 const isLeg = (part: string) => /Leg|Foot/.test(part);
 const limits = (part: string, others = STEADY) =>
   part === 'stick'
@@ -40,6 +52,48 @@ describe('the player from picture to picture (#326)', () => {
     vi.restoreAllMocks();
   });
 
+  it.each(
+    RATES.flatMap((rate) =>
+      Object.keys(GAITS).flatMap((gait) =>
+        [true, false].flatMap((lit) =>
+          [0, 1, 2, 3, 4, 5].map((sixth) => ({ rate, gait, lit, sixth })),
+        ),
+      ),
+    ).filter(({ rate, lit }) => lit || rate === 30),
+  )(
+    'sets off and stops without a jump, whenever that is: $gait, lit $lit, $rate pictures a second ($sixth of 6)',
+    ({ rate, gait, lit, sixth }) => {
+      const dt = 1 / rate;
+      const go = { ...GAITS[gait]!, lit };
+      const rest = { mode: gait === 'sneak' ? 'CROUCH' : 'IDLE', lit };
+      const goes = steady(rig, dt);
+      goes.live(1.5, go);
+      const own = most(goes.live(2.5, go));
+      const limit = (part: string): Limit => {
+        const base = limits(part, gait === 'run' ? RUN : STEADY);
+        return {
+          far: Math.max(base.far, own[part]!.far * 1.25),
+          turn: Math.max(base.turn, own[part]!.turn * 1.25),
+        };
+      };
+      const faults: string[] = [];
+      // Every picture of a stride, and then some, at thirty a second.
+      const all = Math.round((rate === 30 ? 1.1 : 0.55) * 30);
+      for (let k = sixth; k < all; k += 6) {
+        const it = steady(rig, dt);
+        const seen = it.live(1, rest).slice(-1);
+        seen.push(...it.live(1.5 + k / 30 + (rate === 30 ? 0 : k * 0.0167), go));
+        const stop = seen.length;
+        seen.push(...it.live(1.5, rest));
+        for (const fault of jumps(seen, limit)) faults.push(`let go ${k}, ${stop}: ${fault}`);
+        const deep = Math.min(...seen.slice(stop).map((p) => p.clear));
+        if (deep < -CLOTH)
+          faults.push(`let go ${k}: the stick is ${(-deep * 100).toFixed(1)} cm in a leg, after`);
+      }
+      expect(faults.join('\n')).toBe('');
+    },
+  );
+
   const ROUND = {
     nobody: null,
     'an enemy ahead': { x: 0, z: -1.2 },
@@ -57,6 +111,7 @@ describe('the player from picture to picture (#326)', () => {
           'is hit',
           'staggers',
           'guards',
+          'crouches',
         ].map((does) => ({ rate, near, does })),
       ),
     ).filter(({ rate, near }) => rate === 30 || near === 'an enemy ahead'),
@@ -75,7 +130,8 @@ describe('the player from picture to picture (#326)', () => {
           it.live(0.4, { ...rest, action: 'STAGGER' });
         }
         if (does === 'guards') it.live(0.8, { ...rest, action: 'BLOCK' });
-        if (does !== 'stands') {
+        if (does === 'crouches') seen.push(...it.live(1.2, { ...rest, mode: 'CROUCH' }));
+        else if (does !== 'stands') {
           // (What the blow itself does, until its follow-through is over.)
           expect(Math.min(...seen.map((p) => p.clear)), 'before').toBeGreaterThan(0);
           seen.length = 0;
@@ -83,7 +139,7 @@ describe('the player from picture to picture (#326)', () => {
             it.live(1 / rate, rest);
         }
         seen.push(...it.live(2, rest));
-        const faults = jumps(seen, (part) => limits(part));
+        const faults = jumps(seen, (part) => limits(part, does === 'crouches' ? LOW : STEADY));
         expect(faults.join('\n'), lit ? 'lit' : 'dark').toBe('');
         expect(Math.min(...seen.map((p) => p.clear)), 'the stick in a leg').toBeGreaterThan(0);
       }

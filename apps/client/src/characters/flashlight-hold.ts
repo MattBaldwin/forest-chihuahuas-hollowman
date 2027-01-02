@@ -387,13 +387,18 @@ export class FlashlightHold {
 
     const root = this.model.root;
     root.quaternion.setFromUnitVectors(Y, this.barrel);
-    // (It sets off gently too: the moment a blow was over the arm swung 40 degrees in one picture.)
-    for (let left = dt; left > 1e-6; left -= 0.004) {
-      const h = Math.min(left, 0.004);
-      const rate = HOLD_TUNING.looseRate;
-      this.loosens += (rate * rate * (loose - this.loose) - 2 * rate * this.loosens) * h;
-      this.loose += this.loosens * h;
-    }
+    // (Let go at once, as a blow begins; and back gently: the moment one was over the arm swung 40 degrees
+    // in one picture.)
+    const rate = HOLD_TUNING.looseRate;
+    if (loose >= this.loose) {
+      this.loose += (loose - this.loose) * (1 - Math.exp(-rate * dt));
+      this.loosens = 0;
+    } else
+      for (let left = dt; left > 1e-6; left -= 0.004) {
+        const h = Math.min(left, 0.004);
+        this.loosens += (rate * rate * (loose - this.loose) - 2 * rate * this.loosens) * h;
+        this.loose += this.loosens * h;
+      }
     const lets = this.poses?.lets ?? 1;
     const w = this.weight * (1 - HOLD_TUNING.loose * this.loose) * lets;
     if (w > 1e-3) {
