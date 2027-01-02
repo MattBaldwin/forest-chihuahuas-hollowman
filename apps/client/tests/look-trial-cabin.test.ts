@@ -14,7 +14,13 @@ const primitives: StaticPrimitive[] = bodies.map((points) => ({
 type At = readonly [number, number];
 
 /** Walks the points one after another, straight on. How near it came to the last, and its height. */
-function walk(points: readonly At[], speed = 3.6, more: readonly StaticPrimitive[] = []) {
+function walk(
+  points: readonly At[],
+  speed = 3.6,
+  more: readonly StaticPrimitive[] = [],
+  /** On to the next point even where they were stopped before this one. */
+  goesOn = false,
+) {
   const world = new PhysicsWorld(TICK);
   world.addStaticWorld(FLAT_GROUND);
   world.addPrimitives([...primitives, ...more]);
@@ -35,7 +41,7 @@ function walk(points: readonly At[], speed = 3.6, more: readonly StaticPrimitive
       ({ x, y, z, grounded: on } = m);
     }
     off = Math.hypot(tx - x, tz - z);
-    if (off > 0.15) break;
+    if (off > 0.15 && !goesOn) break;
   }
   world.dispose();
   return { off, y, x, z };
@@ -177,6 +183,67 @@ describe('the cabin to go into (#485)', () => {
         return walk([d.rooms[0] === room ? a : b, at]).off;
       });
       expect(Math.min(...offs), `${room} ${at.join()}`).toBeLessThan(0.15);
+    }
+  });
+
+  it('lets one go from every doorway of a room to all in it, never turning more than a quarter', () => {
+    const spots = [
+      ...CABIN.hides.map((h) => ({ id: h.form, room: h.room, at: h.stand })),
+      { id: 'crank', room: CABIN.socket.room, at: [CABIN.socket.x, CABIN.socket.z] as const },
+      { id: 'chest', room: CABIN.chest.room, at: [CABIN.chest.x, CABIN.chest.z] as const },
+    ];
+    for (const { id, room, at } of spots)
+      for (const d of CABIN.doorways.filter((o) => o.rooms.includes(room))) {
+        const [a, b] = sides(d);
+        const [from, to] = d.rooms[0] === room ? [b, a] : [a, b];
+        const way: At = [(to[0] - from[0]) / 1.5, (to[1] - from[1]) / 1.5];
+        const ahead = (p: At, q: At) => (q[0] - p[0]) * way[0] + (q[1] - p[1]) * way[1] > -1e-6;
+        // Just through the doorway; then straight on, or by one corner.
+        const start: At = [d.x + way[0] * 0.1, d.z + way[1] * 0.1];
+        const r = CABIN.rooms.find((o) => o.id === room)!;
+        const corners = [-0.7, -0.35, 0, 0.35, 0.7].flatMap((u) =>
+          [-0.7, -0.35, 0, 0.35, 0.7].map((v): At => [r.x + u * r.hx, r.z + v * r.hz]),
+        );
+        const routes: At[][] = [
+          [from, start, at],
+          ...corners
+            .filter((c) => ahead(start, c) && ahead(c, at))
+            .sort(
+              (p, q) =>
+                Math.hypot(p[0] - at[0], p[1] - at[1]) +
+                Math.hypot(p[0] - start[0], p[1] - start[1]) -
+                Math.hypot(q[0] - at[0], q[1] - at[1]) -
+                Math.hypot(q[0] - start[0], q[1] - start[1]),
+            )
+            .map((c) => [from, start, c, at]),
+        ].filter((w) => w.every((p, i) => !i || ahead(w[i - 1]!, p)));
+        expect(
+          routes.some((w) => walk(w).off < 0.15),
+          `${id} from ${d.id}`,
+        ).toBe(true);
+      }
+  });
+
+  it('holds nobody behind a door that stands open', () => {
+    const leaves = drawn.solids.filter((s) => s.body);
+    expect(leaves).toHaveLength(2);
+    for (const { body } of leaves) {
+      const mid = [0, 2].map((k) => {
+        const v = body!.filter((_, i) => i % 3 === k);
+        return (Math.min(...v) + Math.max(...v)) / 2;
+      }) as [number, number];
+      // At it from all sides, as far as they get, and back the way they came.
+      for (let i = 0; i < 32; i++) {
+        const a = (i / 32) * 2 * Math.PI;
+        const from: At = [mid[0] + 2.6 * Math.cos(a), mid[1] + 2.6 * Math.sin(a)];
+        if (Math.abs(from[0]) < 5.6 && Math.abs(from[1]) < 4.85) continue;
+        for (const speed of [3.6, 6.4]) {
+          const there = walk([from, mid], speed);
+          const back = walk([from, mid, from], speed, [], true);
+          expect(there.off, `${i} walks through it`).toBeGreaterThan(0.2);
+          expect(back.off, `${i} comes back`).toBeLessThan(0.15);
+        }
+      }
     }
   });
 
