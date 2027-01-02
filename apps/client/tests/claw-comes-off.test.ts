@@ -27,7 +27,8 @@ const PRESSES = [
 beforeAll(async () => (await fightStage({ foes: [{ ahead: 2, right: 0 }] })).dispose());
 
 it.each([
-  ['a stick', 'item.stick', PRESSES.slice(0, 3)],
+  // (Struck they let go of their own blow: it takes more fights to see as many.)
+  ['a stick', 'item.stick', PRESSES.slice(0, 5)],
   ['bare fists', null, PRESSES.slice(3)],
 ])('an enemy takes its hand off the player in its own time, against %s', async (_, weapon, all) => {
   const [hand, head, hips] = [new Vector3(), new Vector3(), new Vector3()];

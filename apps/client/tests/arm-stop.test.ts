@@ -61,7 +61,7 @@ describe('arms in a blow', () => {
         { ahead: 2, right: 0 },
         { ahead: 2.4, right: 1.6 },
       ],
-      [0.8, 1.2, 1.6, 3, 3.4, 3.8],
+      [0.8, 1.2, 1.6, 3, 3.4, 3.8, 5.2, 5.6, 6],
     ],
     [
       'three, close',
@@ -73,7 +73,7 @@ describe('arms in a blow', () => {
       [1.5, 3.1, 4.9],
     ],
   ])('%s: reach the body they strike and do not go through it', async (_name, foes, taps) => {
-    const { least, blows } = await nearest(foes, taps, 6);
+    const { least, blows } = await nearest(foes, taps, 8);
     expect(blows).toBeGreaterThan(10);
     expect(least).toBeGreaterThan(0.09);
   });
