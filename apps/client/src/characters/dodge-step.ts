@@ -22,13 +22,15 @@ export interface DodgeTravel {
 const TRAVEL = 0.4;
 const RISE = 0.18;
 const END = TRAVEL + RISE;
-/** Each foot, first the one towards the dodge: when it lifts off, and when it is down again (s). */
+/**
+ * Each foot, first the one towards the dodge: when it lifts off, and when it is down again (s); how far it
+ * still trails after it has left the ground (share of the body's speed then). The one that pushes off comes
+ * after at once: trailing, both legs lay hidden under a body seen from behind, and it seemed to sit.
+ */
 const FEET = [
-  { off: 0.035, down: 0.3, lift: 0.09 },
-  { off: 0.06, down: 0.38, lift: 0.12 },
+  { off: 0.035, down: 0.3, lift: 0.09, trails: 0.15 },
+  { off: 0.06, down: 0.38, lift: 0.12, trails: -0.8 },
 ] as const;
-/** How far a foot still trails after it has left the ground (share of the body's speed then). */
-const TRAILS = 0.3;
 /** The hips never sink further than this for a foot to reach (m), nor below this share of a leg. */
 const DEEPEST = 0.3;
 const LOWEST = 0.7;
@@ -217,7 +219,7 @@ export class DodgeStep {
 
     let sink = 0;
     for (let i = 0; i < 2; i++) {
-      const { off, down: lands, lift } = FEET[i === this.first ? 0 : 1];
+      const { off, down: lands, lift, trails } = FEET[i === this.first ? 0 : 1];
       const to = rig.goal(i);
       const u = (t - off) / (lands - off);
       let deepest = DEEPEST;
@@ -237,7 +239,7 @@ export class DodgeStep {
           way,
           (3 * u2 - 2 * u3) * this.left(lands) -
             (lands - off) *
-              ((u3 - 2 * u2 + u) * TRAILS * this.pace(off) + (u3 - u2) * this.pace(lands)),
+              ((u3 - 2 * u2 + u) * trails * this.pace(off) + (u3 - u2) * this.pace(lands)),
         );
         want.add(to);
         want.y += lift * swell(t, off, off + 0.12, lands - 0.12, lands);
