@@ -203,4 +203,39 @@ describe('a room that opens from its doorway', () => {
     expect(cabin.parts(a, { x: 30, z: 0 })).toBe(true);
     expect(cabin.parts({ x: 30, z: 0 }, { x: -30, z: 0 })).toBe(false);
   });
+
+  it('has no wall before who stands at a doorway, however they came there and wherever one looks from', () => {
+    const parts = greyBuilding(all);
+    for (const g of parts) g.setIndex([...Array(g.getAttribute('position').count).keys()]);
+    const mesh = new InstancedMesh(mergeGeometries(parts), new MeshBasicMaterial(), 1);
+    const sight = new Sight(CABIN, all);
+    const walls = all.flatMap((s, i) => (s.kind === 'wall' || s.kind === 'inner' ? [i] : []));
+    for (const [i, d] of CABIN.doorways.entries()) {
+      const [ax, az] = sight.doorway(d)!.away;
+      for (const along of [-0.46, -0.3, 0.3, 0.46])
+        for (const across of Math.abs(along) > 0.43 ? [-0.57, 0, 0.57] : [-0.24, 0, 0.24])
+          // From either side, or along the wall.
+          for (const way of [-1, 1]) {
+            const x = d.x + ax * along + az * across;
+            const z = d.z + az * along + ax * across;
+            const house = new Cutaway(CABIN, all, parts, mesh, { x: 0, y: 0, z: 0, yaw: 0 });
+            const camera = new PerspectiveCamera(60, 0.5, 0.1, 50);
+            let held = 0;
+            for (let n = 0; n < 190; n++) {
+              // They come the last 30 cm, and stand; then the camera goes round them once.
+              const left = Math.max(0, 9 - n) * 0.035 * way;
+              const chest: At = [x - ax * left, 1.26, z - az * left];
+              const eye = eyeOf(chest, (Math.max(0, n - 30) / 160) * 2 * Math.PI + (way + 1) / 2);
+              camera.position.set(...eye);
+              camera.lookAt(...chest);
+              house.update(camera, xyz(chest), n / 30);
+              if (n < 30) continue;
+              const { drawn } = sight.view(house.shown, xyz(chest), xyz(eye));
+              const hid = walls.some((k) => drawn[k] && inside(all[k]!, eye, chest));
+              held = hid ? held + 1 : 0;
+              expect(held, `${i} ${along} ${across} ${way} at ${n}`).toBeLessThan(2);
+            }
+          }
+    }
+  });
 });

@@ -54,6 +54,10 @@ const STEP = 0.1;
 const NEAR = 0.5;
 /** ... at this speed towards it (m/s). */
 const WALKS = 0.3;
+/** ... as long as no wall of that room's comes this near the line to them (m), ... */
+const HID = 0.2;
+/** ... and again once none is within this. */
+const SEEN = 0.35;
 /** The old room opens from the doorway to the picture's edges in this time (s). */
 const OPENS = 0.35;
 /** And then the wood before the new one goes, from the camera on (s). */
@@ -260,6 +264,17 @@ export class Sight {
     return setBack(faces, eye, { n: [nx, 0, nz], d: view.wall }, [before, ...view.open]);
   }
 
+  /** Whether a wall would stand before the player, or as good as, with that room shown. */
+  hidden(at: number, chest: Spot, eye: Spot, off: number): boolean {
+    const { drawn } = this.view(at, chest, eye);
+    return this.solids.some(
+      ({ kind }, i) =>
+        (kind === 'wall' || kind === 'inner') &&
+        drawn[i]! &&
+        crosses(this.boxes[i]!, chest, eye, off),
+    );
+  }
+
   /** The doorway someone is in or right at, if any: which, and how far through it they are (m). */
   doorway(p: {
     x: number;
@@ -293,7 +308,7 @@ export class Sight {
       [-z, z],
     ];
     const within = (p: Spot) => Math.abs(p.x) < x && Math.abs(p.z) < z;
-    const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, 0);
+    const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, this.thick);
     return {
       drawn: this.solids.map(({ kind }) => clear || kind === 'floor'),
       inWay: new Set(),
@@ -556,6 +571,11 @@ export class Cutaway {
     return this.at.y + this.sight.plan.floor;
   }
 
+  /** Which of its rooms the picture shows, or -1. */
+  get shown(): number {
+    return this.room;
+  }
+
   /** Whether a spot is in one of its rooms. */
   holds(x: number, z: number): boolean {
     return this.sight.roomAt(this.own({ x, y: 0, z })) >= 0;
@@ -575,7 +595,7 @@ export class Cutaway {
   }
 
   /** The room to show: the one they are in, or about to be. */
-  private enters(chest: Spot, passed: number): { room: number; door: number } {
+  private enters(chest: Spot, eye: Spot, passed: number): { room: number; door: number } {
     const room = this.sight.roomAt(chest);
     const door = this.sight.doorway(chest);
     if (!door) return { room, door: -1 };
@@ -585,7 +605,11 @@ export class Cutaway {
       ((chest.x - this.before.x) * door.away[0] + (chest.z - this.before.z) * door.away[1]) /
       passed;
     const to = Math.abs(speed) > WALKS ? (speed > 0 ? outer! : inner!) : this.room;
-    return { room: to === inner || to === outer ? to : room, door: door.i };
+    if (to === room || (to !== inner && to !== outer)) return { room, door: door.i };
+    // Stopped beside the doorway, or the camera gone round meanwhile: they are not through it yet,
+    // and the wall between would hide them.
+    const hid = this.sight.hidden(to, chest, eye, to === this.room ? HID : SEEN);
+    return { room: hid ? room : to, door: door.i };
   }
 
   /** Rafters near the lens go up into the boards (`drawnUp`). `eye`: nobody's, and all hang again. */
@@ -636,7 +660,7 @@ export class Cutaway {
       this.room = this.sight.roomAt(chest);
       this.old = null;
       this.sweep = 1;
-    } else if (passed > 0) this.opens(chest, passed);
+    } else if (passed > 0) this.opens(chest, eye, passed);
     this.before.x = chest.x;
     this.before.z = chest.z;
 
@@ -686,8 +710,8 @@ export class Cutaway {
     return [way(0, 0), corners];
   }
 
-  private opens(chest: Spot, passed: number): void {
-    const { room, door } = this.enters(chest, passed);
+  private opens(chest: Spot, eye: Spot, passed: number): void {
+    const { room, door } = this.enters(chest, eye, passed);
     if (room !== this.room) {
       // Back where they came from: it closes again.
       if (this.old?.room === room)
