@@ -69,11 +69,19 @@ export class FootPlant {
    */
   private readonly time = new Float64Array([0, 0, Number.POSITIVE_INFINITY, STEP, STEP, 0]);
 
+  private readonly bears: number;
+  private readonly creeps: number;
   /** How high each one's step goes over the pose's (m). */
   private readonly lifts = new Float64Array(2);
 
-  constructor(rig: LegRig) {
+  /**
+   * `bears`: an ankle no higher than this over the ground carries weight (m). `creeps`: how fast a foot on
+   * the ground may still go (m/s).
+   */
+  constructor(rig: LegRig, bears = LOW, creeps = CREEPS) {
     this.rig = rig;
+    this.bears = bears;
+    this.creeps = creeps;
   }
 
   get active(): boolean {
@@ -151,7 +159,7 @@ export class FootPlant {
     for (let i = 0; i < 2; i++) {
       const goal = rig.goal(i);
       rig.legs[i]![2].getWorldPosition(goal);
-      this.lows[i] = (this.groundAt?.(goal.x, goal.z) ?? ground) + LOW * size;
+      this.lows[i] = (this.groundAt?.(goal.x, goal.z) ?? ground) + this.bears * size;
     }
     for (let i = 0; i < 2; i++) {
       const goal = rig.goal(i);
@@ -166,14 +174,15 @@ export class FootPlant {
         // (Struck in a lunge the first one has far to come back: the next one's turn came by the clock,
         // and both boots flew.)
         const early = turns && i === steps && was.y <= low && this.flies(1 - i);
-        const thrown = i === steps && catches > 0 && gap > (flown ? catches : CREEPS) * size * dt;
+        const thrown =
+          i === steps && catches > 0 && gap > (flown ? catches : this.creeps) * size * dt;
         if (
           !thrown &&
           !early &&
           (time[2]! > WATCHES ||
             was.y > low ||
             i === steps ||
-            (lifts ? does[1 - i] !== STEPS : gap <= CREEPS * size * dt))
+            (lifts ? does[1 - i] !== STEPS : gap <= this.creeps * size * dt))
         ) {
           was.copy(goal);
           continue;
@@ -233,7 +242,7 @@ export class FootPlant {
         const over = goes > along ? along / goes : 1;
         by.x = was.x + (by.x - was.x) * over;
         by.z = was.z + (by.z - was.z) * over;
-        if (u >= 1 && over === 1 && (goes <= CREEPS * size * dt || y > low)) does[i] = WITH;
+        if (u >= 1 && over === 1 && (goes <= this.creeps * size * dt || y > low)) does[i] = WITH;
         goal.copy(by);
       }
       was.copy(goal);

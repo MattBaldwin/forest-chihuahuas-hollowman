@@ -130,7 +130,7 @@ describe('from one picture to the next (#310)', () => {
       const ends = all.filter((m) => m.mine && !m.blow && m.picture > 2.2 * FPS + 30);
       expect(ends.length).toBeGreaterThan(60);
       const both = worst(ends, 'both');
-      expect(both.both, `picture ${both.picture}`).toBeLessThan(0.03);
+      expect(both.both, `picture ${both.picture}`).toBeLessThan(0.01);
       const hips = worst(ends, 'hips');
       expect(hips.hips, `picture ${hips.picture}`).toBeLessThan(0.05);
       expect(Math.min(...ends.map((m) => m.height))).toBeGreaterThan(0.74);

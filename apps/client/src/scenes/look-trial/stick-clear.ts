@@ -16,8 +16,8 @@ const MOST = 0.5;
 const WRIST = 1.1;
 const TRIES = 20;
 /** A stick on its way down to the leg is kept off it that much sooner (s), up to so far off (m). */
-const AHEAD = 0.085;
-const FAR = 0.055;
+const AHEAD = 0.12;
+const FAR = 0.08;
 /** How soon it is out there, and back (1/s); and no faster than this (rad/s). */
 const SOON = 24;
 const BACK = 6;

@@ -19,6 +19,8 @@ import { underfoot } from './footing';
 import { level, type Runner, Scurry } from './scurry';
 import type { Rising } from './rising';
 import { StickClear } from './stick-clear';
+import { FootPlant } from '../../characters/foot-plant';
+import { type Leg, LegRig } from '../../characters/leg-rig';
 import { Spring } from './spring';
 import { LANDS, Toppling } from './toppling';
 
@@ -199,6 +201,9 @@ const CREEPS = 0.9;
 const TOES = 0.0095;
 /** One breath of someone out cold (seconds). */
 const BREATH = 3.6;
+/** Out of a fight a foot with its heel up stands too (m), and creeps no faster than this (m/s). */
+const BEARS = 0.1;
+const EASES_OVER = 0.3;
 /** How fast the light goes out in a fall, and comes on again on its feet (seconds). */
 const GOES_OUT = 0.2;
 const COMES_ON = 0.4;
@@ -296,6 +301,11 @@ export class Carriage extends Bone {
   private ease: Ease | null = null;
   /** What keeps the stick off its legs, and when that last did. */
   private stick: StickClear | null = null;
+  /** What takes its feet home after a fight. */
+  private home: FootPlant | null = null;
+  private legs: LegRig | null = null;
+  /** Where its feet are once it stands at ease. */
+  private readonly atEase = [new Vector3(), new Vector3()] as const;
   private cleared = -1;
   /** How near its body the arm with the light may hang (0 to 1): standing about, and not coming round. */
   near = 0;
@@ -448,6 +458,7 @@ export class Carriage extends Bone {
     if (this.lets === 1) this.lit = Math.min(1, this.lit + dt / COMES_ON);
     if (this.fight === 0) {
       this.move(model);
+      this.steps(model, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       return;
     }
@@ -456,6 +467,9 @@ export class Carriage extends Bone {
       this.last.t = -1; // it begins afresh from wherever that leaves it
       this.scurry.end();
       for (const carry of this.carries) carry.hung();
+      this.home?.drop();
+      this.home?.see();
+      this.home?.watch();
       this.rest.lay(model, this.bones!.hips, dt);
       if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
       return;
@@ -468,13 +482,31 @@ export class Carriage extends Bone {
       this.posed.push({ bone, at: bone.position.clone(), turn: bone.quaternion.clone() });
     });
     this.move(model);
+    this.feet.forEach((f, i) => f.foot.getWorldPosition(this.atEase[i]!));
     for (const { bone, at, turn } of this.posed) {
       bone.position.lerp(at, this.fight);
       bone.quaternion.slerp(turn, this.fight);
     }
     hips.parent!.updateMatrixWorld(true);
+    // (To where it is going to stand, not after a place half way that runs on meanwhile.)
+    if (this.home?.active && own < this.fight)
+      for (let i = 0; i < 2; i++) this.legs!.reach(this.legs!.legs[i]!, this.atEase[i]!);
+    this.steps(model, dt);
     this.rest.lay(model, this.bones!.hips, dt);
     if (rises) this.rising!.pose(this.bones!.hips, model, this.rest);
+  }
+
+  /**
+   * Out of a fight it goes back to how it stands a foot at a time: from the one pose into the other both
+   * boots slid over the ground at once (#310).
+   */
+  private steps(model: Object3D, dt: number): void {
+    const { home } = this;
+    if (!home?.active || dt <= 0) return;
+    if (this.still <= 0 || this.rises || felled(model)) return home.drop();
+    home.groundAt = underfoot;
+    const { x, z } = this.bones!.hips.getWorldPosition(new Vector3());
+    home.update(dt, underfoot(x, z), 1, 0);
   }
 
   /** Down on the ground it is only out cold: its back rises and sinks, and a finger stirs now and then. */
@@ -659,6 +691,9 @@ export class Carriage extends Bone {
       hung: 0,
     }));
     const [upper, , hand] = this.flung[1]!;
+    const legs = this.feet.map((f): Leg => [f.thigh, f.shin, f.foot]);
+    this.legs = new LegRig(this.bones!.hips, legs as unknown as LegRig['legs']);
+    this.home = new FootPlant(this.legs, BEARS, EASES_OVER);
     this.stick = new StickClear({ upper: upper!, hand: hand! }, this.feet, (held) =>
       this.ease!.long(held),
     );
