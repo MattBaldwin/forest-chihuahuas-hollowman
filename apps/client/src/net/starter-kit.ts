@@ -172,11 +172,13 @@ export function wantsPacks(search: string, allowed = TEST_KIT, playable = false)
 }
 
 /**
- * Whether a launch stages scares (#491, rough cut): `?scares=on`, in test-kit and playable builds.
- * Off unless asked for while the first two are judged.
+ * Whether a launch stages scares (#491): on by default in the playable build (`?scares=off` turns
+ * them off, play build 16); `?scares=on` in test-kit builds; never in a shipped one.
  */
 export function wantsScares(search: string, allowed = TEST_KIT, playable = false): boolean {
-  return (allowed || playable) && new URLSearchParams(search).get('scares') === 'on';
+  const asked = new URLSearchParams(search).get('scares');
+  if (playable) return asked !== 'off';
+  return allowed && asked === 'on';
 }
 
 /**
