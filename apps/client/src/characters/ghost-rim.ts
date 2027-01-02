@@ -33,11 +33,13 @@ export function setGhostRim(rim: GhostRimSettings): void {
 /**
  * The rim, added to the lit colour just before it is written. It grows in with the fade (a body
  * just starting to fade does not light up all at once): `opacity` is the material's own uniform.
+ * #296 round 12 review: none above 70% (a downed body that can still be revived stops there and
+ * reads solid enough without a pale outline); full by 22%, the dead body's floor.
  */
 export const GHOST_FRAGMENT = /* glsl */ `
 {
   float fchFacing = clamp( abs( dot( normalize( normal ), normalize( vViewPosition ) ) ), 0.0, 1.0 );
-  float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 1.0 - opacity ) * 1.6, 0.0, 1.0 );
+  float fchRim = pow( 1.0 - fchFacing, uFchGhost.y ) * clamp( ( 0.7 - opacity ) * 2.1, 0.0, 1.0 );
   outgoingLight += uFchGhostColor * ( fchRim * uFchGhost.x );
   diffuseColor.a = mix( diffuseColor.a, 1.0, fchRim * uFchGhost.z );
 }

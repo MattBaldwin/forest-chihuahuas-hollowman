@@ -6,6 +6,7 @@ import {
 } from '@fch/content';
 import {
   INPUT_BUTTON,
+  INTERACTION_REACH,
   SERVER_TICK_HZ,
   type InputCommand,
   type Phase,
@@ -55,6 +56,7 @@ function party(
     mode?: 'MULTIPLAYER' | 'SINGLE_PLAYER';
     deathRules?: Partial<DeathRulesDef>;
     startPhase?: Phase;
+    downedAlone?: boolean;
   } = {},
 ): Party {
   const sim = createSim({
@@ -63,6 +65,7 @@ function party(
     staticWorld: FLAT_GROUND,
     deathRules: { ...RULES, ...o.deathRules },
     downedRulesOn: true,
+    ...(o.downedAlone !== undefined ? { downedAlone: o.downedAlone } : {}),
   });
   if (o.startPhase) sim.setStartPhase(o.startPhase);
   const eid: Record<string, number> = {};
@@ -249,7 +252,12 @@ describe('downed (#42)', () => {
     expect(down).toHaveLength(1);
     expect(down[0]).toMatchObject({ entityId: p.eid.a, playerId: 'a', reason: 'DOWNED' });
     expect(down[0]!.bleedOutEndsTick).toBe(down[0]!.tick + ticks(RULES.bleedOutSeconds));
-    expect(downedOf(p, 'a')).toEqual({ bleedOutEndsTick: down[0]!.bleedOutEndsTick, alone: false });
+    expect(downedOf(p, 'a')).toEqual({
+      bleedOutEndsTick: down[0]!.bleedOutEndsTick,
+      alone: false,
+      // The full length, for the marker's ring (#296 round 10).
+      bleedOutTicks: ticks(RULES.bleedOutSeconds),
+    });
     expect(downedOf(p, 'b')).toBeUndefined();
     // Crawling forward for a second covers the downed share of a walk.
     const from = p.sim.getPlayerMotion('a')!;
@@ -283,6 +291,8 @@ describe('downed (#42)', () => {
     const hit = ofType(p.events, 'PLAYER_DOWNED').filter((e) => e.reason === 'HIT');
     expect(hit).toHaveLength(1);
     expect(downedOf(p, 'a')!.bleedOutEndsTick).toBe(before - ticks(RULES.hitSeconds));
+    // A hit shortens what is left, not the full length the ring empties over.
+    expect(downedOf(p, 'a')!.bleedOutTicks).toBe(ticks(RULES.bleedOutSeconds));
   });
 });
 
@@ -330,6 +340,46 @@ describe('revive (#42)', () => {
     p.place('b', 30, 30);
     p.step();
     expect(begin()).toMatchObject({ ok: false });
+  });
+});
+
+describe('reach whatever the look (#397 blind review)', () => {
+  // Looking along yaw 0 is looking toward -z; a target at +z is behind.
+  it('revives a teammate lying behind, within reach; not one out of reach', () => {
+    const p = party(['a', 'b']);
+    p.knockDown('a');
+    const at = p.sim.getPlayerMotion('a')!;
+    const begin = () =>
+      p.sim.handleIntent('b', {
+        type: 'BEGIN_INTERACTION',
+        target: { kind: 'DOWNED_PLAYER', id: p.eid.a! },
+      });
+    // The reach is the same as before: too far behind is still too far.
+    p.place('b', at.x, at.z - (INTERACTION_REACH + 1));
+    p.step();
+    expect(begin()).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
+    // Behind, past the old free distance (1 m) and still within reach.
+    p.place('b', at.x, at.z - 1.5);
+    p.step();
+    expect(begin()).toEqual({ ok: true });
+    p.run(ticks(RULES.reviveSeconds) + 2);
+    expect(ofType(p.events, 'PLAYER_REVIVED')).toHaveLength(1);
+  });
+
+  it('takes your own pack lying behind you, within reach', () => {
+    const p = party(['a', 'b']);
+    p.sim.giveItem('a', 'item.wood', 3);
+    p.knockDown('a');
+    p.run(ticks(RULES.bleedOutSeconds) + 1);
+    const pack = p.sim.getPacks()[0]!;
+    p.place('a', pack.x, pack.z - 1.5);
+    p.step();
+    expect(
+      p.sim.handleIntent('a', {
+        type: 'BEGIN_INTERACTION',
+        target: { kind: 'PACK', id: pack.packId },
+      }),
+    ).toEqual({ ok: true });
   });
 });
 
@@ -384,10 +434,11 @@ describe('bleeding out (#42)', () => {
     p.knockDown('a');
     p.run(ticks(RULES.bleedOutSeconds) + 1);
     expect(ofType(p.events, 'PLAYER_RESPAWNED')).toHaveLength(1);
-    // The same light a new player gets: full charge, switched as content says (on, #375).
+    // The same light a new player gets: full charge, switched as content says (on, #375; off
+    // when waking in full daylight, as at the start of a day, #397).
     const woke = p.sim.getLight(p.eid.a!)!;
-    expect({ ...woke, charge: 0 }).toEqual({ ...fresh, on: true, charge: 0 });
-    // Full when given, then lit for the tick or two the run went on after it.
+    expect({ ...woke, charge: 0 }).toEqual({ ...fresh, charge: 0 });
+    // Full when given (then lit, at night, for the tick or two the run went on after it).
     expect(woke.charge).toBeGreaterThan(fresh.chargeMax - 0.1);
   });
 
@@ -656,6 +707,16 @@ describe('team wipe, called off (#42)', () => {
 });
 
 describe('single player (#42)', () => {
+  it('a test start with a teammate (`downedAlone: false`): the team countdown, revivable', () => {
+    const p = party(['solo', 'mate'], { mode: 'SINGLE_PLAYER', downedAlone: false });
+    p.knockDown('solo');
+    expect(downedOf(p, 'solo')).toMatchObject({ alone: false });
+    p.run(ticks(RULES.aloneBleedOutSeconds) + 2);
+    // Still down past the alone countdown: the team's is longer.
+    expect(ofType(p.events, 'PLAYER_RESPAWNED')).toEqual([]);
+    expect(downedOf(p, 'solo')).toBeDefined();
+  });
+
   it('nobody can revive: a short countdown, then camp with the same loss, no wipe', () => {
     const p = party(['solo'], { mode: 'SINGLE_PLAYER' });
     p.sim.giveItem('solo', 'item.wood', 4);

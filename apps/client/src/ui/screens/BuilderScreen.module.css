@@ -80,8 +80,11 @@
   transition: border-color var(--transition-fast);
 }
 
-.preset:hover {
-  border-color: var(--color-line-strong);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .preset:hover {
+    border-color: var(--color-line-strong);
+  }
 }
 
 .preset[aria-pressed='true'] {
@@ -115,8 +118,11 @@
     color var(--transition-fast);
 }
 
-.toggleOption:hover {
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .toggleOption:hover {
+    color: var(--color-ink);
+  }
 }
 
 .toggleOption[aria-checked='true'] {

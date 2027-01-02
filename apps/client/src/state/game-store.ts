@@ -22,6 +22,7 @@ import type {
   StashPosition,
   XpSource,
 } from '@fch/protocol';
+import { TICK_MS } from '@fch/protocol';
 import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 import { callEach, guardListeners } from './guarded-listeners';
@@ -66,6 +67,13 @@ export interface ClientGameState {
   lastXpGain: XpGainView | null;
   /** The newest refused intent (`INTENT_RESULT` with `ok: false`), for UI feedback. */
   lastRefusal: IntentResultMessage | null;
+  /** The newest hit on the local player (`ENTITY_DAMAGED`), for the vitals HUD (#337). */
+  lastHit: HitView | null;
+  /**
+   * The local player ran their stamina dry and cannot sprint, block, attack or dodge until it
+   * refills (`EXHAUSTION_CHANGED`, #337). False until told otherwise.
+   */
+  exhausted: boolean;
   /** Single player only: the authority is paused (the inventory is open). */
   paused: boolean;
   /**
@@ -78,6 +86,20 @@ export interface ClientGameState {
    * events: where each lies, whose it is, whether teammates may take it, what is in it.
    */
   packs: Readonly<Record<EntityId, PackState>>;
+}
+
+/** The newest hit on the local player, as the store keeps it. */
+export interface HitView {
+  /** Rises with every hit, so two equal hits in a row still show. */
+  seq: number;
+  amount: number;
+  /** Health after the hit, when the event carries it. */
+  health: number | null;
+  blocked: boolean;
+  /** When it arrived (`performance.now()`). */
+  at: number;
+  /** Where the attacker stood when it landed, or null when there was none (a fall, a fire). */
+  source: { x: number; z: number } | null;
 }
 
 /** The camp stash as the UI sees it. */
@@ -155,6 +177,8 @@ export const INITIAL_GAME_STATE: ClientGameState = {
   equipment: null,
   stats: null,
   progression: null,
+  lastHit: null,
+  exhausted: false,
   lastXpGain: null,
   lastRefusal: null,
   paused: false,
@@ -230,7 +254,8 @@ export function dispatchIntent(intent: Intent): number | null {
  * build per-tick patches with `changedSlices` so subscribers only hear about real changes.
  */
 export function publishGameState(patch: Partial<ClientGameState>): void {
-  if (Object.keys(patch).length > 0) write(patch);
+  const out = held ? withHeldPhase(patch, gameStore.getState()) : patch;
+  if (Object.keys(out).length > 0) write(out);
 }
 
 /** While a batch runs: the writes so far, merged, not yet in the store (#406). */
@@ -295,6 +320,47 @@ export function batchGameState(run: () => void): void {
   }
 }
 
+/** The phase review captures hold the game at (debug builds), or null. */
+let held: { phase: Phase; clock: PhaseClockView } | null = null;
+
+/**
+ * Review captures only (debug builds, `__FCH__.holdPhase`): the store shows `phase`, and a clock
+ * on day `day` with 2:41 left, whatever the authority says, until released with null. Applied
+ * where the store is published, once per write (#393): the capture scripts used to write the
+ * phase back from inside a store subscription, which fought the real clock and set off React's
+ * update limit (#185).
+ */
+export function holdPhaseForCaptures(phase: Phase | null, day = 3): void {
+  if (phase === null) {
+    held = null;
+    return;
+  }
+  const now = gameStore.getState().tick * TICK_MS;
+  held = {
+    phase,
+    clock: { phase, day, startedAtMs: now - 60_000, endsAtMs: now + 161_000, days: 10 },
+  };
+  gameStore.setState({ phase, phaseClock: held.clock });
+}
+
+/** `patch` with the held phase and clock in place of the authority's, and nothing else changed. */
+function withHeldPhase(
+  patch: Partial<ClientGameState>,
+  state: ClientGameState,
+): Partial<ClientGameState> {
+  if (!held || (!('phase' in patch) && !('phaseClock' in patch))) return patch;
+  const out = { ...patch };
+  if ('phase' in out) {
+    if (state.phase === held.phase) delete out.phase;
+    else out.phase = held.phase;
+  }
+  if ('phaseClock' in out) {
+    if (state.phaseClock === held.clock) delete out.phaseClock;
+    else out.phaseClock = held.clock;
+  }
+  return out;
+}
+
 /** The fields of `patch` whose values differ (by identity) from `state`. */
 export function changedSlices(
   state: ClientGameState,
@@ -333,57 +399,76 @@ export function publishEvents(events: readonly SimEvent[]): void {
 }
 
 function publishToStore(events: readonly SimEvent[]): void {
-  write((s) => {
-    const patch: Partial<ClientGameState> = {
-      recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
-    };
-    for (const e of events) {
-      // The day/night clock is public: every PHASE_SYNC / PHASE_CHANGED updates it (#29).
-      const clock = phaseClockOf(e);
-      if (clock) patch.phaseClock = clock;
-      // The camp stash is shared: everyone hears every change (#38).
-      if (e.type === 'STASH_CHANGED') {
-        patch.stash = {
-          id: e.entityId,
-          position: e.position,
-          radius: e.radius,
-          inventory: e.inventory,
+  write((s) => withHeldPhase(eventsPatch(s, events), s));
+}
+
+function eventsPatch(s: ClientGameState, events: readonly SimEvent[]): Partial<ClientGameState> {
+  const patch: Partial<ClientGameState> = {
+    recentEvents: [...s.recentEvents, ...events].slice(-MAX_RECENT_EVENTS),
+  };
+  for (const e of events) {
+    // The day/night clock is public: every PHASE_SYNC / PHASE_CHANGED updates it (#29).
+    const clock = phaseClockOf(e);
+    if (clock) patch.phaseClock = clock;
+    // The camp stash is shared: everyone hears every change (#38).
+    if (e.type === 'STASH_CHANGED') {
+      patch.stash = {
+        id: e.entityId,
+        position: e.position,
+        radius: e.radius,
+        inventory: e.inventory,
+      };
+      continue;
+    }
+    // Packs are public, so teammates can find them (#42).
+    if (e.type === 'PACK_CHANGED') {
+      const packs = { ...(patch.packs ?? s.packs) };
+      if (e.pack) packs[e.packId] = e.pack;
+      else delete packs[e.packId];
+      patch.packs = packs;
+      continue;
+    }
+    // Inventory and equipment events are private (`audience`): the authority sends a client
+    // only its own player's, so they are mine even before WELCOME has been published.
+    const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);
+    if (!mine) continue;
+    if (e.type === 'EXHAUSTION_CHANGED') {
+      patch.exhausted = e.exhausted;
+      continue;
+    }
+    if (e.type === 'ENTITY_DAMAGED') {
+      // Where the attacker stood as the blow landed, for the hit's direction (#337).
+      const from = e.sourceId === null ? undefined : s.entities[e.sourceId]?.transform;
+      patch.lastHit = {
+        seq: ((patch.lastHit ?? s.lastHit)?.seq ?? 0) + 1,
+        amount: e.amount,
+        health: e.health ?? null,
+        blocked: e.blocked ?? false,
+        at: typeof performance === 'undefined' ? Date.now() : performance.now(),
+        source: from ? { x: from.x, z: from.z } : null,
+      };
+      continue;
+    }
+    if (e.type === 'INVENTORY_CHANGED') patch.inventory = e.inventory;
+    else if (e.type === 'EQUIPMENT_CHANGED') {
+      patch.equipment = e.equipment;
+      patch.stats = e.stats;
+    } else if (e.type === 'XP_CHANGED') {
+      patch.progression = e.progression;
+      if (e.source !== 'SYNC' && e.source !== 'START') {
+        const seq = (patch.lastXpGain ?? s.lastXpGain)?.seq ?? 0;
+        patch.lastXpGain = {
+          seq: seq + 1,
+          source: e.source,
+          gained: e.gained,
+          multiplier: e.multiplier,
+          levelsGained: e.levelsGained,
+          level: e.progression.level,
         };
-        continue;
-      }
-      // Packs are public, so teammates can find them (#42).
-      if (e.type === 'PACK_CHANGED') {
-        const packs = { ...(patch.packs ?? s.packs) };
-        if (e.pack) packs[e.packId] = e.pack;
-        else delete packs[e.packId];
-        patch.packs = packs;
-        continue;
-      }
-      // Inventory and equipment events are private (`audience`): the authority sends a client
-      // only its own player's, so they are mine even before WELCOME has been published.
-      const mine = e.audience !== undefined || ('entityId' in e && e.entityId === s.localEntityId);
-      if (!mine) continue;
-      if (e.type === 'INVENTORY_CHANGED') patch.inventory = e.inventory;
-      else if (e.type === 'EQUIPMENT_CHANGED') {
-        patch.equipment = e.equipment;
-        patch.stats = e.stats;
-      } else if (e.type === 'XP_CHANGED') {
-        patch.progression = e.progression;
-        if (e.source !== 'SYNC' && e.source !== 'START') {
-          const seq = (patch.lastXpGain ?? s.lastXpGain)?.seq ?? 0;
-          patch.lastXpGain = {
-            seq: seq + 1,
-            source: e.source,
-            gained: e.gained,
-            multiplier: e.multiplier,
-            levelsGained: e.levelsGained,
-            level: e.progression.level,
-          };
-        }
       }
     }
-    return patch;
-  });
+  }
+  return patch;
 }
 
 /** Transport layer: an intent was answered. Refusals are kept for UI feedback. */

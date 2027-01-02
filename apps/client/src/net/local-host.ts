@@ -36,9 +36,11 @@ import {
   DOWN_YOU_AFTER,
   executionerOver,
   SPAR_FACTION,
+  SPAR_MATE_ID,
   SPAR_TEEN_ID,
   sparButtons,
   sparSpawns,
+  type DuelistOptions,
   type SparRole,
   type SparSpawn,
 } from './sparring';
@@ -100,7 +102,15 @@ export interface LocalGameOptions {
    * The sparring ground (`?spar=1`, dev and test builds only; see `sparring.ts`): scripted
    * fighters round the local player and, with `teenAppearance`, a sparring `TEEN` player.
    */
-  sparring?: { teenAppearance?: Appearance; deathRules?: DeathRulesDef; downYou?: boolean };
+  sparring?: {
+    teenAppearance?: Appearance;
+    deathRules?: DeathRulesDef;
+    downYou?: boolean;
+    /** With `downYou`: a sparring teammate stands at camp, and a down has a team (#397). */
+    team?: Appearance;
+    /** How the duelist fights, for captures of a hurt player (#337). */
+    duelist?: DuelistOptions;
+  };
   /**
    * The world waits at tick 0 until the client lets it go (`setPaused(false)`, #353): nothing
    * moves, strikes, burns down or counts behind the loading screen. Single player only.
@@ -111,6 +121,12 @@ export interface LocalGameOptions {
    * night). Test and preview builds only (`?phase=`, see `create-transport.ts`).
    */
   startPhase?: Phase;
+  /**
+   * Start the camp fire with this much fuel, seconds of burning (`?fire=`, test-kit builds only:
+   * #397 blind review, captures of the fire low and out). Through the sim's own fire controls;
+   * no fire in the game, nothing.
+   */
+  startFireFuel?: number;
   /**
    * Start from this `start-scenario` (#306: Test starts, test-kit builds only): the sim builds
    * the game from the scenario's described state through its normal rules. An id that names no
@@ -195,6 +211,12 @@ export class LocalGameHost {
    */
   private downYouFrom: { x: number; z: number } | null = null;
   private executionerDone = false;
+  /**
+   * `?spar=1`: the executioner hits the sparring teen until it goes down, then stands idle
+   * (#397 gate: it went on swinging, and a player walking past the body took its heavy blows,
+   * 26 each, until they were down and the stick did nothing).
+   */
+  private teenDown = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -241,6 +263,7 @@ export class LocalGameHost {
       ...(this.options.downedRulesOn ? { downedRulesOn: true } : {}),
       ...(this.options.craftingOn ? { craftingOn: true } : {}),
       mode: 'SINGLE_PLAYER',
+      ...(this.options.sparring?.team ? { downedAlone: false } : {}),
       ...(this.options.sparring?.deathRules
         ? { deathRules: this.options.sparring.deathRules }
         : {}),
@@ -251,6 +274,10 @@ export class LocalGameHost {
     // The AI's grid around camp, while still loading, so the first spawns' tick builds none (#377).
     for (const _ of sim.prebuildNav());
     if (this.options.startPhase) sim.setStartPhase(this.options.startPhase);
+    const fire = sim.campfire;
+    // Seconds of burning, at the rate this fire burns (its fuel is in the light's own units).
+    if (fire && this.options.startFireFuel !== undefined)
+      fire.setFuel(this.options.startFireFuel * fire.state().burnPerSecond);
     const { displayName, appearance, botAppearances = [] } = this.options;
     const entityId = sim.addPlayer(LOCAL_PLAYER_ID, {
       displayName,
@@ -304,11 +331,13 @@ export class LocalGameHost {
   }
 
   private spawnSparring(sim: Sim, entityId: number): void {
-    const { teenAppearance, downYou = false } = this.options.sparring ?? {};
+    const { teenAppearance, downYou = false, team } = this.options.sparring ?? {};
     const entities = sim.snapshot().entities;
     const local = entities[entityId]?.transform;
     if (!local) return;
     if (downYou) this.downYouFrom = { x: local.x, z: local.z };
+    // A teammate who can come (`sparTeam`): stands where they join, at camp, and never moves.
+    if (team) sim.addPlayer(SPAR_MATE_ID, { displayName: 'Bea', appearance: team });
     let teen = null;
     if (teenAppearance) {
       const id = sim.addPlayer(SPAR_TEEN_ID, {
@@ -318,7 +347,11 @@ export class LocalGameHost {
       teen = sim.snapshot().entities[id]?.transform ?? null;
     }
     // `?spar=down` has only the executioner, which comes later: nothing stands in the way.
-    if (!downYou) for (const spawn of sparSpawns(local, teen)) this.spawnSparFighter(sim, spawn);
+    if (!downYou) {
+      for (const spawn of sparSpawns(local, teen, this.options.sparring?.duelist)) {
+        this.spawnSparFighter(sim, spawn);
+      }
+    }
     sim.events.drain();
   }
 
@@ -408,7 +441,7 @@ export class LocalGameHost {
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
       for (const f of this.sparring) {
-        const idle = f.role === 'EXECUTIONER' && this.executionerDone;
+        const idle = f.role === 'EXECUTIONER' && (this.executionerDone || this.teenDown);
         sim.setCombatantControl(f.eid, {
           buttons: idle ? 0 : sparButtons(f.role, tick),
           yaw: f.yaw,
@@ -416,6 +449,10 @@ export class LocalGameHost {
       }
       sim.tickOnce();
       if (this.options.sparring?.downYou) this.stepDownYou(sim);
+      else if (this.sparring.length > 0 && !this.teenDown)
+        this.teenDown = sim.events
+          .peek()
+          .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === SPAR_TEEN_ID);
     }
     if (ticks > 0) this.publish();
     if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {

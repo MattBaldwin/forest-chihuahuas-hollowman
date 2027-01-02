@@ -35,7 +35,7 @@ Every finger works on its own, so you can move, look and press a button at the s
 | Push the stick past its rim (forward) | Sprint (the ring turns warm)                                                                                              |
 | Drag anywhere else                    | Look around (sensitivity in Settings → Touch controls; Invert Y is shared with the mouse)                                 |
 | **Attack** (ember, bottom right)      | Tap: light attack. Hold: heavy attack. Slide the finger to turn while attacking. Swings aim at the nearest enemy in reach |
-| **Use**                               | Gather or pick up. A tap starts it and leaves it running; tap again to stop. Hold it, and lifting stops it                |
+| **Use**                               | Gather or pick up. A press starts it and leaves it running, however long the finger stays down; press again to stop       |
 | **Jump**                              | Jump                                                                                                                      |
 | **Dodge**                             | Dodge, in the direction you push the stick                                                                                |
 | **Block**                             | Block while held                                                                                                          |

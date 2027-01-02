@@ -51,13 +51,35 @@ id?)` does the lookup, so no system names `gore-profile.flesh`.
    the night's grey sky reflection on a speck that small reads as ash, and exposed for the night
    it sinks into a black shirt. Ground marks stay lit.
 5. **Body treatments.** `COLLAPSE` plays the death clip and spreads a pool. `FADE` eases the
-   body to 22% opacity over 1.1 s after 0.5 s (a downed body stays faintly visible: it can be
-   revived). `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
+   body over 1.1 s after 0.5 s to one of two floors (#296 round 12 reviews): a downed player who
+   can still be revived (their bleed-out is running) stops at 88%, so a teammate to save reads as
+   a person (at 70% the ground showed through shirt and legs); a dead fighter goes on to 22%. The
+   floor is read each frame, so a body whose bleed-out ends fades on down. The pale ghost rim
+   (#251) only starts below 70%, so a revivable body has none, and is full by the dead body's
+   22%. Only how far the fade goes changes: the treatment, and what the gore policy allows, stay
+   the same. `CUT_AWAY` fades the body and, for the local player, cuts the screen to a dark
    vignette for 1.4 s, then holds it at 55%. A fighter whose action leaves `DEFEATED` is
    restored (unsevered, opaque). A faded body draws depth-only twins of its solid skinned parts
    just before its own surfaces in the see-through pass (after ground decals), so only its
    nearest surface blends: overlapping layers (shoes, a shirt over skin) do not stack into
    solid patches. Cut-out hair cards fade by opacity² with their alpha cut scaled to match.
+   A downed teammate's edge can be lit in the downed pink (`setOutline`; #296 round 12 reviews):
+   a thin line round the body, about 2 px at 1x, with nothing over the body inside it. It is an
+   inverted hull (`outline-hull.ts`): back-facing copies of the body's solid skinned parts
+   (never its cut-out hair cards), each vertex pushed out along its normal by a fixed number of
+   the drawn target's pixels in clip space, drawn flat after the body with the depth test on, so
+   only the ring outside the silhouette (and a limb's edge in front of the torso) shows. Every
+   hull shares one program, compiled by the warm-up's faded stand-ins. A severed piece copies no
+   hull or depth twin. (A first try, an edge term in the faded program from how far each surface
+   faces away, came out jagged and speckled at the collar and hair, and was replaced.) The line
+   is lit when the 0.55 m ground ring round the teammate's chest would hug the touch controls
+   (under three quarters of it clear of them, 12 px round each) or be mostly hidden (under half
+   clear once the player's own box is counted). A foe is never tinted: an ember edge on the
+   targeted foe was tried and removed (round 12 final review: red scan-line noise on the shirt,
+   close to the downed pink, scraps of it between the player's legs). The target diamond shows
+   over the foe's head whenever that head is visible beside or above the player; when the
+   player's drawn shape (a disc round their head, a shoulder-wide column from neck to feet)
+   covers it, there is no world mark.
 6. **Impact feel.** Hit-stop (35–110 ms, 120 ms on a parry) freezes both fighters' animation
    only; camera shake is felt only by a player who dealt or took the blow. Both scale with the
    share of health the blow took, and the **Camera shake and hit-stop** setting (Full, Reduced,

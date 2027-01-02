@@ -1,4 +1,4 @@
-import type { SimEvent } from '@fch/protocol';
+import type { CampfireState, SimEvent } from '@fch/protocol';
 
 /** What the drawn fire takes from the sim's (#52). */
 export interface FireLook {
@@ -15,8 +15,20 @@ export interface FireLook {
  * light changes smoothly. Without a sim fire it changes nothing: the look's own fire, as before.
  */
 export class SimFireFollower {
-  private last: Extract<SimEvent, { type: 'CAMPFIRE' }> | null = null;
+  private last: CampfireState | null = null;
   private at = 0;
+
+  /**
+   * `known` gives the fire as the authority last sent it, whenever that was (the interaction
+   * store). The scene listens for events only once it is built, after the join's sync has gone
+   * by (#397: a fire that started out was drawn burning under "Fire out", the worst moment to lie
+   * to the player): with no event of its own yet, the follower starts from it.
+   */
+  private readonly known: () => CampfireState | null;
+
+  constructor(known: () => CampfireState | null = () => null) {
+    this.known = known;
+  }
 
   /** Take the latest `CAMPFIRE` among `events` (seconds `now`). */
   handle(events: readonly SimEvent[], now: number): void {
@@ -29,6 +41,10 @@ export class SimFireFollower {
 
   /** The fire's look at `now` for a look whose full-size fire is `fullRadius`; null: unchanged. */
   look(now: number, fullRadius: number): FireLook | null {
+    if (!this.last) {
+      this.last = this.known();
+      this.at = now;
+    }
     const e = this.last;
     if (!e) return null;
     if (!e.lit || e.fullRadius <= 0) return { radius: 0, strength: 0 };

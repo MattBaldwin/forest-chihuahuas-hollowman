@@ -46,6 +46,11 @@ const LightType = defineContentType(
     toggleable: z.boolean(),
     /** Whether it is lit when attached. */
     startsOn: z.boolean(),
+    /**
+     * Whether it starts switched off when attached in full daylight, whatever `startsOn` says
+     * (#397 blind review: a flashlight lit at the start of a day). Omitted: as `startsOn`.
+     */
+    offInDaylight: z.boolean().optional(),
     fuel: LightFuel.optional(),
     low: LightLow.optional(),
   }),

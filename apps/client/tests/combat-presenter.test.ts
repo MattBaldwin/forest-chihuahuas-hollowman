@@ -183,6 +183,29 @@ describe('CombatPresenter', () => {
     expect(target.character!.opacity).toBeLessThan(0.5);
   });
 
+  it('a downed player who can still be revived stays nearly solid; the dead fade deep', async () => {
+    // #296 round 12 review: at the old single floor (0.22) a teammate to save read as a head and
+    // a faint outline. The treatment is still the fade (no gore added); only how far it goes.
+    const down = await setup(playerGore('TEEN'));
+    down.presenter.handle([hit(60, 0), defeated]);
+    Object.assign(down.target, { defeated: true, revivable: true });
+    down.run(3);
+    expect(down.presenter.treating(TARGET)).toBe('FADE');
+    // Faded, never solid: bible non-negotiable 8 (TEEN downed states use cut-away or fade).
+    expect(down.target.character!.opacity).toBeGreaterThanOrEqual(0.879);
+    expect(down.target.character!.opacity).toBeLessThan(1);
+    // Their bleed-out ends (dead): the same body fades on to the deep floor.
+    Object.assign(down.target, { revivable: false });
+    down.run(0.1);
+    expect(down.target.character!.opacity).toBeCloseTo(0.22, 2);
+
+    const dead = await setup(fleshGore, { reduceGore: true });
+    dead.presenter.handle([hit(60, 0), defeated]);
+    (dead.target as { defeated: boolean }).defeated = true;
+    dead.run(3);
+    expect(dead.target.character!.opacity).toBeCloseTo(0.22, 2);
+  });
+
   it('undoes the treatment when the fighter is up again', async () => {
     const { presenter, target, run } = await setup(fleshGore);
     presenter.handle([hit(40, 0), defeated]);

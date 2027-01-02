@@ -12,13 +12,20 @@ export interface LookAngles {
   pitch: number;
 }
 
+/**
+ * The highest the player may look up, radians (#393, the supervisor: looking steeply up the
+ * camera sat at his feet, his arm filled the picture and the foe was out of view, and on waking
+ * he saw his back and the sky). Down stays the protocol's `MAX_PITCH`.
+ */
+export const LOOK_UP_MAX = (35 * Math.PI) / 180;
+
 /** Fraction of normal sensitivity while aiming (tighter FOV needs finer control). */
 export const AIM_SENSITIVITY_SCALE = 0.6;
 
 /**
  * Apply a mouse delta (pixels) to look angles. Moving the mouse right turns right
  * (yaw decreases, since positive yaw turns left); moving it up looks up unless
- * invert-Y is on. Pitch is clamped to the protocol's ±MAX_PITCH.
+ * invert-Y is on. Pitch is clamped to the protocol's `MAX_PITCH` down and `LOOK_UP_MAX` up.
  */
 export function applyMouseDelta(
   look: LookAngles,
@@ -31,6 +38,6 @@ export function applyMouseDelta(
   const ySign = settings.invertY ? 1 : -1;
   return {
     yaw: wrapAngle(look.yaw - dx * k),
-    pitch: clamp(look.pitch + dy * k * ySign, -MAX_PITCH, MAX_PITCH),
+    pitch: clamp(look.pitch + dy * k * ySign, -MAX_PITCH, LOOK_UP_MAX),
   };
 }

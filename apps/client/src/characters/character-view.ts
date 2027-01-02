@@ -5,6 +5,7 @@ import {
   AnimationMixer,
   type AnimationClip,
   type Bone,
+  type Color,
   Group,
   LoopOnce,
   LoopRepeat,
@@ -44,6 +45,7 @@ import {
 } from './combat-pose';
 import { applyAppearance } from './appearance';
 import { setGhost } from './ghost-rim';
+import { hullMaterial, hullSource, makeHull } from './outline-hull';
 import type { CharacterRig, ClipSource, OptionalLocomotionState } from './rigs';
 import { GroundContact, type GroundAt } from './ground-contact';
 import { ArmClearance } from './arm-clearance';
@@ -59,6 +61,13 @@ import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false, transparent: true });
 /** Before the character's surfaces (0) and after ground decals (-2) in the see-through pass. */
 export const DEPTH_TWIN_ORDER = -1;
+/**
+ * A fallen body's twins instead (#397 blind review 1): solid, so they draw in the solid pass after
+ * the ground (0) and before what lies on it (`CONTACT_SHADOW_ORDER`, the downed and gather rings),
+ * which then never show where the faded body covers them.
+ */
+const DEPTH_ONLY_ON_GROUND = new MeshBasicMaterial({ colorWrite: false });
+export const GROUND_DEPTH_TWIN_ORDER = 1;
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -214,6 +223,7 @@ export class CharacterView {
   /** Bones severed (#40): held collapsed after every mixer update. */
   private readonly severed: Bone[] = [];
   private opacityNow = 1;
+  private outlineNow: Color | null = null;
   /** Keeps the soles on the ground (null for a rig without feet). */
   private readonly contact: GroundContact | null;
   /** Keeps the arms out of the body (null for a rig without the bones). */
@@ -427,6 +437,38 @@ export class CharacterView {
   }
 
   /**
+   * Draw a thin line round the body in `color` (a scene colour), or stop with null (#296 round 12
+   * reviews: a downed teammate whose ground ring would be mostly hidden). An inverted hull
+   * (`outline-hull.ts`), about 2 px at 1x, with nothing over the body inside the line.
+   */
+  setOutline(color: Color | null): void {
+    if (color === this.outlineNow || (color && this.outlineNow?.equals(color))) return;
+    this.outlineNow = color;
+    if (color && !this.hulls) {
+      const material = hullMaterial(color);
+      const sources: SkinnedMesh[] = [];
+      this.model.traverse((node) => {
+        if (node.userData.fchDepthTwin === true) return;
+        if (hullSource(node as SkinnedMesh)) sources.push(node as SkinnedMesh);
+      });
+      this.hulls = {
+        material,
+        meshes: sources.map((mesh) => {
+          const hull = makeHull(mesh, material);
+          mesh.parent?.add(hull);
+          return hull;
+        }),
+      };
+    }
+    if (!this.hulls) return;
+    if (color) this.hulls.material.color.copy(color);
+    for (const hull of this.hulls.meshes) hull.visible = color !== null;
+  }
+
+  /** The outline's hulls and their material, made the first time an outline is drawn. */
+  private hulls: { material: MeshBasicMaterial; meshes: SkinnedMesh[] } | null = null;
+
+  /**
    * Draw the solid parts after the ground and its contact shadows (#262). See-through ones, and all
    * of them while the body fades, keep their place among the other see-through things.
    */
@@ -444,44 +486,89 @@ export class CharacterView {
     return this.opacityNow;
   }
 
-  /** Depth-only twins of the opaque skinned parts, made the first time the character fades. */
-  private depthTwins: SkinnedMesh[] | null = null;
+  /**
+   * Depth-only twins of the opaque parts, by part, made the first time the character fades. Every
+   * part has one, shown or not, so a part an appearance shows later (another hair style) is never
+   * drawn without one (#397 gate).
+   */
+  private depthTwins: Map<Mesh, Mesh> | null = null;
+
+  /** Whether the twins are drawn: while the character fades. */
+  private twinsOn = false;
+
+  /** Whether the twins hide what lies on the ground under the body (a fallen body, #397). */
+  private groundDepth = false;
+
+  /**
+   * A body lying on the ground, faded: its depth twins are drawn before the rings and shadows on
+   * the ground, so those never shine through it (#397 blind review 1). Standing bodies faded for
+   * the camera keep their see-through-pass twins, so what is behind them still shows.
+   */
+  setGroundDepth(on: boolean): void {
+    if (on === this.groundDepth) return;
+    this.groundDepth = on;
+    for (const twin of this.depthTwins?.values() ?? []) this.styleTwin(twin);
+  }
+
+  private styleTwin(twin: Mesh): void {
+    twin.material = this.groundDepth ? DEPTH_ONLY_ON_GROUND : DEPTH_ONLY;
+    twin.renderOrder = this.groundDepth ? GROUND_DEPTH_TWIN_ORDER : DEPTH_TWIN_ORDER;
+  }
 
   private showDepthTwins(on: boolean): void {
-    if (!this.depthTwins) {
-      if (!on) return;
-      const sources: SkinnedMesh[] = [];
-      this.model.traverse((node) => {
-        const mesh = node as SkinnedMesh;
-        if (!mesh.isSkinnedMesh || !mesh.visible || node.userData.fchDepthTwin === true) return;
-        const list = mesh.material as Material | Material[];
-        // See-through layers (brows, stubble) never hide what is under them.
-        if ((Array.isArray(list) ? list : [list]).some((m) => m.transparent)) return;
-        sources.push(mesh);
-      });
-      this.depthTwins = sources.map((mesh) => {
-        const twin = new SkinnedMesh(mesh.geometry, DEPTH_ONLY);
-        twin.userData.fchDepthTwin = true;
-        twin.name = `${mesh.name}_depth`;
-        twin.bindMode = mesh.bindMode;
-        twin.bind(mesh.skeleton, mesh.bindMatrix);
-        twin.position.copy(mesh.position);
-        twin.quaternion.copy(mesh.quaternion);
-        twin.scale.copy(mesh.scale);
-        twin.frustumCulled = mesh.frustumCulled;
-        twin.castShadow = false;
-        twin.receiveShadow = false;
-        twin.renderOrder = DEPTH_TWIN_ORDER;
-        mesh.parent?.add(twin);
-        return twin;
-      });
-    }
-    for (const twin of this.depthTwins) twin.visible = on;
+    this.twinsOn = on;
+    if (on || this.depthTwins) this.syncDepthTwins();
+  }
+
+  /**
+   * Give each opaque part a twin (the skinned body and the rigid parts riding its bones: the hair
+   * on the head mount showed the ring through a faded head, #397 gate on 1f5dc754), and draw each
+   * twin while the character fades and its part is shown. See-through layers (brows, stubble) never
+   * hide what is under them; a material is judged by its own look, not by the fade.
+   */
+  private syncDepthTwins(): void {
+    const twins = (this.depthTwins ??= new Map());
+    const missing: Mesh[] = [];
+    this.model.traverse((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh || node.userData.fchDepthTwin === true || twins.has(mesh)) return;
+      const list = mesh.material as Material | Material[];
+      const clear = (m: Material) =>
+        ((m.userData.fchTransparent as boolean | undefined) ?? m.transparent) === true;
+      if ((Array.isArray(list) ? list : [list]).some(clear)) return;
+      missing.push(mesh);
+    });
+    for (const mesh of missing) twins.set(mesh, this.makeDepthTwin(mesh));
+    for (const [part, twin] of twins) twin.visible = this.twinsOn && part.visible;
+  }
+
+  private makeDepthTwin(mesh: Mesh): Mesh {
+    let twin: Mesh;
+    if ((mesh as SkinnedMesh).isSkinnedMesh) {
+      const skinned = mesh as SkinnedMesh;
+      const s = new SkinnedMesh(skinned.geometry, DEPTH_ONLY);
+      s.bindMode = skinned.bindMode;
+      s.bind(skinned.skeleton, skinned.bindMatrix);
+      twin = s;
+    } else twin = new Mesh(mesh.geometry, DEPTH_ONLY);
+    twin.userData.fchDepthTwin = true;
+    twin.name = `${mesh.name}_depth`;
+    twin.position.copy(mesh.position);
+    twin.quaternion.copy(mesh.quaternion);
+    twin.scale.copy(mesh.scale);
+    twin.frustumCulled = mesh.frustumCulled;
+    twin.castShadow = false;
+    twin.receiveShadow = false;
+    this.styleTwin(twin);
+    mesh.parent?.add(twin);
+    return twin;
   }
 
   /** Show a player's appearance (colours, face, modular parts, height and build). */
   setAppearance(appearance: Appearance): void {
     const s = applyAppearance(this.model, appearance, this.rig.appearance);
+    // Another style shown: its part gets a twin, and a hidden one's twin hides nothing.
+    if (this.depthTwins) this.syncDepthTwins();
     this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
     // A taller body takes longer strides: its gaits play slower for the same speed (#231).
     this.strideScale = s.z;
@@ -787,6 +874,9 @@ export class CharacterView {
   }
 
   dispose(): void {
+    // The outline's hull material is never disposed: disposing the last one releases the shared
+    // hull program, and the next downed teammate's outline would compile it mid-fight (the
+    // warm-up's stand-ins are disposed straight after compiling it).
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
     this.root.removeFromParent();

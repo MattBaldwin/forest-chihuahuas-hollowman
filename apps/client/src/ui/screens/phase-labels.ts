@@ -1,5 +1,5 @@
 import { PHASES, TICK_MS, type Phase } from '@fch/protocol';
-import type { PhaseClockView } from '../../state/game-store';
+import type { ClientGameState, PhaseClockView } from '../../state/game-store';
 
 const NAMES: Readonly<Record<Phase, string>> = {
   DAY: 'Day',
@@ -37,3 +37,12 @@ export function phaseLabel(phase: Phase, clock: PhaseClockView | null, tick: num
     detail: `${formatCountdown(left)} until ${NAMES[next].toLowerCase()}`,
   };
 }
+
+/**
+ * The clock card's two lines, each a string selected from the store (#393): its text changes
+ * once a second, so the HUD re-renders once a second, not on every snapshot (React #185).
+ */
+export const selectPhaseTitle = (s: ClientGameState): string =>
+  phaseLabel(s.phase, s.phaseClock, s.tick).title;
+export const selectPhaseDetail = (s: ClientGameState): string | null =>
+  phaseLabel(s.phase, s.phaseClock, s.tick).detail;

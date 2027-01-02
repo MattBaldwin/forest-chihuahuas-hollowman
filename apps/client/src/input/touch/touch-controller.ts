@@ -31,8 +31,10 @@ export type ButtonBehavior =
   | { kind: 'TAP_HOLD'; tap: TouchAction; hold: TouchAction; holdMs: number }
   /**
    * Interact (#34 channel): a touch presses `action` at once, which starts a channel or stops
-   * the running one. A tap leaves the channel running hands-free; a finger held past `holdMs`
-   * makes it hold-to-channel, so lifting it while the channel still runs stops it.
+   * the running one. Lifting the finger never stops it, however long it was down (the
+   * supervisor's play of 7: a press of 0.33 to 1.4 s started a 1.5 s strip and its lift cancelled
+   * it, silently; no fibre in four tries). It stops by a second press (STOP), walking away, or
+   * a hit, as the authority rules. `holdMs` is kept for the layout's shape and no longer used.
    */
   | { kind: 'CHANNEL'; action: TouchAction; holdMs: number };
 
@@ -40,6 +42,12 @@ export interface TouchButtonSpec {
   behavior: ButtonBehavior;
   /** A finger that starts on this button also turns the camera as it slides (attack). */
   look?: boolean;
+  /**
+   * The button sits by the stick (#296 round 3: crouch, sideways). Its press waits until the
+   * finger lifts or stays still for `commitMs`; a finger that moves `slop` px before that becomes
+   * the stick (from where it landed) instead, so the button never steals the start of a drag.
+   */
+  stickSide?: { slop: number; commitMs: number };
 }
 
 export type FingerRole = 'NONE' | 'STICK' | 'LOOK' | 'BUTTON';
@@ -52,8 +60,12 @@ class Finger {
   lastX = 0;
   lastY = 0;
   downAt = 0;
-  /** A TAP_HOLD or CHANNEL finger passed its hold time. */
+  downX = 0;
+  downY = 0;
+  /** A TAP_HOLD or CHANNEL finger passed its hold time (a stick-side one: its press committed). */
   held = false;
+  /** When it lifted (set by `up`). */
+  upAt = 0;
   timer: ReturnType<typeof setTimeout> | null = null;
 }
 
@@ -70,7 +82,7 @@ export interface TouchControllerOptions {
    * swipes back, and from the safe-area insets). Writes into `out`.
    */
   clampStickOrigin?: (x: number, y: number, out: { x: number; y: number }) => void;
-  /** Whether an interaction channel is running (for hold-to-channel). */
+  /** Whether an interaction channel is running (no longer read: lifting never stops one). */
   isChanneling?: () => boolean;
   /** Called when the stick or a button changes, for the overlay to redraw. */
   onChange?: () => void;
@@ -102,7 +114,8 @@ export class TouchController {
 
   /**
    * A finger went down at (x, y), on the control button `button` (with id `buttonId`) or on
-   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers).
+   * open screen (null). Returns its role, or 'NONE' when it is ignored (too many fingers). `at`:
+   * when the touch happened (the event's `timeStamp`, on the `now` clock); default now.
    */
   down(
     pointerId: number,
@@ -110,6 +123,7 @@ export class TouchController {
     y: number,
     button: TouchButtonSpec | null = null,
     buttonId = '',
+    at?: number,
   ): FingerRole {
     if (this.find(pointerId)) this.up(pointerId);
     const f = this.find(-1);
@@ -117,7 +131,9 @@ export class TouchController {
     f.id = pointerId;
     f.lastX = x;
     f.lastY = y;
-    f.downAt = this.now();
+    f.downAt = at ?? this.now();
+    f.downX = x;
+    f.downY = y;
     f.held = false;
     if (button) {
       f.role = 'BUTTON';
@@ -126,13 +142,7 @@ export class TouchController {
       this.pressed.add(buttonId);
       this.buttonDown(f);
     } else if (!this.stick.active && this.opts.inStickZone(x, y)) {
-      f.role = 'STICK';
-      const c = this.clamped;
-      c.x = x;
-      c.y = y;
-      this.opts.clampStickOrigin?.(x, y, c);
-      this.stick.start(x, y, c.x, c.y);
-      this.pushMove();
+      this.startStick(f, x, y);
     } else {
       f.role = 'LOOK';
     }
@@ -147,6 +157,25 @@ export class TouchController {
     const dy = y - f.lastY;
     f.lastX = x;
     f.lastY = y;
+    if (f.role === 'BUTTON' && f.button?.stickSide) {
+      const side = f.button.stickSide;
+      if (Math.hypot(x - f.downX, y - f.downY) <= side.slop) return;
+      // A drag that began on the button: movement, not a press (a committed press stays).
+      if (f.timer !== null) clearTimeout(f.timer);
+      f.timer = null;
+      this.pressed.delete(f.buttonId);
+      f.button = null;
+      f.buttonId = '';
+      if (this.stick.active) {
+        f.role = 'LOOK';
+      } else {
+        this.startStick(f, f.downX, f.downY);
+        this.stick.move(x, y);
+        this.pushMove();
+      }
+      this.opts.onChange?.();
+      return;
+    }
     if (f.role === 'STICK') {
       this.stick.move(x, y);
       this.pushMove();
@@ -156,10 +185,14 @@ export class TouchController {
     }
   }
 
-  /** A finger lifted. `cancelled` (pointercancel: the system took the touch) skips tap actions. */
-  up(pointerId: number, cancelled = false): void {
+  /**
+   * A finger lifted. `cancelled` (pointercancel: the system took the touch) skips tap actions.
+   * `at`: when it lifted (the event's `timeStamp`); default now.
+   */
+  up(pointerId: number, cancelled = false, at?: number): void {
     const f = this.find(pointerId);
     if (!f) return;
+    f.upAt = at ?? this.now();
     if (f.role === 'STICK') {
       this.stick.end();
       this.pushMove();
@@ -180,8 +213,40 @@ export class TouchController {
     this.cancelAll();
   }
 
+  private startStick(f: Finger, x: number, y: number): void {
+    f.role = 'STICK';
+    const c = this.clamped;
+    c.x = x;
+    c.y = y;
+    this.opts.clampStickOrigin?.(x, y, c);
+    this.stick.start(x, y, c.x, c.y);
+    this.pushMove();
+  }
+
+  /** A stick-side button's press, once (on lift, or after a still `commitMs`). */
+  private commit(f: Finger): void {
+    if (f.held) return;
+    f.held = true;
+    const sink = this.opts.sink();
+    const b = f.button!.behavior;
+    if (b.kind === 'TOGGLE') sink?.touchAction(b.action, !(sink.isHeld(b.action) ?? false));
+    else if (b.kind === 'PRESS') {
+      sink?.touchAction(b.action, true);
+      sink?.touchAction(b.action, false);
+    }
+    this.opts.onChange?.();
+  }
+
   private buttonDown(f: Finger): void {
     const sink = this.opts.sink();
+    const side = f.button!.stickSide;
+    if (side) {
+      f.timer = setTimeout(() => {
+        f.timer = null;
+        this.commit(f);
+      }, side.commitMs);
+      return;
+    }
     const b = f.button!.behavior;
     switch (b.kind) {
       case 'PRESS':
@@ -203,15 +268,15 @@ export class TouchController {
       case 'CHANNEL':
         sink?.touchAction(b.action, true);
         sink?.touchAction(b.action, false);
-        f.timer = setTimeout(() => {
-          f.timer = null;
-          f.held = true;
-        }, b.holdMs);
         break;
     }
   }
 
   private buttonUp(f: Finger, cancelled: boolean): void {
+    if (f.button!.stickSide) {
+      if (!cancelled) this.commit(f);
+      return;
+    }
     const sink = this.opts.sink();
     const b = f.button!.behavior;
     switch (b.kind) {
@@ -226,11 +291,7 @@ export class TouchController {
         }
         break;
       case 'CHANNEL':
-        // Hold-to-channel: lifting a held finger stops the channel it started.
-        if (f.held && !cancelled && (this.opts.isChanneling?.() ?? false)) {
-          sink?.touchAction(b.action, true);
-          sink?.touchAction(b.action, false);
-        }
+        // Lifting never stops a channel (see `CHANNEL`).
         break;
       default:
         break;

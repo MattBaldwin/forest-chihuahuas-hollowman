@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.camp-jacket',
-  name: 'Camp Jacket',
+  name: 'Camp jacket',
   description:
     'Layers of cloth stitched with fiber, patched at the elbows. Turns a scratch into a bruise.',
   rarity: 'NORMAL',

@@ -203,6 +203,13 @@ export interface SimOptions {
    */
   downedRulesOn?: boolean;
   /**
+   * Whether a downed player is alone, nobody able to revive them (#42): the short countdown,
+   * then camp. Defaults to single player. Only a single-player test start with a scripted
+   * teammate sets it false (the sparring ground's `sparTeam`, #397), so a down with a team can
+   * be seen without a server.
+   */
+  downedAlone?: boolean;
+  /**
    * Whether this game simulates the camp fire (#52): fuel, a light radius that follows it, the
    * safe zone, `ADD_FUEL` and `RELIGHT_FIRE`. Defaults to the session preset it starts with
    * (`session-preset.campfire`, off in every preset for now); test-kit builds turn it on
@@ -974,7 +981,7 @@ export function createSim(options: SimOptions): Sim {
         events,
         tick: () => tick,
         nowMs: () => tick * TICK_MS,
-        alone: options.mode === 'SINGLE_PLAYER',
+        alone: options.downedAlone ?? options.mode === 'SINGLE_PLAYER',
         rules: deathRules,
         clock,
         inventory,
