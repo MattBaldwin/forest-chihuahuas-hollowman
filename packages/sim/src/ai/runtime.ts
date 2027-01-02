@@ -10,7 +10,7 @@ import type { Rng } from '@fch/shared';
 import { query } from 'bitecs';
 import type { Components } from '../components';
 import type { EventBus } from '../events';
-import type { LightLineCheck } from '../light/lights';
+import type { LightBeam, LightLineCheck, LightShape } from '../light/lights';
 import type { PhysicsWorld } from '../physics/physics-world';
 import type { StaticPrimitive } from '../physics/static-world';
 import type { SimWorld } from '../systems/types';
@@ -57,7 +57,10 @@ export interface AiLight {
     p: { x: number; y: number; z: number },
     exclude?: number,
     clear?: LightLineCheck,
+    only?: LightShape,
   ): number;
+  /** The brightest beam on a point (#486); absent: none is ever. */
+  beamAt?(p: { x: number; y: number; z: number }, exclude?: number): LightBeam | null;
 }
 
 /** The camp's caches as a thief sees them (#50: the stash). */
@@ -109,6 +112,8 @@ export interface AiDeps {
   readonly fireRing?: () => FireZone | null;
   /** A foe after a crew member whose owner is within this, metres, goes for the owner (#465). */
   readonly foesPreferOwnerWithin?: number;
+  /** Of the foes after one owner and their crew, at least this share go for the owner (#486). */
+  readonly foesOnOwnerAtLeast?: number;
   /** How many who fear the camp fire may strike at once at someone at (x, z) by it, or null (#394). */
   readonly fireStrikers?: (x: number, z: number) => number | null;
   /** The static colliders' primitives: trunks, logs, blockers, camp props (#280). */
@@ -362,6 +367,9 @@ const DRAWN_NO_FARTHER = 4;
 /** Another this near ahead is in its way (m), and one this far out from the fire is not in the row (#51). */
 const IN_THE_WAY = 2.2;
 const IN_ROW = 6;
+
+/** One turned to a crew's owner (#486) keeps to them at least this long, seconds. */
+const ON_OWNER_SECONDS = 4;
 
 export function createAiRuntime(deps: AiDeps): AiRuntime {
   const { world, c, physics, config, rng } = deps;
@@ -742,7 +750,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
   // between a flashlight and a wraith leaves the wraith in the dark.
   const light: AiLight = {
     levelAt: (p, exclude) => deps.light.levelAt(p, exclude, clear),
-    sourceLevelAt: (p, exclude) => deps.light.sourceLevelAt(p, exclude, clear),
+    sourceLevelAt: (p, exclude, _clear, only) => deps.light.sourceLevelAt(p, exclude, clear, only),
+    beamAt: (p, exclude) => deps.light.beamAt?.(p, exclude) ?? null,
   };
 
   /** Who is going for whom this tick (`attackersOf`), worked out once a tick when asked. */
@@ -803,7 +812,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       if (insideKeepOut(keepOut(b), p.x, p.z)) return false;
       if (b.def.light.kind !== 'AVOID') return true;
       return (
-        light.sourceLevelAt({ x: p.x, y: groundY(p.x, p.z) + 1, z: p.z }) < b.def.light.threshold
+        light.sourceLevelAt(
+          { x: p.x, y: groundY(p.x, p.z) + 1, z: p.z },
+          undefined,
+          undefined,
+          shunned(b),
+        ) < b.def.light.threshold
       );
     },
     perchFor(b, avoid) {
@@ -852,7 +866,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     },
     shuns(b, point) {
       if (b.def.light.kind !== 'AVOID') return false;
-      return light.sourceLevelAt(point, b.eid) >= b.def.light.threshold;
+      return light.sourceLevelAt(point, b.eid, undefined, shunned(b)) >= b.def.light.threshold;
     },
     tooBright: (b, p) =>
       view.shuns(b, { x: p.x, y: groundY(p.x, p.z) + b.def.body.height * CHEST_HEIGHT, z: p.z }),
@@ -948,7 +962,11 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         const z = around.z + Math.sin(angle) * r;
         if (!grid.walkableAt(x, z, b.def.ai.maxWadeDepth)) continue;
         if (insideKeepOut(fire, x, z)) continue;
-        if (avoid !== null && light.sourceLevelAt({ x, y: groundY(x, z) + 1, z }) >= avoid)
+        if (
+          avoid !== null &&
+          light.sourceLevelAt({ x, y: groundY(x, z) + 1, z }, undefined, undefined, shunned(b)) >=
+            avoid
+        )
           continue;
         return { x, z };
       }
@@ -993,7 +1011,12 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
         dz = Math.sin(angle);
         const spot = view.walkablePointNear(b, { x: from.x + dx * r, z: from.z + dz * r }, 3);
         if (!spot || Math.hypot(spot.x - from.x, spot.z - from.z) < distance) continue;
-        const level = light.sourceLevelAt({ x: spot.x, y: groundY(spot.x, spot.z) + 1, z: spot.z });
+        const level = light.sourceLevelAt(
+          { x: spot.x, y: groundY(spot.x, spot.z) + 1, z: spot.z },
+          undefined,
+          undefined,
+          shunned(b),
+        );
         if (level < bestLevel) {
           best = spot;
           bestLevel = level;
@@ -1302,13 +1325,57 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       const a = (i / 8) * 2 * Math.PI;
       const x = p.x + Math.cos(a) * 2;
       const z = p.z + Math.sin(a) * 2;
-      const level = light.sourceLevelAt({ x, y, z }, b.eid);
+      const level = light.sourceLevelAt({ x, y, z }, b.eid, undefined, shunned(b));
       if (level > bestLevel) {
         bestLevel = level;
         best = { x, z };
       }
     }
     return best;
+  }
+
+  /** The shape of light `b` keeps out of (#486): all-round light only, if beams only make it flinch. */
+  const shunned = (b: Brain): LightShape | undefined =>
+    b.def.light.kind === 'AVOID' && b.def.light.beams ? 'ALL_ROUND' : undefined;
+
+  /**
+   * A beam on one that flinches from beams (#486): a step aside, out of the beam's way, on the
+   * side of it it already is (so a pack splits round it), at most once per `againMs`.
+   */
+  function flinchFrom(b: Brain, p: { x: number; y: number; z: number }): AiStateName | undefined {
+    const response = b.def.light;
+    if (response.kind !== 'AVOID' || !response.beams || b.leaving) return undefined;
+    if (b.state === 'FLINCH' || tickNow < (b.flinchAgainAt ?? 0)) return undefined;
+    // A bite begun goes through: the beam does not break it off (nor its pose, #310).
+    if (b.state === 'ATTACK' || (Combat.state[b.eid]?.action ?? 'NONE') !== 'NONE')
+      return undefined;
+    const chest = { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z };
+    const beam = light.beamAt?.(chest, b.eid) ?? null;
+    if (!beam || beam.level < response.threshold) return undefined;
+    // From the fire's safe ground the beam is nothing to it: it waits out there anyway (#394).
+    if (b.def.fearsFire && spares(b, beam.x, beam.z)) return undefined;
+    // Across the beam, to the side it is on (by its id when square in it).
+    const rx = p.x - beam.x;
+    const rz = p.z - beam.z;
+    let side = Math.sign(beam.aimX * rz - beam.aimZ * rx);
+    if (side === 0) side = b.eid % 2 === 0 ? 1 : -1;
+    const nx = -beam.aimZ * side;
+    const nz = beam.aimX * side;
+    const away = ((response.beams.flinchMs / 1000) * b.def.runSpeed) / 2;
+    const to = { x: p.x + nx * away, z: p.z + nz * away };
+    b.flinchTo = grid.walkableAt(to.x, to.z, b.def.ai.maxWadeDepth) ? to : null;
+    // The one holding the beam has given themselves away: it knows them, and comes on after.
+    if (view.targetable(beam.eid)) {
+      b.awareness.set(beam.eid, Math.max(b.awareness.get(beam.eid) ?? 0, config.alertAwareness));
+      if (b.target === null) b.target = beam.eid;
+      if (b.target === beam.eid) {
+        b.seenAt = tickNow;
+        b.lastKnown = { x: beam.x, z: beam.z };
+      }
+    }
+    b.until = tickNow + ticksIn(response.beams.flinchMs / 1000);
+    b.flinchAgainAt = b.until + ticksIn(response.beams.againMs / 1000);
+    return 'FLINCH';
   }
 
   /** Light first: it overrides what the enemy was doing. */
@@ -1318,6 +1385,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.lit = light.sourceLevelAt(
       { x: p.x, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z },
       b.eid,
+      undefined,
+      shunned(b),
     );
     switch (response.kind) {
       case 'STUNNED_BY':
@@ -1334,7 +1403,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           b.fleeFrom = brightestSide(b, p);
           return 'FLEE';
         }
-        return undefined;
+        return flinchFrom(b, p);
       case 'VULNERABLE_ONLY_IN': {
         // Blows land, but do nothing, outside the light: the combat core reads resistances.
         const lit = b.lit >= response.threshold;
@@ -1362,6 +1431,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       b.drawnBy = null;
       return;
     }
+    // Turned to the owner so that enough go for them (#486): a taunt does not take it back.
+    if (tickNow < (b.onOwnerUntil ?? 0)) return;
     let best = Number.POSITIVE_INFINITY;
     for (const t of taunters) {
       if (!hostile(c, b.eid, t.eid)) continue;
@@ -1424,6 +1495,62 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     b.lastKnown = { x: there.x, z: there.z };
     b.lastKnownAt = tickNow;
     b.seenAt = tickNow;
+  }
+
+  /**
+   * Of two or more foes of a swarming kind (a pack) after one owner and their crew (#486), at least
+   * `foesOnOwnerAtLeast` go for the
+   * owner: the crew supports, it does not take the whole fight. Those after the crew nearest the
+   * owner turn to the owner first, taunted or not (for a while no taunt takes them back); not one
+   * in its attack, not a `GUARDED` one.
+   */
+  function onOwner(): void {
+    const share = deps.foesOnOwnerAtLeast ?? 0;
+    if (share <= 0) return;
+    const by = new Map<number, { onOwner: number; onCrew: Brain[] }>();
+    for (const b of brains.values()) {
+      const t = b.target;
+      if (t === null || b.leader !== null || b.def.ai.temperament === 'GUARDED') continue;
+      if (Combat.state[b.eid]?.action === 'DEFEATED') continue;
+      // Packs only: a kind that swarms. Turning lone fighters such as the Hollowed onto the owner
+      // let the crew bite them unopposed, and its share of the fight went up, not down.
+      if (!b.def.ai.swarm) continue;
+      const lead = brains.get(t)?.leader ?? null;
+      const owner = lead ?? t;
+      if (!hostile(c, b.eid, owner)) continue;
+      let g = by.get(owner);
+      if (!g) by.set(owner, (g = { onOwner: 0, onCrew: [] }));
+      if (lead === null) g.onOwner++;
+      else g.onCrew.push(b);
+    }
+    for (const [owner, g] of by) {
+      if (g.onCrew.length === 0 || !isTargetable(c, owner)) continue;
+      const there = at(owner);
+      if (!there) continue;
+      // A fight of one foe is the crew's to take (a taunt, #465); two or more are a pack.
+      const total = g.onOwner + g.onCrew.length;
+      if (total < 2) continue;
+      const needed = Math.ceil(share * total);
+      const free = g.onCrew
+        .filter((b) => b.state !== 'ATTACK')
+        .map((b) => {
+          const p = at(b.eid);
+          return { b, d: p ? Math.hypot(p.x - there.x, p.z - there.z) : Infinity };
+        })
+        .sort((a, z) => a.d - z.d || a.b.eid - z.b.eid);
+      let on = g.onOwner;
+      for (const { b } of free) {
+        if (on >= needed) break;
+        b.target = owner;
+        b.tauntedBy = null;
+        b.onOwnerUntil = tickNow + ticksIn(ON_OWNER_SECONDS);
+        b.awareness.set(owner, Math.max(b.awareness.get(owner) ?? 0, config.alertAwareness));
+        b.lastKnown = { x: there.x, z: there.z };
+        b.lastKnownAt = tickNow;
+        b.seenAt = tickNow;
+        on++;
+      }
+    }
   }
 
   /**
@@ -1535,6 +1662,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
       }
     }
 
+    onOwner();
     for (const b of brains.values()) {
       const p = at(b.eid);
       if (!p) continue;
@@ -1891,7 +2019,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     if (!grid.lineClear(p.x, p.z, x, z, b.def.ai.maxWadeDepth)) return null;
     if (b.def.light.kind === 'AVOID') {
       const chest = { x, y: p.y + b.def.body.height * CHEST_HEIGHT, z };
-      if (light.sourceLevelAt(chest, b.eid) >= b.def.light.threshold) return null;
+      if (light.sourceLevelAt(chest, b.eid, undefined, shunned(b)) >= b.def.light.threshold)
+        return null;
     }
     b.lunged += step;
     return { x: fx * speed, z: fz * speed };
@@ -2124,7 +2253,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
           // Light it avoids stops it at the edge (the campfire rule): it never steps in.
           if (b.def.light.kind === 'AVOID') {
             const ahead = { x: p.x + ux, y: p.y + b.def.body.height * CHEST_HEIGHT, z: p.z + uz };
-            if (light.sourceLevelAt(ahead, eid) >= b.def.light.threshold) {
+            if (light.sourceLevelAt(ahead, eid, undefined, shunned(b)) >= b.def.light.threshold) {
               ux = 0;
               uz = 0;
               b.blocked = true;
@@ -2207,6 +2336,8 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
                 z: p.z + nz / n,
               },
               eid,
+              undefined,
+              shunned(b),
             ) >= b.def.light.threshold;
           // Nor into the fire's keep-out (#52).
           const intoFire =

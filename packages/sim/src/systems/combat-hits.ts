@@ -263,6 +263,8 @@ function strike(ctx: SimContext, hit: Contact, stood: CombatMotion): HitOutcome[
 const BLOCKED_PUSH = 0.35;
 /** How far inside the attacker's reach a chain keeps its target (m). */
 const CHAIN_MARGIN = 0.08;
+/** The farthest a blow throws a light body, m (#486). */
+const THROWN_MOST = 2;
 
 /** The target gives ground, straight away from the attacker (`knockback` system). */
 function pushBack(ctx: SimContext, { attacker, target, attack }: Contact, blocked: boolean): void {
@@ -273,8 +275,13 @@ function pushBack(ctx: SimContext, { attacker, target, attack }: Contact, blocke
   const d = Math.hypot(x, z);
   if (d < 1e-6) return;
   let far = attack.knockback * (blocked ? BLOCKED_PUSH : 1);
+  const inChain = (attack.step ?? 0) + 1 < (attack.steps ?? 1);
+  // A blow that ends a chain or stands alone throws a light body further (#486: a Rattler under
+  // a sweep), up to THROWN_MOST. Inside a chain the push keeps its size: it is held in reach.
+  const weight = (ctx.c.CombatProfile.weight[target] as number | undefined) ?? 1;
+  if (!inChain && weight < 1) far = Math.min(far / weight, Math.max(far, THROWN_MOST));
   // A blow inside a chain never knocks its target out of the reach of the next one.
-  if ((attack.step ?? 0) + 1 < (attack.steps ?? 1)) {
+  if (inChain) {
     const reach = attack.reach + attack.hitRadius + (ctx.c.Hitbox.radius[target] as number);
     far = Math.min(far, Math.max(0, reach - CHAIN_MARGIN - d));
   }
