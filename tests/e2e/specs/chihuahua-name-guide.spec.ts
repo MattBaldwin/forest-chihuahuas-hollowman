@@ -88,6 +88,21 @@ for (const [name, viewport] of [
       if (naming && line) expect(meets(naming, line)).toBe(false);
       // Given its moment to go under a card that came with it.
       if (i >= 5) expect(await cardsOn(), `${name}: cards on the name card`).toEqual([]);
+      // Nor over the player (pushed down sideways under the XP card, it covered their head).
+      const me = await page.evaluate(() => {
+        const w = window as unknown as {
+          __FCH__: { game: { getState(): { localEntityId: number | null } } };
+          __FCH_COMBAT__: { bodyBox(id: number, pad?: number): Rect | null };
+        };
+        const id = w.__FCH__.game.getState().localEntityId;
+        return id === null ? null : w.__FCH_COMBAT__.bodyBox(id, 0.05);
+      });
+      expect(me, 'the player is drawn').not.toBeNull();
+      if (naming && me)
+        expect(
+          meets(naming, me),
+          `${name}: the name card ${JSON.stringify(naming)} over the player ${JSON.stringify(me)}`,
+        ).toBe(false);
       await page.waitForTimeout(100);
     }
     note(`${name}: the name card alone at the top`);

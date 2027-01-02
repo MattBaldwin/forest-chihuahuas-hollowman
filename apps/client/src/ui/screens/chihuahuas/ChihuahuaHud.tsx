@@ -28,7 +28,6 @@ import {
 } from '../../../state/chihuahua-store';
 import { useGameState } from '../../../state/game-store';
 import { useHideUnderCards } from '../../hide-under-cards';
-import { useUnderCards } from '../downed/fit-between';
 import styles from './ChihuahuaHud.module.css';
 import { setNamingShown } from './naming-shown';
 
@@ -338,10 +337,9 @@ export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
 /** A small prompt to name a recruit; it never blocks play, and "Later" puts it away. */
 function NamePrompt({ member }: { member: PartyRecord }) {
   const [name, setName] = useState('');
-  // The guide card steps aside while it is up (item 9 of the #397 follow-up), and it goes under
-  // any other card in its place (sideways, the XP card the recruiting gave lay on it).
-  const form = useRef<HTMLFormElement>(null);
-  useUnderCards(form);
+  // The guide card (and sideways the XP card) steps aside while it is up (item 9 of the #397
+  // follow-up). It keeps its own place: moved down under them as they went, it lay on the
+  // player's head sideways.
   useLayoutEffect(() => {
     setNamingShown(true);
     return () => setNamingShown(false);
@@ -349,7 +347,6 @@ function NamePrompt({ member }: { member: PartyRecord }) {
   const type = typeDef(member.chihuahuaId);
   return (
     <form
-      ref={form}
       className={`ui-interactive ${styles.naming}`}
       data-testid="name-prompt"
       onSubmit={(e) => {
