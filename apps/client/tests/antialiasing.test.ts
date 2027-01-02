@@ -28,6 +28,8 @@ vi.mock('postprocessing', () => {
   class EffectComposer {
     readonly passes: unknown[] = [];
     readonly options: { multisampling?: number };
+    readonly inputBuffer = {};
+    readonly outputBuffer = {};
     static last: EffectComposer | null = null;
     constructor(_renderer: unknown, options: { multisampling?: number }) {
       this.options = options;
@@ -54,7 +56,10 @@ vi.mock('postprocessing', () => {
       readonly copy = true;
       dispose() {}
     },
-    SMAAEffect: effect('SMAA'),
+    SMAAEffect: class extends effect('SMAA') {
+      setAttributes() {}
+    },
+    EffectAttribute: { CONVOLUTION: 2 },
     SMAAPreset: { HIGH: 2 },
     BloomEffect: effect('Bloom'),
     ChromaticAberrationEffect: effect('Aberration'),

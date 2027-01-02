@@ -1,16 +1,9 @@
-import {
-  CopyPass,
-  EffectComposer,
-  EffectPass,
-  type Pass,
-  RenderPass,
-  SMAAEffect,
-  SMAAPreset,
-} from 'postprocessing';
+import { CopyPass, EffectComposer, EffectPass, type Pass, RenderPass } from 'postprocessing';
 import { type Camera, type Scene, type WebGLRenderer } from 'three';
 import { keepContextAttributes } from './context-loss';
 import { chosenFormats } from './debug/gl-debug-flags';
 import { frameBufferType, msaaSamples, readGlCaps, typeName } from './gl-caps';
+import { ColorSmaa, oneSceneTarget } from './one-scene-target';
 import type { QualityPreset } from './quality';
 
 /** The preset fields that decide how a scene is anti-aliased. */
@@ -43,11 +36,10 @@ export class AntialiasedPath {
     const samples = msaaSamples(quality.msaaSamples, caps);
     // Half float where the context can render to it, else 8-bit (#191).
     this.composer = new EffectComposer(renderer, { frameBufferType: type, multisampling: samples });
+    oneSceneTarget(this.composer);
     chosenFormats.set('aa.target', `${typeName(type)}×${samples}`);
     this.composer.addPass(new RenderPass(scene, camera));
-    this.finalPass = quality.smaa
-      ? new EffectPass(camera, new SMAAEffect({ preset: SMAAPreset.HIGH }))
-      : new CopyPass();
+    this.finalPass = quality.smaa ? new EffectPass(camera, new ColorSmaa()) : new CopyPass();
     this.composer.addPass(this.finalPass);
   }
 

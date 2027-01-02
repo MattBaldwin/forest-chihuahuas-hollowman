@@ -187,12 +187,13 @@ and the report shows it as debt; if it grows past the cap the gate fails; once i
 the report asks for the entry to be deleted. Add an entry only for a reviewed, ticketed overrun
 (`--record-debt` writes entries for everything over budget, so check what it wrote).
 
-Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027):
+Recorded with this page (#156); #159 cleared the snapshot entry (ADR 0027), and #412 the one for
+Medium's GPU memory (319.5 MB, now 214): only the target the scene is drawn into is multisampled and
+has depth (`one-scene-target.ts`).
 
-| Measurement                         | Today    | Budget  | Issue | Cause                                                                                                                                  |
-| ----------------------------------- | -------- | ------- | ----- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Medium GPU memory (every view)      | 319.5 MB | 256 MB  | #160  | Two full-resolution 4× MSAA half-float targets with depth (≈ 199 MB): the post composer's output buffer is multisampled like its input |
-| Uploads round the camp, worst frame | 4.0 MB   | 3.15 MB | #444  | Merged meshes handed over in the frame they first come into view; seen since `perf:check` flies in fixed steps (#439)                  |
+| Measurement                         | Today  | Budget  | Issue | Cause                                                                                                                 |
+| ----------------------------------- | ------ | ------- | ----- | --------------------------------------------------------------------------------------------------------------------- |
+| Uploads round the camp, worst frame | 4.0 MB | 3.15 MB | #444  | Merged meshes handed over in the frame they first come into view; seen since `perf:check` flies in fixed steps (#439) |
 
 #268 corrected the meter, which had counted compressed textures at 4 bytes per texel (BC7, ASTC 4×4
 and ETC2 RGBA8 take 1). Main read 16.2 MB too high on every preset. The Medium caps were lowered by
