@@ -63,6 +63,8 @@ export interface BuildingPlan {
   curtains: readonly (Box & { id: string; h: number; from: number })[];
   /** Where to stand to do the task, and where what it needs may lie, `y` above the floor. */
   socket: Spot & { room: string };
+  /** Before what hangs on a wall for the look of it, facing that wall. */
+  fuses: Spot & { room: string };
   pieces: readonly (Spot & { room: string; y: number })[];
   chest: Spot & { room: string };
   /** The roof: its ridge runs along x above z = 0. */
@@ -85,8 +87,8 @@ const OUT = 0.24;
 const IN = 0.14;
 
 /**
- * Three rooms round one loop: from each there are two ways on, or one and a place to hide. The
- * task is the furthest from the door.
+ * Three rooms round one loop, and a way out at the back for who has something coming in at the
+ * front. The task is the furthest from the front door.
  */
 export const CABIN: BuildingPlan = {
   rooms: [
@@ -107,7 +109,7 @@ export const CABIN: BuildingPlan = {
     },
     { from: [-5, -4.25], to: [5, -4.25], t: OUT, openings: [{ at: 2.6, ...WINDOW }] },
     { from: [-5, -4.25], to: [-5, 4.25], t: OUT, openings: [{ at: 5.35, ...WINDOW, shut: true }] },
-    { from: [5, -4.25], to: [5, 4.25], t: OUT, openings: [{ at: 2.35, ...WINDOW }] },
+    { from: [5, -4.25], to: [5, 4.25], t: OUT, openings: [{ at: 2.35, ...DOOR }] },
     {
       from: [0.8, -4.25],
       to: [0.8, 4.25],
@@ -124,6 +126,7 @@ export const CABIN: BuildingPlan = {
     { id: 'front-store', rooms: ['front', 'store'], x: 0.8, z: -3.15 },
     { id: 'front-bedroom', rooms: ['front', 'bedroom'], x: 0.8, z: 2 },
     { id: 'bedroom-store', rooms: ['bedroom', 'store'], x: 4.1, z: 0 },
+    { id: 'back-door', rooms: ['store', null], x: 5, z: -1.9 },
   ],
   hides: [
     { room: 'front', form: 'CURTAIN', x: -2.4, z: -3.85, yaw: 0, stand: [-2.4, -3.05] },
@@ -136,7 +139,7 @@ export const CABIN: BuildingPlan = {
     { id: 'shelf', x: 0.5, z: 0.1, hx: 0.18, hz: 0.6, h: 1.7 },
     { id: 'bed', x: 2.1, z: 3.5, hx: 1.05, hz: 0.5, h: 0.62, from: 0.38 },
     { id: 'wardrobe', x: 1.9, z: -0.4, hx: 0.55, hz: 0.32, h: 2 },
-    { id: 'generator', x: 3.3, z: -3.75, hx: 0.55, hz: 0.36, h: 0.9 },
+    { id: 'generator', x: 3, z: -3.75, hx: 0.55, hz: 0.36, h: 0.9 },
     { id: 'chest', x: -4.5, z: 3.65, hx: 0.3, hz: 0.45, h: 0.5 },
   ],
   yard: [
@@ -144,7 +147,9 @@ export const CABIN: BuildingPlan = {
     { id: 'logs', x: 4.05, z: 4.62, hx: 0.55, hz: 0.24, h: 0.6 },
   ],
   curtains: [{ id: 'curtain', x: -2.4, z: -3.5, hx: 0.75, hz: 0.04, h: 2.1, from: 0.05 }],
-  socket: { room: 'store', x: 3.3, z: -3, yaw: 0 },
+  // At the crank, on the end of it that one sees from the doorway.
+  socket: { room: 'store', x: 2, z: -3.5, yaw: -Math.PI / 2 },
+  fuses: { room: 'store', x: 3, z: -3, yaw: 0 },
   pieces: [
     { room: 'front', x: -2.9, z: 0.3, y: 0.76, yaw: 0 },
     { room: 'front', x: 0.5, z: 0.1, y: 1.1, yaw: 0 },
@@ -179,6 +184,8 @@ export interface Solid {
   hangs?: readonly [x: number, z: number];
   /** Which wall it is fixed to, and goes with: along x or z, and where that wall stands. */
   wall?: readonly ['x' | 'z', number];
+  /** On the outside of that wall, where nobody in the house sees it. */
+  out?: true;
   points: number[];
 }
 
@@ -342,12 +349,17 @@ export function solids(plan: BuildingPlan): Solid[] {
   for (const f of plan.furniture) stands('furniture', f);
   for (const f of plan.yard ?? []) stands('furniture', { ...f, from: -floor, h: f.h - floor });
   for (const f of plan.curtains) stands('curtain', f);
-  // A step before the door.
-  const door = plan.doorways.find((d) => d.rooms[1] === null)!;
-  out.push({
-    kind: 'floor',
-    points: box(door.x - 0.8, door.x + 0.8, door.z, door.z + 0.9, -DEEP, floor / 2),
-  });
+  // A step before each door.
+  for (const { rooms, x, z } of plan.doorways) {
+    if (rooms[1] !== null) continue;
+    const beside = Math.abs(z) < z1 - 1e-6;
+    const [a, b] = [x, z].map((v, k) =>
+      (k === 0) === beside
+        ? [Math.min(v, v + 0.9 * Math.sign(v)), Math.max(v, v + 0.9 * Math.sign(v))]
+        : [v - 0.8, v + 0.8],
+    ) as [[number, number], [number, number]];
+    out.push({ kind: 'floor', points: box(...a, ...b, -DEEP, floor / 2) });
+  }
   return out;
 }
 

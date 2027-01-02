@@ -302,9 +302,25 @@ describe('a furnished building (#485)', () => {
       { x: 1.6, y: 3, z: -0.35 },
     );
     expect([...past]).toEqual(['z-']);
-    const east = all.flatMap((s, i) => (s.wall?.[0] === 'x' && s.wall[1] === 5 ? [drawn[i]] : []));
+    const east = all.flatMap((s, i) =>
+      s.wall?.[0] === 'x' && s.wall[1] === 5 && !s.out ? [drawn[i]] : [],
+    );
     expect(east.length).toBeGreaterThan(1);
-    expect(east.filter((d) => d).length).toBeGreaterThan(1);
+    // The picture, the boards and the shelf; what is fixed to it in the store is out with that room.
+    expect(east.some((d) => d)).toBe(true);
+  });
+
+  it('draws nothing on the outside of its walls for who is in it, and all of it for who is not', () => {
+    const { solids: all } = furnish(CABIN, solids(CABIN));
+    const sight = new Sight(CABIN, all);
+    const outside = all.flatMap((s, i) => (s.out ? [i] : []));
+    // Two door leaves, a lamp, ivy and the boards at the corners.
+    expect(outside.length).toBeGreaterThan(10);
+    const eye = { x: -2.5, y: 2.8, z: -2.8 };
+    const within = sight.view(2, { x: 1.2, y: 1.3, z: -3.1 }, eye).drawn;
+    for (const i of outside) expect(within[i]).toBe(false);
+    const without = sight.view(-1, { x: -1.4, y: 1.3, z: 8 }, { x: -1.4, y: 3, z: 11 }).drawn;
+    for (const i of outside) expect(without[i]).toBe(true);
   });
 
   it('shows in a room no rafter of the next one whose wall is out of the picture', () => {

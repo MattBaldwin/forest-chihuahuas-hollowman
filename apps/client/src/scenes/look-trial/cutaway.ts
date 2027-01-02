@@ -177,11 +177,14 @@ export class Sight {
     const half = eye.z > 0 ? 1 : -1;
     const above = eye.y > top - slope * Math.abs(eye.z) - ROOF ? half : 0;
     const inWay = new Set<number>();
-    const drawn = this.solids.map(({ kind, half: of, wall: on }, i) => {
+    const drawn = this.solids.map(({ kind, half: of, wall: on, out }, i) => {
       const box = this.boxes[i]!;
       // The next room's floor stays, and a step outside goes with the ground round it: where the
       // picture starts. Gone before, the ground under it lay bare.
       if (kind === 'floor') return true;
+      // Behind a wall that stands, or gone with it. Drawn, a face of it seen edge on would come through
+      // the wall as a line: so steep, its depth is off by more than the wall is thick.
+      if (out) return false;
       if (of && above === of) return false;
       // The roof is one over all rooms, but what hangs under it in the next one goes with the wall.
       if (kind === 'roof') return true;
