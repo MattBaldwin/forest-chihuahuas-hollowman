@@ -25,6 +25,7 @@ import {
   wantsCampfire,
   wantsNightWaves,
   wantsPacks,
+  wantsScares,
   wantsChihuahuas,
   wantsCreatures,
   wantsTestStart,
@@ -60,6 +61,7 @@ export type GameLaunch =
       crew?: true;
       campfire?: true;
       nightWaves?: true;
+      scares?: true;
     }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
@@ -90,6 +92,8 @@ export function parseGameLaunch(
     const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
     // Mark and the night's wave (#51): the same, but the playable build's is off on `?nightwaves=off`.
     const nightWaves = wantsNightWaves(search, testKit, PLAYABLE_BUILD);
+    // Staged scares (#491, rough cut): `?scares=on`.
+    const scares = wantsScares(search, testKit, PLAYABLE_BUILD);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),
@@ -98,6 +102,7 @@ export function parseGameLaunch(
       ...(crew ? { crew: true as const } : {}),
       ...(campfire ? { campfire: true as const } : {}),
       ...(nightWaves ? { nightWaves: true as const } : {}),
+      ...(scares ? { scares: true as const } : {}),
     };
   }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
@@ -295,6 +300,7 @@ export async function createTransport(
       ...(launch.crew ? { crewInWorld: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
+      ...(launch.scares ? { scaresOn: true } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

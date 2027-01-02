@@ -172,6 +172,14 @@ export function wantsPacks(search: string, allowed = TEST_KIT, playable = false)
 }
 
 /**
+ * Whether a launch stages scares (#491, rough cut): `?scares=on`, in test-kit and playable builds.
+ * Off unless asked for while the first two are judged.
+ */
+export function wantsScares(search: string, allowed = TEST_KIT, playable = false): boolean {
+  return (allowed || playable) && new URLSearchParams(search).get('scares') === 'on';
+}
+
+/**
  * Whether a launch turns wild chihuahua encounters on (#64): the `chihuahuas` scene param, set by
  * Test starts → Chihuahuas, else `?chihuahuas=on`. Test-kit builds only, like creatures:
  * the shipped presets keep encounters off until chihuahuas have their models and screens.
