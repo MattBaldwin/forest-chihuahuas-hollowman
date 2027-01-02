@@ -19,7 +19,9 @@ export default ScareType.define({
   // (at most about 3.9 m to the side; the picture's 14 degrees from 5.5 m behind the eyes allow
   // 4.2 m there).
   spread: 5,
-  within: 12,
+  // From up to 18 m once it has been 0.3 s in the picture (#505: 12 m was the bottleneck; the
+  // owner asked for more of the run).
+  within: 18,
   whenLit: true,
   beatMs: 900,
   picture: { halfAngle: 14, holdMs: 300 },

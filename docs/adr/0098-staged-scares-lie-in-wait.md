@@ -64,6 +64,14 @@ Scare Director (#76) can take them over.
   It keeps its turn for six tries that find no place, not two. It must stand hidden yet in the
   picture, which a small place often has no room for at once, and another Hollowed coming first
   would take its place for good.
+- **From 18 m, and open until it has run (#505, measured on the playable's world).** "The first
+  one" bursts from up to 18 m once it has been 0.3 s in the picture (it was 12 m: 16 walkers per
+  style showed that was where it was lost, the walk having turned away before it came so near).
+  Another scare coming first no longer closes it: it stays open on day 1 until it has run once,
+  with the normal gap between the two. From day 2 it is closed, run or not. A first scare that
+  ran by 300 s: 47 of 64 walkers before, 51 after. On an open road it still finds no place out of
+  sight ahead; there "Behind you" comes first. Roadside cover and keeping a passed one showed no
+  gain and were left out.
 - **Heard first (#505).** `fairMs` sets a floor on the time from the first warning to the first blow.
   "Behind you" is out of sight by nature: its scream, placed in the world where it stands, comes at
   least 1.2 s before any blow, by night too.
