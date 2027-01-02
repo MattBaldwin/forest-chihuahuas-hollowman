@@ -57,7 +57,7 @@ import {
   worn,
 } from './layout';
 import { dappledDepth, glowMaterial, trialMaterial } from './material';
-import { TrialPlayer } from './player';
+import { Soles, TrialPlayer } from './player';
 import type { CameraCollider } from '../../camera/camera-collider';
 import {
   type Block,
@@ -103,7 +103,9 @@ import {
   unshadedCover,
 } from './flag';
 import { hangings, type Perch, ROPES } from './hang';
-import { CABIN, greyBuilding, inRooms, solids } from './building';
+import { CABIN, solids } from './building';
+import { furnish } from './furnish';
+import { houseMaterial } from './house-look';
 import { Cutaway } from './cutaway';
 import { grove, thinned, type Tree, GIRTH, YOUNG } from './grove';
 import { Spots } from './near';
@@ -621,7 +623,7 @@ export class LookTrial {
     }
     yield* this.leave(props);
     yield;
-    this.house(props);
+    this.house();
     yield;
     this.hang(props);
     // Ground cover: its own leaves, with no shadow lookups, behind a switch (#412).
@@ -633,14 +635,16 @@ export class LookTrial {
     ground.press((x, z) => Math.min(this.footprints.gap(x, z), this.fromRock(x, z)));
   }
 
-  /** The cabin to go into, grey for now (#485): its shapes are its bodies, one and the same. */
-  private house(material: Material): void {
+  /** The cabin to go into (#485). */
+  private house(): void {
     const { x, z, yaw } = CABIN_AT;
-    const all = solids(CABIN);
-    const parts = greyBuilding(all, inRooms(CABIN));
-    const g = mergeGeometries(parts);
-    g.setIndex([...Array(g.getAttribute('position').count).keys()]);
-    const mesh = new InstancedMesh(g, material, 1);
+    const bodies = solids(CABIN);
+    const { solids: all, parts, rests } = furnish(CABIN, bodies);
+    const { material, goesOn } = houseMaterial(CABIN, rests);
+    material.name = 'trial-house';
+    this.textures.push(rests.map);
+    this.materials.push(material);
+    const mesh = new InstancedMesh(mergeGeometries(parts), material, 1);
     mesh.setColorAt(0, UNTINTED);
     mesh.boundingSphere = new Sphere(new Vector3(), 12);
     mesh.position.set(x, drawnHeight(x, z), z);
@@ -648,10 +652,12 @@ export class LookTrial {
     mesh.castShadow = mesh.receiveShadow = true;
     mesh.customDepthMaterial = this.gaps;
     this.root.add(mesh);
-    this.stand(parts, { x, z, yaw, size: 1 });
-    this.shaped.at(-1)!.pieces = all.filter((s) => s.kind !== 'curtain').map((s) => s.points);
+    this.stand(parts.slice(0, bodies.length), { x, z, yaw, size: 1 });
+    this.shaped.at(-1)!.pieces = bodies.filter((s) => s.kind !== 'curtain').map((s) => s.points);
     const at = { x, y: drawnHeight(x, z), z, yaw };
-    this.cutaways.push(new Cutaway(CABIN, all, parts, mesh, at));
+    const cutaway = new Cutaway(CABIN, all, parts, mesh, at);
+    cutaway.goesOn = goesOn;
+    this.cutaways.push(cutaway);
     this.slabs.push({ x, z, yaw, w: 5.2, d: 4.55, h: 4.5, shaped: true, hollow: true });
   }
 
@@ -2021,6 +2027,7 @@ export class LookTrial {
     const room = !aiming && this.cutaways.some((c) => c.holds(who.x, who.z)) ? 1 : 0;
     const step = passed >= 0 && passed < 0.5 ? passed / COMES_IN : 1;
     this.indoors += Math.max(-step, Math.min(step, room - this.indoors));
+    Soles.indoors = this.indoors;
     const lower = LOWER * this.indoors * this.indoors * (3 - 2 * this.indoors);
     if (!overShoulder()) return lower;
     this.riser ??= new Rise(this.mounds, drawnHeight);
@@ -2210,6 +2217,12 @@ export class LookTrial {
   }
 
   heightAt(x: number, z: number): number {
+    return drawnHeight(x, z);
+  }
+
+  /** What is underfoot there: the ground as drawn, or a building's floor. */
+  floorAt(x: number, z: number): number {
+    for (const c of this.cutaways) if (c.holds(x, z)) return c.floor;
     return drawnHeight(x, z);
   }
 

@@ -77,6 +77,8 @@ export interface SurfaceOptions {
    * cover is most of the forest's pixels, and its nine-tap shadow filter the dearest part of them).
    */
   unshaded?: boolean;
+  /** A house and what is in it: its rooms have only the light of their windows (`house-look.ts`). */
+  house?: boolean;
   color?: ColorRepresentation;
   /** How much of its light it keeps at night: pale bark would glow. A uniform, no program. */
   nightly?: number;
@@ -240,13 +242,13 @@ const TORCH_SPILLS = ((): string => {
 })();
 
 /** Timber and cloth people left behind (`TORCH_SPILLS`). */
-const left = (o: SurfaceOptions): boolean => !!o.cloth || (!!o.melts && !o.opens);
+const left = (o: SurfaceOptions): boolean => !!o.house || !!o.cloth || (!!o.melts && !o.opens);
 
 /** What keeps part of its own colour by the moon (`DYED`): cloth, timber and rope. */
 const owns = (o: SurfaceOptions): boolean => !!o.cloth || (left(o) && o.lay === 'uv');
 
 /** What has parts inside a tent (`ROOM_UV`). */
-const rooms = (o: SurfaceOptions): boolean => !!o.melts && o.lay === 'uv';
+const rooms = (o: SurfaceOptions): boolean => !!o.house || (!!o.melts && o.lay === 'uv');
 
 /** Where the moon's blue gives way to a torch: that, and bark. */
 const fades = (o: SurfaceOptions): boolean => left(o) || (!!o.opens && !o.leaves);
@@ -1161,6 +1163,8 @@ export interface Extra {
   tint?: string;
   /** Replaces the plain detail sampling. */
   surface?: string;
+  /** Its light, before what all surfaces get at night and in the air. */
+  light?: string;
   /** What happens to the finished colour, light and air and all. */
   after?: string;
   uniforms?: Record<string, { value: unknown }>;
@@ -1225,7 +1229,7 @@ export function trialMaterial(
           .replace(
             'getDirectionalLightInfo( directionalLight, directLight );',
             (s) =>
-              `${s}${rooms(o) ? ' directLight.color *= step( - 200.0, vLtUv.x ); vec3 ltSun = directLight.color;' : ''}`,
+              `${s}${rooms(o) ? ` directLight.color *= step( - 200.0, vLtUv.x )${o.house ? ' * ltSunny' : ''}; vec3 ltSun = directLight.color;` : ''}`,
           )
           // In a house the shade is whole: none of the sun or the moon comes through the roof.
           .replace(/getShadow\( directionalShadowMap\[ i \][^;]*;/, (s) =>
@@ -1273,7 +1277,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
             ? EDGE
             : o.leaves
               ? NIGHT_LEAVES
-              : extra
+              : extra && !extra.light
                 ? ''
                 : nightWood(
                     // Every fold of a cloth has an edge: lit like a pole's, it was satin.
@@ -1289,6 +1293,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
                     fades(o),
                     o.cloth === 'marked',
                   )) +
+          (extra?.light ?? '') +
           // Knee-deep mist lies before a tent; up its side it was a pale smear.
           (o.cloth ? 'ltIndoors = max( ltIndoors, 0.8 );' : '') +
           FINISH.replace(
@@ -1336,6 +1341,7 @@ ${AIR_PARS}${o.cloth || o.mossEdge ? NOISE : ''}${o.cloth ? CLOTH_PARS : ''}${ex
     o.lurks,
     extra?.key,
     ...(o.unshaded ? ['unshaded'] : []),
+    ...(o.house ? ['house'] : []),
   ]);
   // Characters clone their materials to tint them; the trial's keep their own colours.
   m.clone = (() => m) as typeof m.clone;

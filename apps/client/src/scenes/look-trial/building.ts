@@ -23,6 +23,8 @@ export interface Opening {
   w: number;
   sill: number;
   top: number;
+  /** Boards are nailed across it. */
+  shut?: boolean;
 }
 /** From one point to another along x or z, in order of x or z. */
 export interface Wall {
@@ -62,7 +64,14 @@ export interface BuildingPlan {
   pieces: readonly (Spot & { room: string; y: number })[];
   chest: Spot & { room: string };
   /** The roof: its ridge runs along x above z = 0. */
-  roof: { eaves: number; ridge: number; over: number; t: number };
+  roof: {
+    eaves: number;
+    ridge: number;
+    over: number;
+    t: number;
+    /** Where it has fallen in: each on one side of the ridge. */
+    holes?: readonly Box[];
+  };
   /** The floor's height above the ground around it. */
   floor: number;
 }
@@ -95,7 +104,7 @@ export const CABIN: BuildingPlan = {
       ],
     },
     { from: [-5, -4.25], to: [5, -4.25], t: OUT, openings: [{ at: 2.6, ...WINDOW }] },
-    { from: [-5, -4.25], to: [-5, 4.25], t: OUT, openings: [{ at: 5.35, ...WINDOW }] },
+    { from: [-5, -4.25], to: [-5, 4.25], t: OUT, openings: [{ at: 5.35, ...WINDOW, shut: true }] },
     { from: [5, -4.25], to: [5, 4.25], t: OUT, openings: [{ at: 2.35, ...WINDOW }] },
     {
       from: [0.8, -4.25],
@@ -137,14 +146,26 @@ export const CABIN: BuildingPlan = {
     { room: 'store', x: 4.6, z: -3.85, y: 0, yaw: 0 },
   ],
   chest: { room: 'front', x: -3.8, z: 3.65, yaw: -Math.PI / 2 },
-  roof: { eaves: 2.6, ridge: 4.5, over: 0.5, t: 0.14 },
+  roof: {
+    eaves: 2.6,
+    ridge: 4.5,
+    over: 0.5,
+    t: 0.14,
+    holes: [{ x: -1.15, z: -1.75, hx: 0.5, hz: 0.6 }],
+  },
   floor: 0.16,
 };
 
 /** A convex solid: its corners, x, y and z in turn. What it is, for its colour. */
 export interface Solid {
-  kind: 'floor' | 'wall' | 'inner' | 'roof' | 'furniture' | 'curtain';
+  kind: 'floor' | 'wall' | 'inner' | 'roof' | 'furniture' | 'curtain' | 'trim';
   id?: string;
+  /** Which half of the roof it belongs to, and goes with. */
+  half?: 1 | -1;
+  /** A rafter: where along the ridge it is (m). */
+  rafter?: number;
+  /** Which wall it is fixed to, and goes with: along x or z, and where that wall stands. */
+  wall?: readonly ['x' | 'z', number];
   points: number[];
 }
 
@@ -157,6 +178,39 @@ const CUT = 2.5;
 export function underRoof({ roof, walls, floor }: BuildingPlan, z: number): number {
   const end = Math.max(...walls.flatMap((w) => [w.from[1], w.to[1]]));
   return floor + roof.ridge - ((roof.ridge - roof.eaves) * Math.abs(z)) / end;
+}
+
+/** A rafter: how wide and how high (m). */
+export const RAFTER = { w: 0.1, h: 0.15 };
+/** Nearer under the boards than this the lens is among the rafters, and all the more so by there (m), */
+const AMONG = [0.8, 0.35] as const;
+/** as far along the ridge as from this one on, and wholly from that (m). */
+const ASIDE = [1.6, 0.45] as const;
+const eased = ([from, to]: readonly [number, number], v: number) => {
+  const t = Math.min(1, Math.max(0, (v - from) / (to - from)));
+  return t * t * (3 - 2 * t);
+};
+/**
+ * How far a rafter at `x` is drawn up into the boards (0 to 1), for an eye there: held upright the
+ * camera stands right under the roof, and one that hung where it is would pass before the lens and
+ * cover all.
+ */
+export function drawnUp(
+  plan: BuildingPlan,
+  x: number,
+  eye: { x: number; y: number; z: number },
+): number {
+  return eased(AMONG, underRoof(plan, eye.z) - eye.y) * eased(ASIDE, Math.abs(eye.x - x));
+}
+/** What is left then of a rafter's width: it narrows last, and ends as a line on the boards. */
+export const narrowed = (up: number): number => 1 - up ** 4;
+/** The beam they meet at, just under the roof. */
+export const RIDGE = { w: 0.14, h: 0.24 };
+/** How far apart the rafters over a room are, and where its first is (m). */
+export function spaced(room: Box): [step: number, first: number] {
+  const [a, b] = [room.x - room.hx, room.x + room.hx];
+  const step = (b - a) / Math.round((b - a) / 0.95);
+  return [step, a + step / 2];
 }
 
 /** All shapes of a building, `y` from the ground: to draw grey and, but for curtains, to bump into. */
@@ -196,6 +250,9 @@ export function solids(plan: BuildingPlan): Solid[] {
     // In two where another wall meets it: each part belongs to one room.
     const meets = plan.walls
       .filter((w) => (w.from[1] === w.to[1]) !== alongX)
+      .filter((w) =>
+        [w.from, w.to].some((p) => Math.abs(alongX ? p[1] - from[1] : p[0] - from[0]) < 1e-6),
+      )
       .map((w) => (alongX ? w.from[0] : w.from[1]) - start);
     const piece = (a: number, b: number, y0: number, y2?: number, t2 = t) => {
       const ends = [a, ...meets.filter((m) => m > a + 0.2 && m < b - 0.2), b];
@@ -224,10 +281,30 @@ export function solids(plan: BuildingPlan): Solid[] {
   }
   for (const s of [-1, 1]) {
     const edge = s * (z1 + roof.over);
-    const points: number[] = [];
-    for (const x of [-x1 - roof.over, x1 + roof.over])
-      for (const z of [0, edge]) points.push(x, under(z), z, x, under(z) + roof.t, z);
-    out.push({ kind: 'roof', points });
+    const sheet = (a: number, b: number, c: number, d: number) => {
+      const points: number[] = [];
+      for (const x of [a, b])
+        for (const z of [c, d]) points.push(x, under(z), z, x, under(z) + roof.t, z);
+      out.push({ kind: 'roof', points, half: s as 1 | -1 });
+    };
+    // A piece to each room, and round a hole in four.
+    const over = plan.rooms.filter((r) => r.z * s + r.hz > 1e-6);
+    const ends = over
+      .flatMap((r) => [r.x - r.hx, r.x + r.hx])
+      .filter((x) => Math.abs(x) < x1 - 1e-6);
+    const cuts = [...new Set(ends), x1 + roof.over].sort((a, b) => a - b);
+    let from = -x1 - roof.over;
+    for (const cut of cuts) {
+      const holes = (roof.holes ?? []).filter((h) => h.z * s > 0 && h.x > from && h.x < cut);
+      for (const h of holes.sort((a, b) => a.x - b.x)) {
+        sheet(from, h.x - h.hx, 0, edge);
+        sheet(h.x - h.hx, h.x + h.hx, 0, h.z - s * h.hz);
+        sheet(h.x - h.hx, h.x + h.hx, h.z + s * h.hz, edge);
+        from = h.x + h.hx;
+      }
+      sheet(from, cut, 0, edge);
+      from = cut;
+    }
   }
   const stands = (
     kind: Solid['kind'],
@@ -251,6 +328,7 @@ export const GREY = {
   roof: '#5c5a57',
   furniture: '#b08a5a',
   curtain: '#7d6a78',
+  trim: '#6b5138',
 } as const;
 /** Whether a face there looks into the rooms: on the inner side of the outer walls or
  * in an opening of theirs, under the roof. */

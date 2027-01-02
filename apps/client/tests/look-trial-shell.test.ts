@@ -152,7 +152,7 @@ describe('a picture held sideways (#485)', () => {
           )!;
           const face = k - wall.t / 2;
           const side = `${axis}${s > 0 ? '+' : '-'}`;
-          const eye = { x: r.x, z: r.z, [axis]: s * (k - LENS + 1e-4) };
+          const eye = { x: r.x, y: 2.5, z: r.z, [axis]: s * (k - LENS + 1e-4) };
           const who = { x: r.x, z: r.z };
           const faces = shell(CABIN, r, eye, new Set([side]), 0, hull);
           const i = axis === 'x' ? 0 : 2;

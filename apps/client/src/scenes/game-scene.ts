@@ -1233,7 +1233,7 @@ export function createGameScene({
   const footprint: Footprint = { x: 0, z: 0, ground: 0, radius: 0, height: 0 };
   // The drawn terrain under a point, so drawn feet meet it (#198). NaN before the world loads.
   const groundAt = (x: number, z: number): number =>
-    trial ? trial.heightAt(x, z) : world ? world.surfaceAt(x, z) : Number.NaN;
+    trial ? trial.floorAt(x, z) : world ? world.surfaceAt(x, z) : Number.NaN;
 
   let meleeFor = 0;
   /** The dodge just asked for goes round someone: the view comes round to the left (1) or right (-1). */
@@ -1967,7 +1967,7 @@ export function createGameScene({
         );
         openingMark('trial-built');
         // Its ground is sculpted: a level shadow would be cut by the banks.
-        shadows.slopeOf = trial.heightAt.bind(trial);
+        shadows.slopeOf = trial.floorAt.bind(trial);
         scene.add(trial.root);
         const drawn = trial;
         // Single player's world has this place in it (`trialStamp`); a server's has not.

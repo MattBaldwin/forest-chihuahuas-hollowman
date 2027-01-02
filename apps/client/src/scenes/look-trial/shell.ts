@@ -1,4 +1,14 @@
-import { type BuildingPlan, type Room, type Solid, underRoof } from './building';
+import {
+  type BuildingPlan,
+  drawnUp,
+  narrowed,
+  RAFTER,
+  RIDGE,
+  type Room,
+  type Solid,
+  spaced,
+  underRoof,
+} from './building';
 
 export type P3 = readonly [x: number, y: number, z: number];
 /** A flat convex piece of a room's inside, and the way it faces. */
@@ -6,6 +16,8 @@ export interface Face {
   kind: Solid['kind'];
   n: P3;
   at: P3[];
+  /** How far along `n` it lies: set back (`setBack`), it still shows what is there. */
+  to?: number;
 }
 /** How far past the camera the room goes on (m). */
 const PAST = 0.6;
@@ -29,7 +41,7 @@ const OFF = 0.004;
 export function shell(
   plan: BuildingPlan,
   room: Room,
-  eye: { x: number; z: number },
+  eye: { x: number; y: number; z: number },
   past: ReadonlySet<string>,
   above: number,
   hull: { x: number; z: number },
@@ -56,7 +68,7 @@ export function shell(
   const top = (z: number) => ridge - slope * (above * z > 0 ? -Math.abs(z) : Math.abs(z));
   const { floor } = plan;
   const out: Face[] = [];
-  const face = (kind: Solid['kind'], n: P3, at: P3[]) => out.push({ kind, n, at });
+  const face = (kind: Solid['kind'], n: P3, at: P3[]) => out.push({ kind, n, at, to: lies(n, at) });
   const low = (a: number, b: number, c: number, d: number) => {
     if (b - a > 1e-6 && d - c > 1e-6)
       face(
@@ -106,6 +118,87 @@ export function shell(
       high(x1, X1, e, f);
     }
   }
+  // Its rafters as well, each in its place: what the built ones leave.
+  const [step, first] = spaced(room);
+  for (let k = Math.ceil((X0 - first) / step); first + k * step < X1; k++) {
+    const x = first + k * step;
+    const tucked = drawnUp(plan, x, eye);
+    if (tucked > 0.999) continue;
+    const here = x > x0 - 1e-6 && x < x1 + 1e-6;
+    for (const s of [-1, 1]) {
+      const [c, d] =
+        s < 0
+          ? [Math.min(Z0, -RIDGE.w / 2), Math.min(Z1, -RIDGE.w / 2)]
+          : [Math.max(Z0, RIDGE.w / 2), Math.max(Z1, RIDGE.w / 2)];
+      const [e, f] = [Math.min(Math.max(z0, c), d), Math.max(Math.min(z1, d), c)];
+      for (const [a, b] of here && above !== s
+        ? ([
+            [c, e],
+            [f, d],
+          ] as const)
+        : ([[c, d]] as const)) {
+        if (b - a < 1e-3) continue;
+        const up = (top(b) - top(a)) / (b - a);
+        const under = (z: number) => top(z) - (RAFTER.h + 0.007) * (1 - tucked);
+        const wide = (RAFTER.w / 2) * narrowed(tucked);
+        const [l, r] = [x - wide, x + wide];
+        face(
+          'trim',
+          [0, -1 / long, up / long],
+          [
+            [l, under(a), a],
+            [r, under(a), a],
+            [r, under(b), b],
+            [l, under(b), b],
+          ],
+        );
+        for (const [u, n] of [
+          [l, -1],
+          [r, 1],
+        ] as const)
+          face(
+            'trim',
+            [n, 0, 0],
+            [
+              [u, under(a), a],
+              [u, under(b), b],
+              [u, top(b), b],
+              [u, top(a), a],
+            ],
+          );
+      }
+    }
+  }
+  // And the beam they meet at.
+  if (Z0 < 0 && Z1 > 0)
+    for (const [a, b] of [
+      [X0, x0],
+      [x1, X1],
+    ] as const) {
+      if (b - a < 1e-3) continue;
+      const [lo, hi, w] = [ridge - RIDGE.h - 0.02, ridge - 0.02, RIDGE.w / 2];
+      face(
+        'trim',
+        [0, -1, 0],
+        [
+          [a, lo, -w],
+          [b, lo, -w],
+          [b, lo, w],
+          [a, lo, w],
+        ],
+      );
+      for (const s of [-1, 1])
+        face(
+          'trim',
+          [0, 0, s],
+          [
+            [a, lo, s * w],
+            [b, lo, s * w],
+            [b, hi, s * w],
+            [a, hi, s * w],
+          ],
+        );
+    }
   // The walls beside, and one behind the camera.
   for (const s of [-1, 1]) {
     const [kindX, kindZ] = (
@@ -248,6 +341,7 @@ export type Side = readonly [a: number, b: number, k: number];
 export function reaches(from: { nx: number; nz: number }, corners: readonly P3[]): boolean {
   return corners.every(([x, , z]) => from.nx * x + from.nz * z > SHALLOW);
 }
+export const lies = (n: P3, [p]: readonly P3[]) => n[0] * p![0] + n[1] * p![1] + n[2] * p![2];
 /** The least share of a line of sight that leads towards the plane. */
 const SHALLOW = 0.35;
 
@@ -265,8 +359,9 @@ export function setBack(
 ): Face[] {
   const { n } = at;
   const e = n[0] * eye.x + n[1] * eye.y + n[2] * eye.z;
-  const d = at.d + BEHIND;
   return faces.flatMap((f) => {
+    // All on one plane: what hangs under the ceiling a hair before it.
+    const d = at.d + (f.kind === 'trim' ? BEHIND : 4 * BEHIND);
     const out: Face[] = [];
     let rest = f.at;
     for (const [a, b, k] of open) {
