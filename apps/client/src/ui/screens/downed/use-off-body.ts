@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
 import { LYING_HEAD_UP, ownBodyOnScreen, wantOwnBody } from '../../../camera/own-body-screen';
 import { safeInsets } from '../../../camera/safe-insets';
-import { FAINT, obstacles, type Box } from './fit-between';
+import { FAINT, LOW_FIT_EVENT, obstacles, type Box } from './fit-between';
 import { offBody, type Frame, type OffBodySpot } from './off-body';
 
 /** From this opacity on, the card is seen and holds its place (the arrival has ended). */
@@ -34,8 +34,7 @@ export function useOffBody(ref: RefObject<HTMLElement | null>): void {
     // The card's size in its own shape.
     let size: { w: number; h: number } | null = null;
     let raf = 0;
-    const fit = () => {
-      raf = requestAnimationFrame(fit);
+    const place = () => {
       const el = ref.current;
       if (!el) return;
       // Its own place, as the CSS and the other fitting put it: from its offsets, which leave
@@ -85,9 +84,16 @@ export function useOffBody(ref: RefObject<HTMLElement | null>): void {
         ? `${(spot.left - drawnLeft).toFixed(1)}px ${(spot.top - drawnTop).toFixed(1)}px`
         : '';
     };
+    const fit = () => {
+      raf = requestAnimationFrame(fit);
+      place();
+    };
     fit();
+    // Again at once whenever the low box it sits in has been placed (`LOW_FIT_EVENT`).
+    window.addEventListener(LOW_FIT_EVENT, place);
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener(LOW_FIT_EVENT, place);
       wantOwnBody(false);
     };
   }, [ref]);
