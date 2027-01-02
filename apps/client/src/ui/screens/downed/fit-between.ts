@@ -262,7 +262,9 @@ export function useLowClear(ref: RefObject<HTMLElement | null>): void {
     const fit = () => {
       raf = requestAnimationFrame(fit);
       place();
-      window.dispatchEvent(new Event(LOW_FIT_EVENT));
+      // (A page stand-in in the unit tests has no events.)
+      if (typeof window.dispatchEvent === 'function')
+        window.dispatchEvent(new Event(LOW_FIT_EVENT));
     };
     fit();
     return () => cancelAnimationFrame(raf);
