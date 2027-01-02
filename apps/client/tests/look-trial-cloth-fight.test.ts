@@ -1,13 +1,5 @@
 import { readFileSync } from 'node:fs';
-import {
-  type BufferGeometry,
-  DoubleSide,
-  Mesh,
-  MeshBasicMaterial,
-  Raycaster,
-  Texture,
-  Vector3,
-} from 'three';
+import { type BufferGeometry, Matrix4, Sphere, Texture, Vector3 } from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
 import { QUALITY_PRESETS } from '../src/engine/quality';
@@ -73,18 +65,79 @@ const trial = new LookTrial(
 ) as unknown as Insides;
 trial.stamped = true;
 
-function drawnAt(s: Slab): Mesh[] {
-  const out: Mesh[] = [];
+/** The triangles of all that is drawn from a spot, for `meets`: a corner and two sides of each, in the world. */
+function drawnAt(s: Slab): Lot[] {
+  const out: number[] = [];
+  const [at, to] = [new Matrix4(), new Vector3()];
   for (const { crop } of trial.plants.rows)
     for (let i = 0; i < crop.matrices.length; i += 16) {
       if (Math.hypot(crop.matrices[i + 12]! - s.x, crop.matrices[i + 14]! - s.z) > 0.02) continue;
-      const mesh = new Mesh(crop.levels[0]!.geometry, new MeshBasicMaterial({ side: DoubleSide }));
-      mesh.matrixAutoUpdate = false;
-      mesh.matrix.fromArray(crop.matrices, i);
-      mesh.updateMatrixWorld(true);
-      out.push(mesh);
+      at.fromArray(crop.matrices, i);
+      const { geometry } = crop.levels[0]!;
+      const position = geometry.getAttribute('position');
+      const index = geometry.getIndex();
+      const n = index?.count ?? position.count;
+      for (let t = 0; t < n; t += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) =>
+          to
+            .fromBufferAttribute(position, index ? index.getX(t + k) : t + k)
+            .applyMatrix4(at)
+            .toArray(),
+        ) as [Corner, Corner, Corner];
+        out.push(...a, ...b.map((v, k) => v - a[k]!), ...c.map((v, k) => v - a[k]!));
+      }
     }
-  return out;
+  // In lots of a few next to each other, each in a ball: most lines pass most of them by.
+  const lots: Lot[] = [];
+  for (let i = 0; i < out.length; i += 9 * LOT) {
+    const of = Float64Array.from(out.slice(i, i + 9 * LOT));
+    const corners = Array.from({ length: of.length / 3 }, (_, k) => {
+      const first = k - (k % 3);
+      const p = new Vector3().fromArray(of, k * 3);
+      return k % 3 ? p.add(to.fromArray(of, first * 3)) : p;
+    });
+    lots.push({ of, ball: new Sphere().setFromPoints(corners) });
+  }
+  return lots;
+}
+const LOT = 24;
+type Corner = [x: number, y: number, z: number];
+interface Lot {
+  of: Float64Array;
+  ball: Sphere;
+}
+/** Whether a line from `o` along `d` meets any of them within `far`, from either side (Möller, Trumbore). */
+function meets(lots: readonly Lot[], o: Vector3, d: Vector3, far: number): boolean {
+  return lots.some(({ of, ball: { center: c, radius } }) => {
+    const [x, y, z] = [c.x - o.x, c.y - o.y, c.z - o.z];
+    const along = Math.min(far, Math.max(0, x * d.x + y * d.y + z * d.z));
+    const off = (x - along * d.x) ** 2 + (y - along * d.y) ** 2 + (z - along * d.z) ** 2;
+    return off <= (radius + 1e-6) ** 2 && meetsOne(of, o, d, far);
+  });
+}
+function meetsOne(cloth: Float64Array, o: Vector3, d: Vector3, far: number): boolean {
+  for (let i = 0; i < cloth.length; i += 9) {
+    const [e1x, e1y, e1z] = [cloth[i + 3]!, cloth[i + 4]!, cloth[i + 5]!];
+    const [e2x, e2y, e2z] = [cloth[i + 6]!, cloth[i + 7]!, cloth[i + 8]!];
+    const px = d.y * e2z - d.z * e2y;
+    const py = d.z * e2x - d.x * e2z;
+    const pz = d.x * e2y - d.y * e2x;
+    const det = e1x * px + e1y * py + e1z * pz;
+    if (det === 0) continue;
+    const tx = o.x - cloth[i]!;
+    const ty = o.y - cloth[i + 1]!;
+    const tz = o.z - cloth[i + 2]!;
+    const u = (tx * px + ty * py + tz * pz) / det;
+    if (u < 0 || u > 1) continue;
+    const qx = ty * e1z - tz * e1y;
+    const qy = tz * e1x - tx * e1z;
+    const qz = tx * e1y - ty * e1x;
+    const v = (d.x * qx + d.y * qy + d.z * qz) / det;
+    if (v < 0 || u + v > 1) continue;
+    const t = (e2x * qx + e2y * qy + e2z * qz) / det;
+    if (t >= 0 && t <= far) return true;
+  }
+  return false;
 }
 /** One of each kind of tent the camera looks over on a walk. */
 const tents = new Map<string, Slab>();
@@ -137,7 +190,6 @@ function* stands(s: Slab): Generator<Frame> {
 
 let now = 0;
 const out = Array.from({ length: OPENINGS }, () => new Vector3());
-const ray = new Raycaster();
 /** The camera at the end of each picture of a route, and what is left of the tent. `fights`: or walks. */
 function* follow(
   route: Iterable<Frame>,
@@ -169,14 +221,10 @@ function* follow(
 }
 type Seen = ReturnType<typeof follow> extends Generator<infer T> ? T : never;
 /** How much of the player the cloth covers, and of the lower half of the picture. */
-function covered({ lens, x, y, z }: Seen, cloth: Mesh[]): [body: number, picture: number] {
+function covered({ lens, x, y, z }: Seen, cloth: readonly Lot[]): [body: number, picture: number] {
   lens.updateMatrixWorld(true);
   const from = lens.position;
-  const hits = (to: Vector3, far: number) => {
-    ray.set(from, to.sub(from).normalize());
-    ray.far = far;
-    return ray.intersectObjects(cloth).length > 0;
-  };
+  const hits = (to: Vector3, far: number) => meets(cloth, from, to.sub(from).normalize(), far);
   const body = BODY.filter((h) => {
     const to = new Vector3(x, y + h, z);
     return hits(to, to.distanceTo(from));
@@ -188,8 +236,11 @@ function covered({ lens, x, y, z }: Seen, cloth: Mesh[]): [body: number, picture
       if (hits(new Vector3(a, b, 0.5).unproject(lens), away)) full++;
   return [body / BODY.length, full / n];
 }
-/** Of all places to stand: how often it covers half of them, or 40 % of the picture's lower half. */
-function hides(s: Slab, aspect: number, still: boolean) {
+/**
+ * Of all places to stand: how often it covers half of them, or 40 % of the picture's lower half. It
+ * is not counted further than `enough`.
+ */
+function hides(s: Slab, aspect: number, still: boolean, enough = Infinity) {
   const cloth = drawnAt(s);
   let bad = 0;
   for (const spot of stands(s)) {
@@ -201,7 +252,7 @@ function hides(s: Slab, aspect: number, still: boolean) {
     )
       continue;
     const [body, picture] = covered(last!, cloth);
-    if (body >= 0.5 || picture >= 0.4) bad++;
+    if ((body >= 0.5 || picture >= 0.4) && ++bad >= enough) break;
   }
   return bad;
 }
@@ -213,7 +264,7 @@ describe('a fight beside a tent', () => {
     for (const [shape, aspect] of Object.entries({ upright: 390 / 844, sideways: 844 / 390 })) {
       it(`its cloth hides nobody: ${name} m high, ${shape}`, { timeout: 30_000 }, () => {
         // Only the big one ever did: without that, this would say nothing.
-        if (tent.h > 2) expect(hides(tent, aspect, false), 'if it stayed').toBeGreaterThan(3);
+        if (tent.h > 2) expect(hides(tent, aspect, false, 4), 'if it stayed').toBe(4);
         expect(hides(tent, aspect, true)).toBe(0);
       });
 
