@@ -506,11 +506,101 @@ for (const [name, device] of [
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
       await expect(page.getByTestId('downed-row').first()).toBeAttached({ timeout: 90_000 });
       const cdp = await context.newCDPSession(page);
+      // #397 gate: the walk once caught on the teen's body for good. What decides a walk is kept
+      // at the start and the end (ticks, commands held back, server and predicted place, bodies
+      // near), so a failure names its cause.
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __FCH_SESSION__: {
+            sendInput(c: { tick: number; yaw: number }): void;
+            pausedNow: boolean;
+            reconnectingNow: boolean;
+            worldWaiting: boolean;
+          };
+          __walkInputs: { handed: number; held: number; yaw: number };
+        };
+        const session = w.__FCH_SESSION__;
+        const log = { handed: 0, held: 0, yaw: 0 };
+        w.__walkInputs = log;
+        const send = session.sendInput.bind(session);
+        session.sendInput = (c) => {
+          log.handed++;
+          if (session.reconnectingNow || session.pausedNow || session.worldWaiting) log.held++;
+          log.yaw = c.yaw;
+          send(c);
+        };
+      });
+      const probe = () =>
+        page.evaluate(() => {
+          const w = window as unknown as {
+            __FCH__: {
+              game: {
+                getState(): {
+                  tick: number;
+                  paused: boolean;
+                  localEntityId: number;
+                  entities: Record<
+                    string,
+                    {
+                      transform?: { x: number; z: number };
+                      player?: { downed?: unknown };
+                      enemy?: unknown;
+                    }
+                  >;
+                };
+              };
+              pauseReasons(): readonly string[];
+            };
+            __FCH_SESSION__: {
+              worldWaitsForShown: boolean;
+              prediction: { current?: { x: number; z: number } } | null;
+            };
+            __walkInputs: { handed: number; held: number; yaw: number };
+          };
+          const s = w.__FCH__.game.getState();
+          const me = s.entities[s.localEntityId];
+          const at = me?.transform;
+          const r2 = (n: number) => Math.round(n * 100) / 100;
+          const p = w.__FCH_SESSION__.prediction?.current;
+          const teen = Object.values(s.entities).find(
+            (e) => e !== me && e.player?.downed,
+          )?.transform;
+          return {
+            tick: s.tick,
+            held: w.__walkInputs.handed
+              ? `${w.__walkInputs.held}/${w.__walkInputs.handed}`
+              : 'none sent',
+            paused: s.paused ? w.__FCH__.pauseReasons().join(',') || 'yes' : 'no',
+            world: w.__FCH_SESSION__.worldWaitsForShown ? 'waits' : 'shown',
+            server: at ? [r2(at.x), r2(at.z)] : null,
+            predicted: p ? [r2(p.x), r2(p.z)] : null,
+            // Every other body within 1.5 m, centre to centre (two capsule radii are 0.7 m).
+            near: Object.entries(s.entities)
+              .filter(([k, e]) => +k !== s.localEntityId && e.transform && at)
+              .map(([, e]) => ({
+                d: r2(Math.hypot(e.transform!.x - at!.x, e.transform!.z - at!.z)),
+                kind: e.player?.downed
+                  ? 'downed'
+                  : e.player
+                    ? 'player'
+                    : e.enemy
+                      ? 'enemy'
+                      : 'other',
+              }))
+              .filter((e) => e.d < 1.5)
+              .map((e) => `${e.kind} ${e.d}`),
+            // Not in the note: the walk is aimed with these.
+            yaw: w.__walkInputs.yaw,
+            at: at ? ([at.x, at.z] as [number, number]) : null,
+            teen: teen ? ([teen.x, teen.z] as [number, number]) : null,
+          };
+        });
+      const startProbe = await probe();
       const stick = (await page.getByTestId('touch-stick').boundingBox())!;
       const sx = stick.x + stick.width / 2;
       const sy = stick.y + stick.height / 2;
-      // Back away from the teen (the stick pulled down, and a little left so the body, drawn
-      // straight ahead, is not hidden behind the player: #397 point A), the camera behind.
+      // Back away past the teen (to one side, so the body, drawn straight ahead, is not hidden
+      // behind the player: #397 point A), the camera behind.
       const under = await page.evaluate(
         ([x, y]) => {
           const el = document.elementFromPoint(x, y) as HTMLElement | null;
@@ -524,10 +614,36 @@ for (const [name, device] of [
         type: 'touchStart',
         touchPoints: [{ x: sx, y: sy, id: 1 }],
       });
+      // Back past the teen, so the camera (behind) keeps the body in the picture: the most
+      // backward way whose path clears the body by 0.9 m or more (two capsule radii and a
+      // margin), by the camera's sides (the stick is camera-relative: forward -sin/-cos of the
+      // yaw, right cos/-sin). The teen lies between the player and the camera; the fixed pull
+      // before (down, a little left) walked into the body and caught on it (#397 gate).
+      const away = (() => {
+        const { yaw, at, teen } = startProbe;
+        const pull = Math.atan2(-0.45, -0.9); // right, forward
+        let turn = pull;
+        if (at && teen) {
+          const [wx, wz] = [teen[0] - at[0], teen[1] - at[1]];
+          const tf = wx * -Math.sin(yaw) + wz * -Math.cos(yaw);
+          const tr = wx * Math.cos(yaw) + wz * -Math.sin(yaw);
+          const clear = (t: number) => {
+            const [dr, df] = [Math.sin(t), Math.cos(t)];
+            return tr * dr + tf * df <= 0 ? Infinity : Math.abs(tr * df - tf * dr);
+          };
+          const ways = Array.from({ length: 144 }, (_, k) => (k * Math.PI) / 72 - Math.PI);
+          turn = ways
+            .filter((t) => clear(t) >= 0.9)
+            .reduce((best, t) => (Math.cos(t) < Math.cos(best) ? t : best), Math.PI / 2);
+        }
+        return { x: Math.sin(turn), y: -Math.cos(turn) };
+      })();
       for (let i = 1; i <= 6; i++)
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchMove',
-          touchPoints: [{ x: sx - (11 * i) / 6, y: sy + (22 * i) / 6, id: 1 }],
+          touchPoints: [
+            { x: sx + (24.6 * away.x * i) / 6, y: sy + (24.6 * away.y * i) / 6, id: 1 },
+          ],
         });
       const seen = { foot: 0, behind: 0, far: 0 };
       const walk = {
@@ -647,11 +763,19 @@ for (const [name, device] of [
         if (seen.far > 10) break;
         await page.waitForTimeout(50);
       }
+      const endProbe = await probe();
+      const walked =
+        startProbe.at && endProbe.at
+          ? Math.hypot(endProbe.at[0] - startProbe.at[0], endProbe.at[1] - startProbe.at[1])
+          : -1;
+      const brief = ({ yaw: _y, at: _a, teen: _t, ...rest }: typeof startProbe) => rest;
+      note(`${name}: at the start ${JSON.stringify(brief(startProbe))}`);
+      note(`${name}: at the end ${JSON.stringify(brief(endProbe))}`);
       const events = await page.evaluate(() =>
         (window as unknown as { __walkEvents: string[] }).__walkEvents.slice(-12).join(' '),
       );
       note(
-        `${name}: walked ${walk.first?.toFixed(1)} → ${walk.last.toFixed(1)} m in ${walk.frames} frames; ` +
+        `${name}: walked ${walked.toFixed(1)} m; from the teen ${walk.first?.toFixed(1)} → ${walk.last.toFixed(1)} m in ${walk.frames} frames; ` +
           `stick held in ${walk.stickActive}; local player down: ${walk.localDown}; ` +
           `under the press: ${under}; page events: ${events}`,
       );
