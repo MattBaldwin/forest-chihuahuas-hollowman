@@ -371,7 +371,7 @@ const HOLDS_SOFTLY = 0.01;
 /** ... and lets them go after a foot that steps home this fast (m/s). */
 const LETS_HOME = 1.4;
 /** Under a fist the front foot lands so far ahead of where the hips will be (m): they come over it. */
-const UNDER_THEM = 0.14;
+const UNDER_THEM = 0.1;
 /** ... and the back one has come up by the blow, if the hips would leave it further behind (m). */
 const COMES_UP = 0.32;
 /** ... to so far behind them (m), where its leg reaches the ground through all of it. */
