@@ -1,3 +1,4 @@
+import { LOOK_UP_MAX } from '../src/input/look';
 import { INPUT_BUTTON, MAX_PITCH, type EntityState } from '@fch/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PlayerInput } from '../src/input/player-input';
@@ -13,6 +14,7 @@ import { modeForPointer } from '../src/input/touch/input-mode';
 import {
   buttonVisible,
   clampStick,
+  interactQuiet,
   inStickZone,
   orientationOf,
   placeButtons,
@@ -188,7 +190,9 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.state.look.yaw).toBeCloseTo(20 * TOUCH_LOOK_RADIANS_PER_PT);
   });
 
-  it('interact: a tap starts a hands-free channel; a hold stops it on release', () => {
+  it('interact: a press starts a hands-free channel; lifting never stops it, however long', () => {
+    // The supervisor's play of 7: a press longer than 320 ms started a 1.5 s strip and its lift
+    // cancelled it, silently. Now no lift sends a second press, a tap or a long hold.
     vi.useFakeTimers();
     const { c, channel } = controller();
     c.down(7, 200, 700, spec('interact'), 'interact');
@@ -202,8 +206,33 @@ describe('TouchController: multi-touch pointer simulation (#219)', () => {
     expect(input.sample(3).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
     channel.on = true;
     vi.advanceTimersByTime(500);
-    c.up(8); // held: lifting stops the channel (a second interact press cancels it)
-    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    c.up(8); // held: the channel keeps running too
+    expect(input.sample(4).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    // A second press stops it (the authority's toggle).
+    c.down(11, 200, 700, spec('interact'), 'interact');
+    expect(input.sample(5).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    c.up(11);
+  });
+
+  it('interact: a 600 ms press on STRIP starts the strip and lets it complete', () => {
+    vi.useFakeTimers();
+    const { c, channel } = controller();
+    c.down(9, 200, 700, spec('interact'), 'interact', 1000);
+    expect(input.sample(1).buttons & INPUT_BUTTON.INTERACT).toBeTruthy();
+    channel.on = true;
+    vi.advanceTimersByTime(600);
+    // Commands go out all through the press (Use up in them).
+    expect(input.sample(2).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    c.up(9, false, 1600);
+    // No press on the lift: nothing stops the 1.5 s strip, it runs on to the end.
+    for (let t = 3; t < 3 + 30; t++)
+      expect(input.sample(t).buttons & INPUT_BUTTON.INTERACT).toBe(0);
+    // Slow frames change nothing either: the lift handled a second late is still no press.
+    c.down(10, 200, 700, spec('interact'), 'interact', 5000);
+    input.sample(40);
+    vi.advanceTimersByTime(1000);
+    c.up(10, false, 5080);
+    expect(input.sample(41).buttons & INPUT_BUTTON.INTERACT).toBe(0);
   });
 
   it('crouch toggles, block holds, flashlight and dodge press once', () => {
@@ -303,7 +332,10 @@ describe('touch look (#219)', () => {
     applyTouchLook(look, 0, -40, 0.01, true);
     expect(look.pitch).toBeCloseTo(0);
     applyTouchLook(look, 0, -1e5, 0.01, false);
-    expect(look.pitch).toBe(MAX_PITCH);
+    // Up only as far as LOOK_UP_MAX (#393); down as far as the protocol allows.
+    expect(look.pitch).toBe(LOOK_UP_MAX);
+    applyTouchLook(look, 0, 1e5, 0.01, false);
+    expect(look.pitch).toBe(-MAX_PITCH);
   });
 
   it('applies reticle friction from the ranged hook (#41)', () => {
@@ -405,23 +437,28 @@ describe('touch layout (#219)', () => {
     }
   });
 
-  it("landscape (primary): every button is within a right thumb's reach of the corner", () => {
+  it("landscape (primary): every ring button is within a right thumb's reach of the corner", () => {
     const vp = IPHONE_13.LANDSCAPE;
     const cornerX = vp.width - vp.safe.right;
     const cornerY = vp.height - vp.safe.bottom;
-    for (const b of placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, false)) {
-      expect(Math.hypot(cornerX - b.x, cornerY - b.y), b.def.id).toBeLessThanOrEqual(240);
+    for (const swapped of [false, true]) {
+      for (const b of placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, false, { swapped })) {
+        if (b.stickSide) continue; // the left thumb's (touch-round3.test.ts)
+        expect(Math.hypot(cornerX - b.x, cornerY - b.y), b.def.id).toBeLessThanOrEqual(240);
+      }
     }
   });
 
-  it('landscape (primary): Attack hugs the corner, and every action is a short thumb move from it', () => {
+  it('landscape (primary): the corner slot hugs the corner, and the ring is a short move from it', () => {
     const vp = IPHONE_13.LANDSCAPE;
     for (const mirror of [false, true]) {
-      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror);
-      const attack = placed.find((b) => b.def.id === 'attack');
-      expect(attack).toBeDefined();
+      // #296 round 6: one list armed or not; unarmed, Use has the corner. The inner arc (Dodge,
+      // the shared slot, Jump) is a short move from it, the quieter pair just outside.
+      const placed = placeButtons(TOUCH_LAYOUTS.LANDSCAPE, vp, mirror, { swapped: true });
+      const attack = placed.find((b) => b.def.id === 'interact');
+      expect(attack?.corner).toBe(true);
       if (!attack) return;
-      // Attack's edge is 24 to 36 pt inside the safe area's side and bottom.
+      // The corner slot's edge is 24 pt inside the safe area's bottom and side (#296 round 3).
       const side = mirror
         ? attack.x - attack.size / 2 - vp.safe.left
         : vp.width - vp.safe.right - (attack.x + attack.size / 2);
@@ -431,10 +468,9 @@ describe('touch layout (#219)', () => {
       expect(bottom).toBeGreaterThanOrEqual(24);
       expect(bottom).toBeLessThanOrEqual(36);
       for (const b of placed) {
-        if (b === attack) continue;
+        if (b === attack || b.stickSide) continue;
         const d = Math.hypot(b.x - attack.x, b.y - attack.y);
-        expect(d, b.def.id).toBeGreaterThanOrEqual(110);
-        expect(d, b.def.id).toBeLessThanOrEqual(130);
+        expect(d, b.def.id).toBeLessThanOrEqual(b.secondary ? 146 : 90.01);
       }
     }
   });
@@ -481,18 +517,23 @@ describe('touch layout (#219)', () => {
   it('shows buttons by context', () => {
     const def = (id: string) => TOUCH_BUTTONS.find((b) => b.id === id)!;
     const calm = { interact: false, armed: false, threat: false };
-    expect(buttonVisible(def('interact'), calm)).toBe(false);
-    expect(buttonVisible(def('interact'), { ...calm, interact: true })).toBe(true);
+    // Use is always there (#296 round 3): quiet with nothing in reach, ready with something.
+    expect(buttonVisible(def('interact'), calm)).toBe(true);
+    expect(interactQuiet(calm)).toBe(true);
+    expect(interactQuiet({ ...calm, interact: true })).toBe(false);
     expect(buttonVisible(def('attack'), calm)).toBe(false);
     expect(buttonVisible(def('attack'), { ...calm, armed: true })).toBe(true);
     expect(buttonVisible(def('attack'), { ...calm, threat: true })).toBe(true);
     expect(buttonVisible(def('block'), { ...calm, armed: true })).toBe(false);
     expect(buttonVisible(def('flashlight'), calm)).toBe(true);
-    // Down (#42): they can only crawl. Jump and crouch go; the light stays (it still works).
+    // Down with a teammate up (#42; the supervisor's decision on #397 rule 4): they crawl, and the
+    // light stays (it helps them be found). Down alone: no button at all.
     const down = { ...calm, down: true };
     expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, down)).map((b) => b.id)).toEqual([
       'flashlight',
     ]);
+    const alone = { ...down, downAlone: true };
+    expect(TOUCH_BUTTONS.filter((b) => buttonVisible(b, alone)).map((b) => b.id)).toEqual([]);
     expect(buttonVisible(def('jump'), calm)).toBe(true);
     expect(buttonVisible(def('crouch'), calm)).toBe(true);
   });

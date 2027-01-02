@@ -261,3 +261,20 @@ export {
   type MarkSourceKind,
 } from './types/mark-source';
 export { default as MarkRulesType, type MarkRulesDef } from './types/mark-rules';
+export {
+  default as GuideStepType,
+  GUIDE_CONTROLS,
+  GUIDE_DEEDS,
+  GUIDE_SKIPS,
+  GUIDE_STATES,
+  FIRE_LOW_SECONDS,
+  GuideDone,
+  GuidePoint,
+  MAX_GUIDE_TEXT,
+  checkGuideSteps,
+  type GuideControl,
+  type GuideDeed,
+  type GuideSkip,
+  type GuideState,
+  type GuideStepDef,
+} from './types/guide-step';

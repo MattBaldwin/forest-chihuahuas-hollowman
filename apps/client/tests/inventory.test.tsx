@@ -418,7 +418,7 @@ describe('InventoryView', () => {
     expect(html).toContain('data-rarity="UNCOMMON"'); // the boots
     expect(html).toContain('--rarity:var(--rarity-uncommon)');
     expect(html).toContain('Game paused');
-    expect(html).toContain('Hiking Boots');
+    expect(html).toContain('Hiking boots');
     // The off hand shows as blocked by the two-handed maul.
     expect(html).toContain('blocked by a two-handed item');
     expect(html).toContain('role="dialog"');

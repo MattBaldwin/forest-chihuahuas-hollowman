@@ -136,22 +136,32 @@ describe('gathering resource nodes', () => {
     expect(sim.getResourceNode(0)).toMatchObject({ remaining: 1, respawnTick: null });
   });
 
-  it('refuses targets out of reach, behind the player, unknown or malformed', () => {
+  it('refuses targets out of reach, unknown or malformed', () => {
     const far = node(1, 'test-pile', 2, -6);
-    const behind = node(2, 'test-pile', 2, 2);
-    const { gather, act, sim } = setup([node(0, 'test-pile'), far, behind]);
+    const { gather, act, sim } = setup([node(0, 'test-pile'), far]);
     expect(gather(1)).toEqual({ ok: false, reason: 'OUT_OF_RANGE' });
-    expect(gather(2)).toEqual({ ok: false, reason: 'NOT_FACING' });
     expect(gather(9)).toEqual({ ok: false, reason: 'NO_TARGET' });
     expect(gather(-1)).toEqual({ ok: false, reason: 'INVALID_INTENT' });
     const bad = { type: 'BEGIN_INTERACTION', target: { kind: 'NOPE', id: 0 } } as unknown as Intent;
     expect(act(bad)).toEqual({ ok: false, reason: 'INVALID_INTENT' });
     expect(act({ type: 'BEGIN_INTERACTION' } as unknown as Intent)).toMatchObject({ ok: false });
     expect(sim.events.drain()).toEqual([]);
-    // Turning to face it is enough.
-    sim.applyInput('p1', input({ yaw: Math.PI }));
+  });
+
+  it('works a node in reach facing any way: the body turns to it, the look stays (#397)', () => {
+    // Reeds behind the player, within reach (the owner's fiber step: Use gave nothing at them).
+    const behind = node(1, 'test-pile', 2, 2);
+    const { gather, sim, ticks, count } = setup([node(0, 'test-pile'), behind]);
+    sim.applyInput('p1', input({ yaw: 0 }));
     sim.tickOnce();
-    expect(gather(2)).toEqual({ ok: true });
+    expect(sim.getPlayerMotion('p1')!.yaw).toBeCloseTo(0);
+    expect(gather(1)).toEqual({ ok: true });
+    // Forward is (−sin yaw, −cos yaw): facing +Z is yaw π.
+    expect(Math.abs(sim.getPlayerMotion('p1')!.yaw)).toBeCloseTo(Math.PI);
+    ticks(10);
+    expect(count('item.wood')).toBe(2);
+    // Standing still keeps the body turned; the camera's look was never touched.
+    expect(Math.abs(sim.getPlayerMotion('p1')!.yaw)).toBeCloseTo(Math.PI);
   });
 
   it('depletes after its uses, refuses while spent, and grows back', () => {

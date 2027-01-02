@@ -69,12 +69,13 @@ export function attachLight(
   eid: number,
   def: LightDef,
   cooldownTicks = 0,
+  daylight = false,
 ): void {
   const L = c.LightSource;
   addComponent(world, eid, L);
   const capacity = def.fuel?.capacity ?? Infinity;
   L.sourceId[eid] = def.id;
-  L.on[eid] = def.startsOn;
+  L.on[eid] = def.startsOn && !(daylight && def.offInDaylight === true);
   L.radius[eid] = def.radius;
   L.intensity[eid] = def.intensity;
   L.cone[eid] = (Math.min(def.coneDegrees, 360) * Math.PI) / 180;
@@ -348,6 +349,8 @@ export function createLightActions(deps: LightDeps): LightActions {
         eid,
         def,
         Math.round(config.switchCooldownSeconds * deps.ticksPerSecond),
+        // Full daylight: the sky alone lights everything (#397).
+        (config.ambient[deps.phase()] ?? 0) >= 1,
       );
     },
     get,

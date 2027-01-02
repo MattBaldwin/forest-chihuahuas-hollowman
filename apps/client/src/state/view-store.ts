@@ -12,6 +12,8 @@ export interface ViewState {
   inventoryOpen: boolean;
   /** The inventory screen shows the camp stash beside the pack (#38). Only while it is open. */
   stashOpen: boolean;
+  /** The XP bar is showing (#296 round 3): the touch chat feed sits below it meanwhile. */
+  xpShown: boolean;
 }
 
 export const INITIAL_VIEW_STATE: ViewState = {
@@ -19,6 +21,7 @@ export const INITIAL_VIEW_STATE: ViewState = {
   aiming: false,
   inventoryOpen: false,
   stashOpen: false,
+  xpShown: false,
 };
 
 export const viewStore = createStore<ViewState>()(() => INITIAL_VIEW_STATE);

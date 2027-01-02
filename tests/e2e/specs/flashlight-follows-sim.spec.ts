@@ -47,12 +47,12 @@ test('single player: the drawn beam and the sim’s light agree, from the start 
       return `${drawn}/${sim}`;
     });
 
-  // On from the start, in the picture and in the rules.
-  await expect.poll(both, { timeout: 15_000 }).toBe('true/true');
+  // Off from the start of a day (#397 blind review), in the picture and in the rules.
+  await expect.poll(both, { timeout: 15_000 }).toBe('false/false');
   // Keys reach the game once it has the pointer, as when playing.
   await lockPointer(page);
   // Each press switches both (the sim refuses a switch within 0.3 s of the last).
-  for (const want of ['false/false', 'true/true', 'false/false']) {
+  for (const want of ['true/true', 'false/false', 'true/true']) {
     await page.keyboard.press('KeyF');
     await expect.poll(both, { timeout: 5_000 }).toBe(want);
     note(`pressed Light: ${want}`);

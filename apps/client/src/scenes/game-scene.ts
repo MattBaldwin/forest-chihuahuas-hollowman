@@ -9,14 +9,18 @@ import {
   TICK_MS,
 } from '@fch/protocol';
 import { createCarpet, RingMap, worldColliders } from '@fch/worldgen';
+import { safeInsets } from '../camera/safe-insets';
+import { createTagHold, holdTag, tagForSeen } from '../camera/tag-hold';
 import {
   Box3,
+  Color,
   Group,
   type InstancedMesh,
   type Material,
   Matrix4,
   type Mesh,
   type Object3D,
+  PropertyBinding,
   Raycaster,
   Scene,
   Vector3,
@@ -52,6 +56,7 @@ import { SimFireFollower } from '../engine/lighting/sim-fire';
 import { createFlashlightModel } from '../engine/lighting/flashlight-model';
 import { FlashlightFalter } from '../engine/lighting/flashlight-falter';
 import { FlashlightSwitch } from '../engine/lighting/flashlight-switch';
+import { setLightShown } from '../state/light-shown';
 import { acquireCampfireMaps, releaseCampfireMaps } from '../engine/lighting/campfire-maps';
 import { SOFTWARE_LIGHT_BUDGET } from '../engine/lighting/light-budget';
 import {
@@ -93,9 +98,16 @@ import { gameContent } from '../content';
 import { containerSites } from '@fch/sim/loot-sites';
 import { impostorCoverage } from './flora/impostor';
 import { createGatheringLayer, type GatheringLayer } from './gathering/gathering-layer';
+import type { TargetBounds } from './gathering/interaction-targets';
 import { resetCraftingState } from '../state/crafting-store';
 import { createWorldItemModels } from './gathering/world-item-models';
-import { pressInteract, resetInteractionState } from '../state/interaction-store';
+import {
+  interactionStore,
+  pressInteract,
+  resetInteractionState,
+  sameRef,
+  type PromptRef,
+} from '../state/interaction-store';
 import {
   createVegetationViewInSteps,
   treeWithered,
@@ -112,14 +124,60 @@ import { CampStashView } from './camp/camp-stash-view';
 import { CAMP_STASH, GAME_SCENE_ASSETS, LANTERN } from './game-assets';
 import { createTerrainView, type TerrainView } from './terrain-view';
 import { ScenePings } from '../comms/scene-pings';
+import { type GroundOval, type ScreenBox } from '../comms/ping-markers';
+import { DownedGroundRings, type DrawnBody, ringAxes } from './downed/downed-ground-rings';
+import { DOWNED_COLOR } from './downed/status-markers';
+import { setOutlineWidth } from '../characters/outline-hull';
+import { coveredLift, easeLift, type PlayerShape, playerShape } from '../camera/foe-mark-place';
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
+import { setPlayerOnScreen } from '../camera/player-screen';
+import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
+import { placeTag, tagKeepOff, tipToRing, type TagKind } from '../camera/tag-place';
+import { downedTagAim } from '../camera/downed-aim';
+import {
+  setPlayerBox,
+  namedRingBox,
+  setNamedRingBox,
+  setTagSpot,
+  setFightQuiet,
+  setUseOutOfView,
+  setUseWhere,
+  tagSize,
+} from '../state/tag-store';
+import { setMatesOnScreen } from '../state/mates-on-screen';
+import { offViewOf } from '../camera/off-view';
+import type { Vec3 } from '../comms/ping-aim';
+import { setFoeMark } from '../state/foe-mark';
+import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
+import { fightUse, quietInFight } from '../camera/fight-quiet';
+import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
+import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
+import {
+  createTargetMarker,
+  RING_OUT,
+  ringMeetsPlayer,
+  type TargetMarker,
+  type TargetOval,
+} from './gathering/target-marker';
+import { groundRingOverPlayer, projectGroundRing } from './gathering/ring-on-screen';
 import { lookTrial, trialStamp } from './look-trial/flag';
 import type { LookTrial } from './look-trial/look-trial';
 import { createZoneScenery, type ZoneScenery } from './zone-scenery';
 import type { ClientScene, SceneServices } from './types';
 
+/** Any colour: the warm-up's faded stand-ins draw an outline so its program compiles. */
+const WARM_OUTLINE = new Color(1, 0.5, 0.6);
+
+/** A downed teammate's pink outline: a thin line, CSS px (#296 round 12 final review). */
+const OUTLINE_CSS_PX = 2;
+/** A downed body drawn at less than this opacity gets neither ground ring nor outline (#397). */
+const SEEN_OPACITY = 0.5;
+
 /** A player light's height when the roster has not said which light they carry yet, metres. */
 const FALLBACK_LIGHT_HEIGHT = 1.3;
+
+/** A marked thing this near Use's ringed thing is the same thing, metres (#397 rule 7). */
+const MARKED_SAME_M = 0.6;
 
 export { GAME_SCENE_ASSETS };
 
@@ -149,6 +207,9 @@ interface HoldCue {
   /** Effects advanced this long (s) into the held instant, as one frame of play would. */
   advance?: number;
 }
+
+/** How often the HUD's card boxes are measured again for the tag, ms (they change slowly). */
+const HUD_BOXES_MS = 250;
 
 /**
  * In-game scene. Everything comes through a `GameSession`, whatever the transport: the sim in
@@ -181,6 +242,10 @@ export function createGameScene({
   let world: TerrainView | null = null;
   /** The follow camera's own collision world (#277): no tree trunks. Built while loading. */
   let cameraWorld: CameraWorld | null = null;
+  /** The loose props that can hide a foe from the camera (not in the camera world). */
+  const sightProps: Object3D[] = [];
+  /** The look trial's own lanterns, trunks, tents and huts (it takes the plain scene's out). */
+  let sightShapes: SightShapes | null = null;
   let vegetation: VegetationView | null = null;
   /** The stylized look trial (#315, `?look=trial` in review builds): replaces the world as drawn. */
   let trial: LookTrial | null = null;
@@ -208,6 +273,537 @@ export function createGameScene({
   let scenery: ZoneScenery | null = null;
   // Resource nodes, items on the ground and the interaction prompt (#34).
   let gathering: GatheringLayer | null = null;
+  // The interact tag sits on the target it names, from its drawn outline (#296 round 3).
+  let tagKind: TagKind | null = null;
+  const tagHold = createTagHold();
+  let heldTarget: PromptRef | null = null;
+  /** The mark on the object the tag names, round its base (#296 round 3). */
+  let marker: TargetMarker | null = null;
+  /**
+   * The ground ring round a marked thing in view (#397 rule 7: the guide's or a pack's marker,
+   * its thing ringed on the ground as well), and where Use's own ring stands this frame (the
+   * same thing is never ringed twice).
+   */
+  let markedRing: TargetMarker | null = null;
+  let useRingAt: { x: number; z: number } | null = null;
+  /** The rings on the ground round downed teammates close by (#296 round 12 review). */
+  let downedRings: DownedGroundRings | null = null;
+  /** The downed bodies whose outline is lit (their ring would be mostly hidden). */
+  const outlined = new Set<number>();
+  let downedPink: Color | null = null;
+  const chestAt = new Vector3();
+  /** Where a downed body's chest is drawn, on the ground under it; null with no body drawn. */
+  const downedChest = (id: number): { x: number; y: number; z: number } | null => {
+    const chest = views.get(id)?.character?.body.getObjectByName('Chest');
+    if (!chest) return null;
+    chest.getWorldPosition(chestAt);
+    const y = groundAt(chestAt.x, chestAt.z);
+    return { x: chestAt.x, y: Number.isFinite(y) ? y : chestAt.y, z: chestAt.z };
+  };
+  // The downed body as drawn, for the ring round it (#397 rule 2): its long axis from the feet to
+  // the head, and how far its bones reach along and across that axis (the arms flung out too).
+  const headAt = new Vector3();
+  const footAt = new Vector3();
+  const footAt2 = new Vector3();
+  const boneAt = new Vector3();
+  const bonesOf = new WeakMap<Object3D, Object3D[]>();
+  const downedBody = (id: number): DrawnBody | null => {
+    const body = views.get(id)?.character?.body;
+    if (!body) return null;
+    let bones = bonesOf.get(body);
+    if (!bones) {
+      bones = [];
+      body.traverse((o) => {
+        if ((o as { isBone?: boolean }).isBone) bones!.push(o);
+      });
+      bonesOf.set(body, bones);
+    }
+    const head = body.getObjectByName('Head');
+    // As loaded, a bone's name has no dot (`Foot.L` is `FootL`).
+    const l = body.getObjectByName(PropertyBinding.sanitizeNodeName('Foot.L'));
+    const r = body.getObjectByName(PropertyBinding.sanitizeNodeName('Foot.R'));
+    if (!head || !l || !r || bones.length === 0) return null;
+    head.getWorldPosition(headAt);
+    l.getWorldPosition(footAt);
+    r.getWorldPosition(footAt2);
+    footAt.add(footAt2).multiplyScalar(0.5);
+    const ax = headAt.x - footAt.x;
+    const az = headAt.z - footAt.z;
+    const len = Math.hypot(ax, az);
+    if (len < 0.2) return null;
+    const dx = ax / len;
+    const dz = az / len;
+    let u0 = Infinity;
+    let u1 = -Infinity;
+    let w0 = Infinity;
+    let w1 = -Infinity;
+    for (const b of bones) {
+      b.getWorldPosition(boneAt);
+      const px = boneAt.x - footAt.x;
+      const pz = boneAt.z - footAt.z;
+      const u = px * dx + pz * dz;
+      const w = -px * dz + pz * dx;
+      u0 = Math.min(u0, u);
+      u1 = Math.max(u1, u);
+      w0 = Math.min(w0, w);
+      w1 = Math.max(w1, w);
+    }
+    const um = (u0 + u1) / 2;
+    const wm = (w0 + w1) / 2;
+    const places: [number, number][] = [];
+    for (const b of bones) {
+      b.getWorldPosition(boneAt);
+      const px = boneAt.x - footAt.x;
+      const pz = boneAt.z - footAt.z;
+      places.push([px * dx + pz * dz - um, -px * dz + pz * dx - wm]);
+    }
+    return {
+      x: footAt.x + dx * um - dz * wm,
+      z: footAt.z + dz * um + dx * wm,
+      dx,
+      dz,
+      bones: places,
+    };
+  };
+  /** The ground ring's oval round a downed body as drawn (#397 rule 2); null with none drawn. */
+  const downedOval = (id: number): GroundOval | null => {
+    const body = downedBody(id);
+    if (!body) return null;
+    const { along, across } = ringAxes(body);
+    const y = groundAt(body.x, body.z);
+    return {
+      x: body.x,
+      y: Number.isFinite(y) ? y : 0,
+      z: body.z,
+      dx: body.dx,
+      dz: body.dz,
+      along,
+      across,
+    };
+  };
+  // A revive prompt's target, moved onto the drawn chest (#397 must 1), and its covers.
+  const downedBounds: TargetBounds = { x: 0, y: 0, z: 0, radius: 0, height: 0 };
+  const chestScreen = new Vector3();
+  const standBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const standRects: ScreenRect[] = [];
+  /** The characters standing (not the local player, not the downed), as drawn on screen. */
+  /** For each rect `standingOnScreen` gave last, whether it is a teammate (a player). */
+  const standingIsMate: boolean[] = [];
+  const standingOnScreen = (width: number, height: number): ScreenRect[] => {
+    const { localEntityId, entities } = gameStore.getState();
+    const out: ScreenRect[] = [];
+    let i = 0;
+    for (const [key, e] of Object.entries(entities)) {
+      const id = Number(key);
+      if (id === localEntityId || e.player?.downed) continue;
+      if (e.combat && e.combat.health <= 0) continue;
+      const at = views.get(id)?.root.position;
+      if (!at) continue;
+      standBounds.x = at.x;
+      standBounds.y = at.y;
+      standBounds.z = at.z;
+      const rect = (standRects[i] ??= { left: 0, top: 0, right: 0, bottom: 0 });
+      if (projectBounds(standBounds, camera.camera, width, height, rect)) {
+        out.push(rect);
+        standingIsMate[i] = e.player !== undefined;
+        i++;
+      }
+    }
+    return out;
+  };
+  const promptRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  /** The target's drawn top points on screen, for the tag's tip (#397: never on grass). */
+  const drawnTops: number[] = [];
+  // The target's ring on screen (its centre on the ground), for the tag's tail (#296 round 6).
+  const ringAt = { x: 0, y: 0, rx: 0, ry: 0 };
+  const playerRect: ScreenRect = { left: 0, top: 0, right: 0, bottom: 0 };
+  // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
+  // the clear spot right above a pile beside the player).
+  const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const coarse =
+    typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
+  const projectRing = (
+    b: { x: number; y: number; z: number; radius: number; oval?: TargetOval | undefined },
+    width: number,
+    height: number,
+  ) => projectGroundRing(b, camera.camera, width, height, ringAt, groundAt);
+  /**
+   * #296 round 12: the target look goes on the foe a swing would land on (the melee assist's own
+   * choice), just over its head, not at the screen's centre. None while down or off screen.
+   */
+  const foeAt = new Vector3();
+  const foeHeadAt = new Vector3();
+  const myHead = new Vector3();
+  const myFeet = new Vector3();
+  /** How far over the foe's head bone (or its hips, if it has no head) the mark sits, metres. */
+  const FOE_MARK_ABOVE_HEAD = 0.42;
+  const FOE_MARK_ABOVE_HIPS = 1.25;
+  const sightFrom = new Vector3();
+  /** Just over the thing Use acts on, for the sight test in a fight (rule 1). */
+  const useSight = new Vector3();
+  const sightHead = new Vector3();
+  const sightMiddle = new Vector3();
+  /** #397 G: the diamond lifted over the player (hysteresis), and its eased lift, px. */
+  let foeLifted = false;
+  let foeLift = 0;
+  let foeLiftAt = 0;
+  const placeFoeMark = (local: { x: number; y: number; z: number } | null): void => {
+    const state = gameStore.getState();
+    // Down, nothing can be aimed (round 11): no diamond.
+    const self = state.localEntityId === null ? undefined : state.entities[state.localEntityId];
+    const id = self?.player?.downed ? null : selectFoeTarget(state);
+    const body = id === null ? null : views.get(id)?.character?.body;
+    const head = body?.getObjectByName('Head') ?? body?.getObjectByName('Hips');
+    if (!head || id === null) {
+      foeLifted = false;
+      foeLift = 0;
+      foeLiftAt = 0;
+      return setFoeMark(null);
+    }
+    // Just over the foe's head (round 12 checkpoint: at the hips, a foe right ahead of the player
+    // was hidden by them and the mark sat on the player's back).
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    head.getWorldPosition(foeAt);
+    foeHeadAt.copy(foeAt).project(camera.camera);
+    const headSpot = {
+      x: ((foeHeadAt.x + 1) / 2) * width,
+      y: ((1 - foeHeadAt.y) / 2) * height,
+    };
+    foeAt.y += head.name === 'Head' ? FOE_MARK_ABOVE_HEAD : FOE_MARK_ABOVE_HIPS;
+    foeAt.project(camera.camera);
+    if (foeAt.z > 1 || foeHeadAt.z > 1) return setFoeMark(null);
+    const spot = { x: ((foeAt.x + 1) / 2) * width, y: ((1 - foeAt.y) / 2) * height };
+    const markY = spot.y;
+    // Round 12 final review: the diamond whenever the foe's head shows beside or above the
+    // player; with the head behind the player, no world mark (the lit crosshair and Attack are
+    // enough).
+    let me: PlayerShape | null = null;
+    const myBody = state.localEntityId === null ? null : views.get(state.localEntityId)?.character;
+    const myHeadBone = myBody?.body.getObjectByName('Head');
+    if (local && myHeadBone) {
+      myHeadBone.getWorldPosition(myHead);
+      myFeet.set(local.x, local.y, local.z);
+      me = playerShape(myHead, myFeet, camera.camera, width, height);
+    }
+    // #397 G: covered by the player's own figure, the diamond is lifted over them at the foe's x,
+    // a stem down to the foe; the change eased, with hysteresis (`coveredLift`).
+    const lifting = coveredLift(headSpot, markY, me, foeLifted);
+    foeLifted = lifting.lifted;
+    const t = performance.now();
+    foeLift = easeLift(foeLift, lifting.lift, foeLiftAt === 0 ? 1 : (t - foeLiftAt) / 1000);
+    foeLiftAt = t;
+    // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
+    // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
+    camera.camera.getWorldPosition(sightFrom);
+    head.getWorldPosition(sightHead);
+    (body?.getObjectByName('Spine') ?? body?.getObjectByName('Hips') ?? head).getWorldPosition(
+      sightMiddle,
+    );
+    const covered = foeCovered(
+      cameraWorld,
+      sightProps,
+      sightFrom,
+      sightHead,
+      sightMiddle,
+      sightShapes,
+    );
+    setFoeMark({
+      x: spot.x,
+      y: spot.y - foeLift,
+      covered,
+    });
+  };
+  /** The usable thing's ring and name card this frame, for edge markers to keep clear of. */
+  let useBoxes: ScreenBox[] = [];
+  const useViewHold = new UseViewHold();
+  const placeInteractPrompt = (local: { x: number; y: number; z: number } | null): void => {
+    const quiet = quietInFight(
+      interactionStore.getState().prompt?.target ?? null,
+      selectThreat(gameStore.getState()),
+    );
+    const width = window.innerWidth;
+    const height = window.innerHeight;
+    let player: ScreenRect | null = null;
+    if (local) {
+      playerBounds.x = local.x;
+      playerBounds.y = local.y;
+      playerBounds.z = local.z;
+      player = projectBounds(playerBounds, camera.camera, width, height, playerRect);
+    }
+    setPlayerOnScreen(player);
+    // #397 blind review of 6b8eaa8b, point 46: teammates on their feet, for the controls over them.
+    setMatesOnScreen(
+      standingOnScreen(width, height)
+        .filter((_, i) => standingIsMate[i])
+        .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom })),
+    );
+    // In a fight (#397 blind review, rule 1): Use only while its thing is in the free part of
+    // the picture, and then a quiet ring on it and no name; otherwise no button and no ring.
+    if (quiet) {
+      const fightBounds = gathering?.targetBounds() ?? null;
+      const fightRect =
+        fightBounds && projectBounds(fightBounds, camera.camera, width, height, promptRect);
+      const promptRef = interactionStore.getState().prompt?.target;
+      const useTarget = promptRef ? `${promptRef.kind}:${promptRef.id}` : null;
+      let inView = inFreeView(
+        fightRect,
+        [...touchButtonBoxes(), ...hudCardBoxes()],
+        safeInsets(),
+        width,
+        height,
+        useViewHold.margin(useTarget),
+      );
+      if (inView && fightBounds) {
+        camera.camera.getWorldPosition(sightFrom);
+        // Just over its top: a line to its middle would end inside the thing itself.
+        useSight.set(fightBounds.x, fightBounds.y + fightBounds.height + 0.1, fightBounds.z);
+        inView = !sightBlocked(cameraWorld, sightProps, sightFrom, useSight, sightShapes);
+      }
+      inView = useViewHold.update(useTarget, inView, performance.now());
+      setUseOutOfView(!inView);
+      setFightQuiet(true);
+      useBoxes = [];
+      // Kept in a fight out of view (the fire's fuel): its name beside the button, the last
+      // resort; in view, the quiet ring alone.
+      const fuelOnUse = !inView && fuelAction(interactionStore.getState().prompt?.act);
+      setTagSpot(null, fuelOnUse);
+      // Which way the fire lies, beside its name (must 8: no "Camp fire" with no fire in view).
+      setUseWhere(
+        fuelOnUse && fightBounds
+          ? offViewOf(camera.camera, middleOf(fightBounds), width / height)
+          : null,
+      );
+      setPlayerBox(player);
+      // #397 rule 3: no ring for what Use does not offer in a fight.
+      const { prompt: now, campfire } = interactionStore.getState();
+      const offered = fightUse(now, campfire, selectFoeClose(gameStore.getState()));
+      marker?.update(inView && offered ? fightBounds : null, performance.now(), false, true);
+      if (DEBUG_HANDLES) {
+        promptTargetOnScreen = fightRect ? { ...fightRect } : null;
+        tagInput = null;
+      }
+      heldTarget = interactionStore.getState().prompt?.target ?? null;
+      return;
+    }
+    setUseOutOfView(false);
+    setFightQuiet(false);
+    useViewHold.reset();
+    let bounds = gathering?.targetBounds() ?? null;
+    // A downed teammate (#397 must 1): the card points at the body as drawn, its chest; with the
+    // chest cut off by the edge or covered by someone standing, Use names them, with no tail.
+    let downedUnseen = false;
+    const aimed = interactionStore.getState().prompt?.target ?? null;
+    // The ring round a downed teammate surrounds their drawn body (#397 rule 2): an oval fitted to
+    // it, while the tag still points at the chest.
+    let ringBounds: (TargetBounds & { oval?: TargetOval }) | null = null;
+    if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
+      const body = downedBody(aimed.id);
+      const ground = downedOval(aimed.id);
+      if (body && ground) {
+        const { along, across } = ground;
+        const oval = {
+          dx: body.dx,
+          dz: body.dz,
+          along: along - RING_OUT,
+          across: across - RING_OUT,
+        };
+        ringBounds = {
+          ...bounds,
+          x: body.x,
+          z: body.z,
+          // The circle round the oval, for what reads `radius`; `projectRing` draws the oval.
+          radius: Math.max(oval.along, oval.across),
+          shape: undefined,
+          oval,
+        };
+      }
+    }
+    if (bounds && aimed?.kind === 'DOWNED_PLAYER') {
+      const chest = downedChest(aimed.id);
+      if (chest) {
+        Object.assign(downedBounds, bounds, {
+          x: chest.x,
+          y: chest.y,
+          z: chest.z,
+          shape: undefined,
+        });
+        bounds = downedBounds;
+        chestScreen.set(chest.x, chest.y + 0.25, chest.z).project(camera.camera);
+      }
+      const onScreen =
+        chest && chestScreen.z <= 1
+          ? { x: (chestScreen.x + 1) * 0.5 * width, y: (1 - chestScreen.y) * 0.5 * height }
+          : null;
+      downedUnseen =
+        downedTagAim(onScreen, width, height, [player, ...standingOnScreen(width, height)]) ===
+        'ON_USE';
+    }
+    const rect =
+      bounds && projectBounds(bounds, camera.camera, width, height, promptRect, drawnTops);
+    const layout = {
+      width,
+      height,
+      crosshairY: ((1 - camera.crosshairNdcY) / 2) * height,
+      portrait: height > width && coarse.matches,
+      touch: inputModeStore.getState().mode === 'TOUCH',
+      // The touch buttons, and the HUD's cards (#393: in a fight a name slid under the health card).
+      keepClear: [...touchButtonBoxes(), ...hudCardBoxes()],
+      player,
+      safe: safeInsets(),
+      ring: rect && bounds ? projectRing(ringBounds ?? bounds, width, height) : null,
+      drawn: rect ? drawnTops : null,
+      thumbsTop: stickTop(),
+    };
+    const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
+    const spot = placeTag(rect, layout, tagSize(), tagKind);
+    tagKind = spot?.kind ?? null;
+    // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.
+    const target = interactionStore.getState().prompt?.target ?? null;
+    const newTarget = !(
+      target === heldTarget ||
+      (target !== null && heldTarget !== null && sameRef(target, heldTarget))
+    );
+    heldTarget = target;
+    const held = holdTag(tagHold, spot, newTarget, performance.now());
+    // Drawn under the controls too, the same both ways up (#397 review): they give way over it.
+    const ringDrawn = Boolean(rect && bounds);
+    // A character the camera has faded (#397): Use names them, no tag over the see-through body.
+    // A craft's id names its job, not an entity.
+    const body = target && target.kind !== 'CRAFT' ? views.get(target.id)?.character : undefined;
+    // A downed teammate is named by REVIVE itself and the row at the top (#397 rule 2): no tag over
+    // the body as well (three names for one teammate).
+    const shown = tagForSeen(
+      held,
+      ringDrawn,
+      (body?.opacity ?? 1) < SEEN_OPACITY || downedUnseen || target?.kind === 'DOWNED_PLAYER',
+    );
+    setTagSpot(shown.spot, shown.nameOnUse);
+    // The name on Use with its thing out of the picture: which way it lies (must 8).
+    setUseWhere(
+      shown.nameOnUse && !rect && bounds
+        ? offViewOf(camera.camera, middleOf(bounds), width / height)
+        : null,
+    );
+    setPlayerBox(player);
+    // The ring stays on the object with or without a tag (#296 round 4: with none, the Use button
+    // names it), while the object is on screen.
+    // A downed teammate has one mark, the pink ring under the body (or its outline): never Use's
+    // own ring as well (#397 review of the e9d2993c set: orange inside pink, or drawn across).
+    marker?.update(
+      ringDrawn && target?.kind !== 'DOWNED_PLAYER' ? (ringBounds ?? bounds) : null,
+      performance.now(),
+      ringOverPlayer,
+    );
+    useRingAt =
+      ringDrawn && bounds && target?.kind !== 'DOWNED_PLAYER' ? { x: bounds.x, z: bounds.z } : null;
+    // #397 blind review, rule 2: edge markers keep their 24 px from this ring and name card.
+    useBoxes = [];
+    const r = layout.ring;
+    const ringBox =
+      ringDrawn && r && r.rx !== undefined && r.ry !== undefined
+        ? { left: r.x - r.rx, top: r.y - r.ry, right: r.x + r.rx, bottom: r.y + r.ry }
+        : null;
+    if (ringBox) useBoxes.push(ringBox);
+    setNamedRingBox(ringBox);
+    if (held.spot)
+      useBoxes.push({
+        left: held.spot.left,
+        top: held.spot.top,
+        right: held.spot.left + held.spot.width,
+        bottom: held.spot.top + held.spot.height,
+      });
+    if (DEBUG_HANDLES) {
+      promptTargetOnScreen = rect ? { ...rect } : null;
+      // With the box the tag keeps off the thing (the end-to-end tests check against it).
+      tagInput = {
+        rect: rect && { ...rect },
+        layout,
+        size: tagSize(),
+        spot,
+        keepOff: rect && tagKeepOff(rect, layout),
+        toRing: !!rect && tipToRing(rect, layout.ring),
+      };
+    }
+  };
+  /**
+   * The touch buttons' and the stick's boxes, for the prompt to keep clear of (#296). They move only with the
+   * viewport, the touch settings and the weapon in hand, so they are read at most once a second
+   * (and on a resize or a swap), not every frame.
+   */
+  let buttonBoxes: ScreenRect[] = [];
+  let buttonBoxesAt = -Infinity;
+  let buttonBoxesSize = '';
+  /** The HUD's cards (`data-keep-clear`): health, the clock, the top buttons, the guide line. */
+  let hudBoxes: readonly ScreenRect[] = [];
+  let hudBoxesAt = -Infinity;
+  const hudCardBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    if (now - hudBoxesAt < HUD_BOXES_MS) return hudBoxes;
+    hudBoxesAt = now;
+    hudBoxes = Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear]'), (el) =>
+      el.getBoundingClientRect(),
+    )
+      .filter((r) => r.width > 0 && r.height > 0)
+      .map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+    return hudBoxes;
+  };
+  /** The top buttons' row (backpack, MENU): a card for placement, a control for markers. */
+  const topButtonBoxes = (): readonly ScreenRect[] =>
+    Array.from(document.querySelectorAll<HTMLElement>('[data-keep-clear-control]'), (el) =>
+      el.getBoundingClientRect(),
+    ).map((r) => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
+  const sameRect = (a: ScreenRect, b: ScreenRect): boolean =>
+    Math.abs(a.left - b.left) < 0.5 &&
+    Math.abs(a.top - b.top) < 0.5 &&
+    Math.abs(a.right - b.right) < 0.5 &&
+    Math.abs(a.bottom - b.bottom) < 0.5;
+  // The top of the thumbs' row: the stick's drawn top (upright, no tag goes below it).
+  const stickTop = (): number | null => {
+    const el = document.querySelector<HTMLElement>('[data-testid="touch-stick"]');
+    return el ? el.getBoundingClientRect().top : null;
+  };
+  const touchButtonBoxes = (): readonly ScreenRect[] => {
+    const now = performance.now();
+    // Armed and unarmed have their own places (#296 round 4), and buttons show and hide with the
+    // fight, so the key holds which layout is up and how many buttons show.
+    const hand = touchSettingsStore.getState().leftHanded ? 'L' : 'R';
+    const corner =
+      document.querySelector<HTMLElement>('[data-touch-button="attack"]')?.dataset.primary ?? '';
+    const drawn = (el: HTMLElement): boolean =>
+      el.dataset.visible === 'true' || Number(getComputedStyle(el).opacity) > 0;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('[data-touch-button]'), (el) =>
+      drawn(el) ? '1' : '0',
+    ).join('');
+    const size = `${window.innerWidth}x${window.innerHeight}:${hand}:${corner}:${shown}`;
+    if (now - buttonBoxesAt < 1000 && size === buttonBoxesSize) return buttonBoxes;
+    buttonBoxesAt = now;
+    buttonBoxesSize = size;
+    // The buttons on screen and the stick's drawn ring (round 4 review: a tag for something at
+    // the feet sat across it). Not a hidden button whose spot still takes a press (Block, calm):
+    // nothing is drawn there, and on touch the tag lets presses through to it (#296 round 7: with
+    // Block in the one column, its hidden spot beside the ring sent a long name between the thumbs).
+    // Round 9: and a button drawn dim though it takes no press (Use while the player is down)
+    // is still drawn there, so it counts too.
+    buttonBoxes = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-touch-button], [data-testid="touch-stick"]'),
+    )
+      .filter((el) => el.dataset.touchButton === undefined || drawn(el))
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, right: r.right, bottom: r.bottom };
+      });
+    return buttonBoxes;
+  };
+  // End-to-end tests check the prompt against where its target is drawn (#296).
+  let promptTargetOnScreen: ScreenRect | null = null;
+  let tagInput: unknown = null;
+  if (DEBUG_HANDLES && typeof window !== 'undefined')
+    Object.assign(window, {
+      __FCH_PROMPT_TARGET__: () => promptTargetOnScreen,
+      __FCH_TAG_INPUT__: () => tagInput,
+    });
+
   /** Ping markers and aiming (#87). */
   let pings: ScenePings | null = null;
   let session: GameSession | null = null;
@@ -241,6 +837,12 @@ export function createGameScene({
       .then(rebakeIfLost)
       .then(() => still.invalidate());
   };
+  /** Whether the local player is down, as the authority last said (#393: the camera's view). */
+  function localDowned(): boolean {
+    const { localEntityId, entities } = gameStore.getState();
+    return localEntityId !== null && !!entities[localEntityId]?.player?.downed;
+  }
+
   function rebakeIfLost() {
     if (!impostorsLost || !vegetation) return;
     impostorsLost = false;
@@ -270,7 +872,7 @@ export function createGameScene({
   let stopCombatEvents = () => {};
   // The sim's camp fire (#52), when the game simulates one (`?campfire=on`): the drawn fire
   // follows it. Otherwise it never hears of one and the look's fire burns as before.
-  const simFire = new SimFireFollower();
+  const simFire = new SimFireFollower(() => interactionStore.getState().campfire);
   let stopFireEvents = () => {};
   const fighters = new Map<EntityId, DrawnFighter>();
   let gores: GoreLookup | null = null;
@@ -519,6 +1121,26 @@ export function createGameScene({
         camera: camera.camera,
         heightAt: (x, z) => (trial ? trial.heightAt(x, z) : terrain.heightAt(x, z)),
       });
+      // A marker off screen sits on the edge inside the safe area, clear of the touch controls;
+      // and (#296 round 10 review) clear of the downed rows and card at the top, which would
+      // otherwise hide another teammate's disc; and (#393) of the HUD's cards, or a marker on
+      // the top edge slid its label under the clock.
+      pings.setEdge(safeInsets, () => {
+        const boxes = inputModeStore.getState().mode === 'TOUCH' ? touchButtonBoxes() : [];
+        const stack = document.querySelector('[data-testid="downed-stack"]');
+        const cards = hudCardBoxes();
+        return stack ? [...boxes, ...cards, stack.getBoundingClientRect()] : [...boxes, ...cards];
+      });
+      // Cards may give way to a marker that has nowhere else to go; the top buttons (backpack,
+      // MENU) never do (#397: a named teammate's edge disc slid under MENU), so the marker
+      // layer has them among the controls only.
+      pings.setCards(() => {
+        const controls = topButtonBoxes();
+        return hudCardBoxes().filter((b) => !controls.some((c) => sameRect(c, b)));
+      });
+      pings.setUseClear(() => useBoxes);
+      if (DEBUG_HANDLES && typeof window !== 'undefined')
+        Object.assign(window, { __FCH_STATUS_MARKERS__: () => pings?.debugStatus() ?? null });
       await step();
       // Trees, rocks, undergrowth and sites: drawn from the same world data the sim collides with.
       const content = gameContent();
@@ -594,6 +1216,10 @@ export function createGameScene({
       // shader programs (the fade is part of a program's key).
       for (const root of gathering.roots) occluders.applyTo(root);
       scene.add(...gathering.roots);
+      marker = createTargetMarker(groundAt, 0xffffff, () => renderer.three.toneMappingExposure);
+      scene.add(marker.mesh);
+      markedRing = createTargetMarker(groundAt, 0xffc45c, () => renderer.three.toneMappingExposure);
+      scene.add(markedRing.mesh);
       // Every procedural texture exists now: drop pixels none of them took (they would pin the
       // worker's whole buffer), and rebuild the freed pixels if the GL context is lost (#161).
       releaseTexturePixels();
@@ -668,12 +1294,14 @@ export function createGameScene({
       lantern.scene.position.set(1.5, terrain.heightAt(1.5, -1.5), -1.5);
       occluders.applyTo(lantern.scene);
       scene.add(lantern.scene);
+      sightProps.push(lantern.scene);
       // The lantern's light hangs from the post's arm (offset in the model's own units).
       lantern.scene.updateMatrixWorld(true);
       lighting.attach(lantern.scene, 'LANTERN', { offset: { x: 0, y: 2.2 / 0.12, z: 0.6 / 0.12 } });
       stash = new CampStashView(crate.scene, (x, z) => terrain.heightAt(x, z));
       occluders.applyTo(crate.scene);
       scene.add(crate.scene);
+      sightProps.push(crate.scene);
       stash.update(gameStore.getState().stash);
 
       // Before the warm-up, so its one program compiles behind the loading screen.
@@ -701,6 +1329,35 @@ export function createGameScene({
         feedback: combatFeedbackFor(gameContent()),
       });
       scene.add(combat.root);
+      // Downed teammates close by: a ring on the ground round the chest, in the HUD's pink.
+      const paint = (hex: string) => sceneColorForScreen(hex, look0.look.post);
+      downedPink = paint(DOWNED_COLOR);
+      downedRings = new DownedGroundRings(scene, {
+        groundAt,
+        paint,
+        color: DOWNED_COLOR,
+        bodyOf: downedBody,
+      });
+      pings?.setAnchor(downedChest);
+      pings?.setOval(downedOval);
+      // A body faded below half (a revivable one stays solid) is not ringed or outlined
+      // (#397 blind review): a glass outline alone, or a ring round empty ground, reads as a bug.
+      pings?.setSeen((id) => (views.get(id)?.character?.opacity ?? 1) >= SEEN_OPACITY);
+      // The characters standing, drawn where they are this frame: a rescue marker's stem never
+      // ends on one in front of the body (#397 blind review of 2ec8df25, must 3).
+      const standingNow: Vec3[] = [];
+      pings?.setStanding(() => {
+        standingNow.length = 0;
+        const { localEntityId, entities } = gameStore.getState();
+        for (const [key, e] of Object.entries(entities)) {
+          const id = Number(key);
+          if (id === localEntityId || e.player?.downed) continue;
+          if (e.combat && e.combat.health <= 0) continue;
+          const at = views.get(id)?.root.position;
+          if (at) standingNow.push({ x: at.x, y: at.y, z: at.z });
+        }
+        return standingNow;
+      });
       const presenter = combat;
       stopCombatEvents = session.onEvents((events) => {
         presenter.handle(events);
@@ -710,6 +1367,16 @@ export function createGameScene({
       stopFireEvents = session.onEvents((events) => {
         simFire.handle(events, time);
         falter.hear(events);
+        // Waking at camp (#393): the look level and turned to the pack, not still steeply up.
+        for (const e of events) {
+          if (e.type !== 'PLAYER_RESPAWNED' || e.entityId !== gameStore.getState().localEntityId)
+            continue;
+          const pack = e.packId === null ? undefined : gameStore.getState().packs[e.packId];
+          const yaw = pack
+            ? Math.atan2(-(pack.x - e.x), -(pack.z - e.z))
+            : (input?.state.look.yaw ?? 0);
+          input?.levelLook(yaw);
+        }
       });
       atmosphere.applyTo(scene);
       // Spelled out so an ordinary build drops the branch, and with it the trial's code and files.
@@ -734,6 +1401,7 @@ export function createGameScene({
         // Single player's world has this place in it (`trialStamp`); a server's has not.
         drawn.stamped = (worldData.solids?.length ?? 0) > 0;
         camera.setCollider(drawn.boom(cameraCollider));
+        sightShapes = drawn.sightShapes();
         rigs = trial.player.dress(loadedRigs);
         views.lift = wilds.lift = (x, z) => drawn.heightAt(x, z) - terrain.surfaceAt(x, z);
         gathering.lift = (x, z) => drawn.heightAt(x, z) - queries.heightAt(x, z);
@@ -798,7 +1466,11 @@ export function createGameScene({
         launch?.mode === 'SINGLE_PLAYER',
         location.search,
       );
-      const standIns = (others ? [...BODY_FRAMES, ...BODY_FRAMES] : []).map((bodyFrame, i) => {
+      // And one more, faded as a body lying on the ground: its depth twins are solid, another
+      // program (#397 blind review 1), which a downed teammate otherwise compiled in the fight.
+      const grounded = BODY_FRAMES.length * 2;
+      const frames = others ? [...BODY_FRAMES, ...BODY_FRAMES, BODY_FRAMES[0]!] : [];
+      const standIns = frames.map((bodyFrame, i) => {
         const view = new PlayerView(loadedRigs);
         view.setAppearance({ ...DEFAULT_APPEARANCE, bodyFrame });
         view.root.traverse((o) => {
@@ -814,7 +1486,12 @@ export function createGameScene({
           heldWarm.push(hold);
         }
         look.applyTo(view.root);
-        if (faded) view.character?.setOpacity(0.5);
+        if (faded) {
+          if (i === grounded) view.character?.setGroundDepth(true);
+          view.character?.setOpacity(0.5);
+          // A downed teammate's outline (#296 round 12): its one hull program compiles here.
+          view.character?.setOutline(WARM_OUTLINE);
+        }
         return view;
       });
       // Severed pieces (cut from the stand-ins: their materials without skinning), a wound cap
@@ -835,6 +1512,8 @@ export function createGameScene({
           // Beams, their fake pools and SceneLighting's spare flashlight are hidden until needed
           // (players usually arrive after this): show them so they never compile mid-play.
           const hideBeams = lighting.revealForWarmUp();
+          // The downed ground ring likewise (its program into the post stack's target).
+          const hideRing = downedRings?.revealForWarmUp() ?? (() => {});
           try {
             // `compileAsync` polls each program until it links, and a lost context never answers,
             // so the warm-up is raced against the context not coming back (#177).
@@ -857,6 +1536,7 @@ export function createGameScene({
             warm = await (guard ? guard.race(warming) : warming);
           } finally {
             hideBeams();
+            hideRing();
           }
         }
       } finally {
@@ -888,12 +1568,55 @@ export function createGameScene({
               });
               if (fresh.get(itemId) === null) setTimeout(() => resolve(false), 120_000);
             }),
+          // The ring round the thing Use names, on screen (#397 blind review of 6b8eaa8b, point 2:
+          // controls on a downed teammate's ring give way).
+          __FCH_TAGS__: {
+            namedRingBox,
+            // The downed teammate's ring drawn or not (0 or 1), for the torso spec (#397 blind review
+            // of 6b8eaa8b, point 1: the same frame with and without it, to see it never shows
+            // through the body).
+            // Held until released with `null`: the rings' own update would set it back the next
+            // frame, and their arc keeps shrinking, so it is held still as well.
+            downedRingOpacity: (v: number | null) => {
+              if (downedRings) downedRings.hold = v;
+            },
+            // A body drawn or not, for the same spec: it counts only the pixels the body covers
+            // (a spot near the head took in the ground, and the ring there, past it).
+            bodyShown: (id: EntityId, on: boolean) => {
+              const view = views.get(id);
+              if (view) view.root.visible = on;
+            },
+          },
           // What combat presentation is showing (#40): live effects, and a fighter's treatment.
           __FCH_COMBAT__: {
             stats: () => combat?.stats ?? null,
             bled: (id: EntityId) => combat?.bledCount(id) ?? 0,
             treating: (id: EntityId) => combat?.treating(id) ?? 'NONE',
             opacity: (id: EntityId) => views.get(id)?.character?.opacity ?? null,
+            // Downed teammates close by (#296 round 12): rings drawn on the ground, outlines lit.
+            downedRings: () => downedRings?.shown ?? [],
+            downedOutlines: () => [...outlined],
+            // Where a downed body's bones and its marks' anchor are on the screen (#397 point A).
+            downedProbe: (id: EntityId) => {
+              const view = views.get(id)?.character;
+              if (!view) return null;
+              const { width, height } = renderer.size;
+              const px = (v: Vector3) => {
+                const p = v.project(camera.camera);
+                return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
+              };
+              const bone = (name: string) => {
+                const b = view.body.getObjectByName(name);
+                return b ? px(b.getWorldPosition(new Vector3())) : null;
+              };
+              const anchor = downedChest(id);
+              return {
+                hips: bone('Hips'),
+                chest: bone('Chest'),
+                head: bone('Head'),
+                anchor: anchor && px(new Vector3(anchor.x, anchor.y, anchor.z)),
+              };
+            },
             layer: (id: EntityId) => views.get(id)?.character?.combatLayer ?? null,
             // Where a fighter's hips are on the screen (CSS px), for reviewing touch captures.
             onScreen: (id: EntityId) => {
@@ -925,6 +1648,16 @@ export function createGameScene({
             look: () =>
               input ? { yaw: input.state.look.yaw, pitch: input.state.look.pitch } : null,
             // Where a fighter's body is drawn (its hips), for review captures of a fallen body.
+            /** The downed body as the ring round it takes it (#397 rule 2). */
+            drawnBody: (id: EntityId) => downedBody(id),
+            /** Whether the Use ring is drawn now (#397 rule 3: none for what a fight holds back). */
+            /** Whether the ring round a marked thing in view is drawn (#397 rule 7). */
+            markedRing: () =>
+              Boolean(markedRing?.mesh.visible) &&
+              ((markedRing?.mesh.material as { opacity?: number } | undefined)?.opacity ?? 0) > 0,
+            useRing: () =>
+              Boolean(marker?.mesh.visible) &&
+              ((marker?.mesh.material as { opacity?: number } | undefined)?.opacity ?? 0) > 0,
             bodyAt: (id: EntityId) => {
               const hips = views.get(id)?.character?.body.getObjectByName('Hips');
               return hips ? hips.getWorldPosition(new Vector3()).toArray() : null;
@@ -1065,6 +1798,8 @@ export function createGameScene({
         const mirrored =
           inputModeStore.getState().mode === 'TOUCH' && touchSettingsStore.getState().leftHanded;
         cameraInput.side = mirrored ? (-shoulder as 1 | -1) : shoulder;
+        // Down: look down on the body, never up from a fight's framing (#393).
+        cameraInput.downed = localDowned();
         if (trial) {
           // Round the player for a trunk, over them for a tent: they stay where they are in the picture.
           const { side } = cameraInput;
@@ -1096,6 +1831,47 @@ export function createGameScene({
       }
       if (!local) aimPitchOffset = 0;
       pings?.update(local);
+      // #397 rule 7: a marked thing in view is ringed on the ground as well, out of a fight, unless
+      // Use's ring already stands on it.
+      if (markedRing) {
+        const fight = selectThreat(gameStore.getState());
+        const thing = fight
+          ? undefined
+          : pings?.marked.find(
+              (m) => !useRingAt || Math.hypot(m.x - useRingAt.x, m.z - useRingAt.z) > MARKED_SAME_M,
+            );
+        // Its copy drawn through everything is left out while it meets the player on screen, as
+        // Use's own ring's is (#397: a pack's ring drew a pale band across the player's neck).
+        const overPlayer =
+          thing !== undefined &&
+          local !== null &&
+          local !== undefined &&
+          groundRingOverPlayer(thing, local, camera.camera, window.innerWidth, window.innerHeight);
+        markedRing.update(
+          thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null,
+          performance.now(),
+          overPlayer,
+        );
+      }
+      if (pings && downedRings) {
+        const { grounds, outlines } = pings.downed;
+        downedRings.update(grounds, camera.camera);
+        for (const id of outlined) {
+          if (outlines.includes(id)) continue;
+          views.get(id)?.character?.setOutline(null);
+          outlined.delete(id);
+        }
+        for (const id of outlines) {
+          views.get(id)?.character?.setOutline(downedPink);
+          outlined.add(id);
+        }
+        // The outline is a 2 px line at 1x, drawn into the post stack's target (its own scale).
+        if (outlines.length > 0 && atmosphere) {
+          const target = atmosphere.post.sceneTarget;
+          const scale = target.width / Math.max(1, window.innerWidth);
+          setOutlineWidth(OUTLINE_CSS_PX, scale, target.width, target.height);
+        }
+      }
       // After the fighters are posed: effects follow their bones. A capture's cue can hold the
       // game mid-frame (as this frame's events land): from then on no effect time passes.
       const heldNow =
@@ -1123,6 +1899,7 @@ export function createGameScene({
           // The local beam points at what the crosshair is on (#273: 20 m out along the view on
           // a landscape screen; upright, where its line meets the ground ahead).
           h.flashlight.on = localFlashlight.shown(simLightOn(h.id), time);
+          setLightShown(h.flashlight.on);
           aimPoint.copy(crosshairAt);
           if (trial && local) trial.aimBeam(unlifted, local, aimPoint, camera.portraitAmount);
           aim.copy(aimPoint).sub(h.flashlight.lensPosition).normalize();
@@ -1188,7 +1965,15 @@ export function createGameScene({
       vegetation?.sway(dt, atmosphere?.look.sky.daylight);
       if (!trial) vegetation?.update(viewWedge());
       if (!trial) scenery?.update(eye);
-      gathering?.update(eye, local, input.state.look.yaw);
+      // The guide's marks, out of a fight (#397): a marked node in reach takes Use when nothing is faced.
+      gathering?.update(
+        eye,
+        local,
+        input.state.look.yaw,
+        pings && !selectThreat(gameStore.getState()) ? pings.marked : undefined,
+      );
+      placeInteractPrompt(local);
+      placeFoeMark(local);
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);
@@ -1250,6 +2035,13 @@ export function createGameScene({
       director = null;
       pings?.dispose();
       setCrosshairNdcY(0);
+      setPromptBottom(null);
+      setTagSpot(null);
+      setUseWhere(null);
+      setPlayerBox(null);
+      setLightShown(false);
+      setFoeMark(null);
+      tagKind = null;
       pings = null;
       stopCombatEvents();
       stopCombatEvents = () => {};
@@ -1297,7 +2089,21 @@ export function createGameScene({
       if (cameraWorld) cameraCollider.detach(cameraWorld);
       cameraWorld?.dispose();
       cameraWorld = null;
+      sightShapes = null;
       gathering?.dispose();
+      if (marker) {
+        marker.mesh.removeFromParent();
+        marker.dispose();
+        marker = null;
+      }
+      if (markedRing) {
+        markedRing.mesh.removeFromParent();
+        markedRing.dispose();
+        markedRing = null;
+      }
+      downedRings?.dispose();
+      downedRings = null;
+      outlined.clear();
       gathering = null;
       resetInteractionState();
       resetCraftingState();
@@ -1349,4 +2155,13 @@ export function createGameScene({
     }
   };
   return game;
+}
+
+/** A target's middle, half way up it (for which way it lies: `offViewOf`). */
+function middleOf(b: { x: number; y: number; z: number; height: number }): {
+  x: number;
+  y: number;
+  z: number;
+} {
+  return { x: b.x, y: b.y + b.height / 2, z: b.z };
 }

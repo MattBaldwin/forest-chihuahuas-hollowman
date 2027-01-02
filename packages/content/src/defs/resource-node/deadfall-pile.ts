@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** Dry branches and a few split rounds someone stacked and never came back for. */
 export default ResourceNodeType.define({
   id: 'resource-node.deadfall-pile',
-  name: 'Deadfall Pile',
+  name: 'Deadfall pile',
   verb: 'Gather',
   form: 'WOOD_PILE',
   size: [1.2, 1.8],

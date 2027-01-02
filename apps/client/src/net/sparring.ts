@@ -29,6 +29,8 @@ export interface SparSpawn {
 export const SPAR_FACTION = 'SPARRING';
 /** The sparring teen's player id (a test player that never moves). */
 export const SPAR_TEEN_ID = 'spar-teen';
+/** The sparring teammate's player id (`sparTeam`: stands at camp, never moves). */
+export const SPAR_MATE_ID = 'spar-mate';
 
 interface Point {
   x: number;
@@ -39,6 +41,25 @@ interface Point {
 /** Yaw (sim convention: 0 faces -Z) that faces from `a` towards `b`. */
 export function yawTowards(a: Point, b: Point): number {
   return Math.atan2(-(b.x - a.x), -(b.z - a.z));
+}
+
+/**
+ * How the duelist fights, for captures of a hurt player (#337): `damage` per blow (default 1, a
+ * scratch), and `behind` puts it behind the player instead of ahead to the right.
+ */
+export interface DuelistOptions {
+  damage?: number;
+  behind?: boolean;
+}
+
+/** The duelist options a page asks for (`?sparHit=N`, `?sparAt=behind`), test builds only. */
+export function duelistOptions(search: string): DuelistOptions {
+  const q = new URLSearchParams(search);
+  const hit = Number(q.get('sparHit'));
+  return {
+    ...(Number.isFinite(hit) && hit > 0 ? { damage: Math.min(hit, 100) } : {}),
+    ...(q.get('sparAt') === 'behind' ? { behind: true } : {}),
+  };
 }
 
 /** The executioner, standing over `victim` and facing it. */
@@ -54,7 +75,11 @@ export function executionerOver(victim: Point): SparSpawn {
 }
 
 /** Where the sparring fighters stand, given the local player and the sparring teen. */
-export function sparSpawns(player: Point & { yaw: number }, teen: Point | null): SparSpawn[] {
+export function sparSpawns(
+  player: Point & { yaw: number },
+  teen: Point | null,
+  duelistOpts: DuelistOptions = {},
+): SparSpawn[] {
   const fx = -Math.sin(player.yaw);
   const fz = -Math.cos(player.yaw);
   // The player's right hand side.
@@ -71,7 +96,7 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
   // and the target is outside the duelist's swing (its arc and reach), which finds only the
   // player.
   const target = at(1.05, -0.3);
-  const duelist = at(1.2, 1.2);
+  const duelist = duelistOpts.behind ? at(-1.4, 0.3) : at(1.2, 1.2);
   const out: SparSpawn[] = [
     {
       role: 'DUELIST',
@@ -79,7 +104,7 @@ export function sparSpawns(player: Point & { yaw: number }, teen: Point | null):
       yaw: yawTowards(duelist, player),
       healthMax: 400,
       // Light blows (a scratch each), so a reviewer who never blocks is not downed by it.
-      stats: { DAMAGE: 1, REACH: 1.5 },
+      stats: { DAMAGE: duelistOpts.damage ?? 1, REACH: 1.5 },
     },
     { role: 'TARGET', position: target, yaw: yawTowards(target, player), healthMax: 12 },
   ];
@@ -132,8 +157,24 @@ export function sparDownsYou(search: string, allowed = DEBUG_HANDLES): boolean {
  * stays down for ten minutes and blows no longer shorten it, so the teen's fade (#40) holds for
  * review instead of bleeding out and waking at camp (#42).
  */
-export function sparDeathRules(rules: DeathRulesDef): DeathRulesDef {
+export function sparDeathRules(rules: DeathRulesDef, search = ''): DeathRulesDef {
+  // `&sparBleed=real` (#296 round 10 review): the content's own bleed-out, so a capture shows
+  // its ring full, half gone and in its last quarter at the real pace. Blows still don't shorten it.
+  // Round 12 blind review: the team's length (40 s), alone too. Single player marks every downed
+  // player alone (8 s), so the teen's ring was drawn over 8 s, not the 40 s a teammate has.
+  if (new URLSearchParams(search).get('sparBleed') === 'real')
+    return { ...rules, aloneBleedOutSeconds: rules.bleedOutSeconds, hitSeconds: 0 };
   return { ...rules, bleedOutSeconds: 600, aloneBleedOutSeconds: 600, hitSeconds: 0 };
+}
+
+/**
+ * `?spar=down&sparTeam=1` (#397, the supervisor: the down card "with a team"): a sparring
+ * teammate who never moves stands at camp, and the down is judged with a team (the sim's
+ * `downedAlone: false`), so the card, the stick and Light can be seen as a teammate's would be.
+ * Dev and test builds only.
+ */
+export function sparTeam(search: string, allowed = DEBUG_HANDLES): boolean {
+  return sparDownsYou(search, allowed) && new URLSearchParams(search).get('sparTeam') === '1';
 }
 
 /** Metres from the start the local player walks before `?spar=down`'s executioner appears. */

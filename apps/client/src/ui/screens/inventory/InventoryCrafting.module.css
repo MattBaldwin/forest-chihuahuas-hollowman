@@ -43,6 +43,9 @@
      in view however long the pack is. */
   max-height: 100%;
   min-height: 0;
+  /* #397: the padding and border are inside that height and width. With the default content
+     box, the panel ran 26 px past an upright phone's foot (390 x 844) and cut its help line. */
+  box-sizing: border-box;
   padding: var(--space-5) var(--space-6) var(--space-4);
   background: linear-gradient(180deg, rgb(17 23 29 / 96%), rgb(12 16 21 / 96%));
   border: 1px solid var(--color-line);
@@ -134,11 +137,18 @@
     color var(--transition-fast),
     border-color var(--transition-fast);
 }
-.close:hover,
 .close:focus-visible {
   color: var(--color-flame);
   border-color: var(--color-ember);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .close:hover {
+    color: var(--color-flame);
+    border-color: var(--color-ember);
+    outline: none;
+  }
 }
 
 .panel kbd,
@@ -412,11 +422,17 @@
   opacity: 0.9;
 }
 
-.cell:hover {
-  border-color: var(--color-line-strong);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .cell:hover {
+    border-color: var(--color-line-strong);
+  }
 }
-.cell[data-filled='true']:hover {
-  border-color: var(--rarity);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .cell[data-filled='true']:hover {
+    border-color: var(--rarity);
+  }
 }
 .cell:focus-visible,
 .cell[data-focus='true'] {
@@ -764,12 +780,19 @@
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.menuItem:hover,
 .menuItem:focus-visible,
 .menuItem:focus {
   color: var(--color-flame);
   background: rgb(255 122 47 / 9%);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .menuItem:hover {
+    color: var(--color-flame);
+    background: rgb(255 122 47 / 9%);
+    outline: none;
+  }
 }
 
 .live {

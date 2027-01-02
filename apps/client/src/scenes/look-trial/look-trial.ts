@@ -123,6 +123,7 @@ import {
   GONE,
 } from './traces';
 import { SCRIPT, setScript, T } from './uniforms';
+import type { SightShapes } from '../foe-sight';
 
 /**
  * Lush late summer: rich greens, warm where the sun lands and blue-green where it doesn't. A plant
@@ -1602,6 +1603,25 @@ export class LookTrial {
    * The camera's collider, which then keeps above the trial's ground and tents. Ask once `stamped`
    * is known.
    */
+  /**
+   * What can hide a foe from the camera (#397 blind review: the enemy diamond on a lantern's
+   * roof, its enemy behind it): the lanterns' heads, the trunks the camera keeps off, the tents
+   * and huts. Candles are too small to hide anyone.
+   */
+  sightShapes(): SightShapes {
+    return {
+      balls: this.lanterns
+        .filter((l) => l.power === undefined)
+        .map((l) => ({ x: l.x, y: l.y, z: l.z, r: LANTERN_HEAD })),
+      columns: [
+        ...this.trunks
+          .map((t) => ({ x: t.x, z: t.z, r: GIRTH[t.kind]! * t.size }))
+          .filter((t) => t.r > 0.12),
+        ...this.blocks,
+      ],
+    };
+  }
+
   boom(world: CameraCollider): CameraCollider {
     const under = this.stamped ? null : world;
     if (!this.free)
@@ -1937,6 +1957,9 @@ export class LookTrial {
     this.root.removeFromParent();
   }
 }
+/** A lantern's head as a ball that hides what is behind it, metres (agent's choice, #397). */
+const LANTERN_HEAD = 0.3;
+
 /** A candle's light, against a lantern's. */
 const CANDLE = 0.22;
 const scratch = new Color();

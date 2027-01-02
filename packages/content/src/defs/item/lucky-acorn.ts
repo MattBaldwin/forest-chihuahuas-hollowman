@@ -2,7 +2,7 @@ import ItemType from '../../types/item';
 
 export default ItemType.define({
   id: 'item.lucky-acorn',
-  name: 'Lucky Acorn',
+  name: 'Lucky acorn',
   description: 'Rubbed smooth by a nervous thumb. You breathe easier holding it.',
   rarity: 'UNCOMMON',
   category: 'TRINKET',

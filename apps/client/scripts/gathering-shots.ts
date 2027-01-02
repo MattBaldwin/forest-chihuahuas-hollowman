@@ -131,8 +131,8 @@ for (const { quality, phases, close } of PRESETS) {
     await lock(page);
     // Look down onto the node, so the flashlight (aimed at the crosshair) falls on it at night.
     await look(page, 0, 120);
-    // The flashlight starts on; a player switches it off by day and on as the light goes.
-    let torch = true;
+    // The flashlight starts off by day (#397); a player switches it on as the light goes.
+    let torch = false;
     const flashlight = async (on: boolean) => {
       if (on === torch) return;
       await press(page, 'KeyF');

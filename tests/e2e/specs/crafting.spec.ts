@@ -126,7 +126,7 @@ test('at the campfire a campfire recipe is lit and made', async ({ page }) => {
   await page.getByTestId('recipe-recipe.work-gloves').click();
   await page.getByTestId('craft-make').click();
   await expect(page.getByTestId('inventory')).toHaveCount(0);
-  await expect(page.getByText('Making Work Gloves')).toBeVisible();
+  await expect(page.getByText('Making Work gloves')).toBeVisible();
   await expect.poll(() => count(page, 'item.work-gloves'), { timeout: 20_000 }).toBe(gloves + 1);
 });
 

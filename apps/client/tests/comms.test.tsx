@@ -12,6 +12,7 @@ import {
 } from '../src/comms/comms-store';
 import { RANGE_MARGIN, rayToGround, withinRange } from '../src/comms/ping-aim';
 import { pingTypes, placePing, setPingAimer } from '../src/comms/ping-bridge';
+import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
 import { PingMarkerLayer, WARM_POOL } from '../src/comms/ping-markers';
 import { bindIntentSink, resetGameState } from '../src/state/game-store';
 import {
@@ -156,56 +157,6 @@ describe('ping aiming', () => {
   });
 });
 
-/** Just enough DOM for the marker layer (no browser in unit tests). */
-class FakeElement {
-  className = '';
-  textContent = '';
-  innerHTML = '';
-  offsetWidth = 0;
-  readonly children: FakeElement[] = [];
-  readonly dataset: Record<string, string> = {};
-  readonly attributes: Record<string, string> = {};
-  readonly style: Record<string, string> & { setProperty(k: string, v: string): void } =
-    Object.assign(Object.create(null) as Record<string, string>, {
-      setProperty(this: Record<string, string>, k: string, v: string) {
-        this[k] = v;
-      },
-    });
-  readonly classList = {
-    set: new Set<string>(),
-    add: (c: string) => void this.classList.set.add(c),
-    remove: (c: string) => void this.classList.set.delete(c),
-  };
-  parent: FakeElement | null = null;
-  readonly ownerDocument: FakeDocument;
-  constructor(doc: FakeDocument) {
-    this.ownerDocument = doc;
-  }
-  setAttribute(k: string, v: string) {
-    this.attributes[k] = v;
-  }
-  appendChild(c: FakeElement) {
-    c.parent = this;
-    this.children.push(c);
-    return c;
-  }
-  append(...cs: FakeElement[]) {
-    for (const c of cs) this.appendChild(c);
-  }
-  remove() {
-    this.parent?.children.splice(this.parent.children.indexOf(this), 1);
-    this.parent = null;
-  }
-}
-class FakeDocument {
-  created = 0;
-  defaultView = { innerWidth: 1600, innerHeight: 900 };
-  createElement() {
-    this.created++;
-    return new FakeElement(this);
-  }
-}
-
 describe('ping markers', () => {
   function setup() {
     const doc = new FakeDocument();
@@ -244,7 +195,8 @@ describe('ping markers', () => {
     const { layer, camera } = setup();
     applyCommsEvents(
       [
-        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { z: -23.4 }) },
+        // Off to the side of the player's own body (the camera stands in it here).
+        { type: 'PING_PLACED', tick: 1, ping: pingView(1, { x: 3, z: -23 }) },
         { type: 'PING_PLACED', tick: 1, ping: pingView(2, { z: 30, pingType: 'ping-type.loot' }) },
       ],
       0,
@@ -259,15 +211,16 @@ describe('ping markers', () => {
     expect(text(front)).toEqual(expect.arrayContaining(['Danger', '23 m', 'Ana']));
     expect(front!.style['--ping-color']).toBe('#ff6b5e');
     expect(behind!.dataset.edge).toBe('true');
+    expect(behind!.dataset.form).toBe('side');
+    // #397, the supervisor's forms: at the left or right side, always with name and distance.
     expect(text(behind)).toEqual(expect.arrayContaining(['Loot', '30 m']));
-    // Centred horizontally, below the centre (behind reads as below), inside the screen.
     const [, x, y] = /translate3d\(([\d.-]+)px, ([\d.-]+)px/.exec(behind!.style.transform!)!;
-    expect(Number(x)).toBeCloseTo(800, 0);
-    expect(Number(y)).toBeGreaterThan(450);
+    expect(Math.min(Number(x), 1600 - Number(x))).toBeLessThan(100);
+    expect(Number(y)).toBeGreaterThan(0);
     expect(Number(y)).toBeLessThanOrEqual(900);
   });
 
-  it('keeps a marker off the local player: one just beyond them rises over their head', () => {
+  it('keeps a marker off the local player: never on their head (#397 forms)', () => {
     const { layer, camera } = setup();
     // A follow camera 4 m behind the player, at eye height 2 m, looking down −z.
     camera.position.set(0, 2, 4);
@@ -293,17 +246,13 @@ describe('ping markers', () => {
       (1 - new Vector3(0, y, z).project(camera).y) * 0.5 * 900;
     const headY = screenY(1.8, 0);
     const behind = at('ping-type.danger');
-    // Its badge (19 px radius) sits above the head, not on the body; its stem still reaches
-    // the ground point it marks.
-    expect(behind.y + 19).toBeLessThanOrEqual(headY);
-    expect(screenY(1.6, -6) + 19).toBeGreaterThan(headY); // unmoved, it would cover the face
-    const stem = behind.m.children.find(
-      (c) => c.style.height !== undefined && c.style.height !== '',
-    );
-    expect(Number.parseFloat(stem!.style.height!)).toBeGreaterThan(screenY(0, -6) - behind.y - 30);
-    // A marker off to the side stays where it is.
+    // Its disc never covers the player's head: it stands beside or above, with its short stem.
+    // (Over its thing where that is clear, beside or below it, or at the side: never on the head.)
+    expect(Math.hypot(behind.x - 800, behind.y - headY)).toBeGreaterThan(19);
+    // A marker off to the side stands right over its thing.
     const side = at('ping-type.loot');
-    expect(side.y).toBeCloseTo(screenY(1.6, -6), 0);
+    const sx = (new Vector3(6, 0.3, -6).project(camera).x + 1) * 0.5 * 1600;
+    expect(Math.abs(side.x - sx)).toBeLessThan(3);
   });
 
   it('fades a marker out over the end of its life', () => {

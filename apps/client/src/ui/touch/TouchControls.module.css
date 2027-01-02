@@ -7,6 +7,8 @@
  * attack button carries the ember accent. Vector glyphs, so edges stay crisp at 3×.
  */
 .root {
+  /* The disc's least opacity, whatever the player's setting (see `.button::before`). */
+  --touch-disc-floor: 0.92;
   position: absolute;
   inset: 0;
   overflow: hidden;
@@ -42,10 +44,17 @@
   width: var(--stick-size);
   height: var(--stick-size);
   margin: calc(var(--stick-size) / -2) 0 0 calc(var(--stick-size) / -2);
-  border: 1.5px solid rgb(201 216 230 / 35%);
-  background: radial-gradient(circle, rgb(9 12 16 / 10%) 40%, rgb(9 12 16 / 45%) 100%);
-  box-shadow: inset 0 0 18px rgb(0 0 0 / 40%);
-  opacity: calc(var(--touch-opacity) * 0.55);
+  /* #296 round 4: a dark outline round the pale rim, and a darker well, so the idle stick reads
+     over a white sky or snow as well as the dark forest floor. */
+  border: 1.5px solid rgb(201 216 230 / 45%);
+  background: radial-gradient(circle, rgb(9 12 16 / 22%) 40%, rgb(9 12 16 / 55%) 100%);
+  /* #296 round 5 review: the outer ring nearly vanished in bright grass. The same thin dark edge
+     and soft shadow the discs have, and less see-through when idle. */
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 85%),
+    0 2px 10px rgb(0 0 0 / 45%),
+    inset 0 0 18px rgb(0 0 0 / 40%);
+  opacity: max(0.85, calc(var(--touch-opacity) * 0.85));
   transition:
     opacity 140ms ease-out,
     border-color 140ms ease-out;
@@ -53,6 +62,26 @@
 
 .stickBase[data-active='true'] {
   opacity: var(--touch-opacity);
+}
+
+/* #397 rule 4 (blind review of f99d4d4d): at rest the stick is a faint thin ring, no well and no
+   knob, so it never hides what is behind it (the camp fire, a ring on the ground). It fills in
+   the moment a thumb is down. */
+.stickBase[data-active='false'] {
+  border-color: rgb(201 216 230 / 38%);
+  background: none;
+  box-shadow: 0 0 0 1px rgb(9 12 16 / 40%);
+  opacity: max(0.7, calc(var(--touch-opacity) * 0.7));
+}
+
+.stickBase[data-active='false'] + .stickKnob {
+  visibility: hidden;
+}
+
+/* Down with nobody who can come (#397 rule 4): no stick; the card says what happens at 0:00. */
+.stickBase[data-down='true'],
+.stickBase[data-down='true'] + .stickKnob {
+  visibility: hidden;
 }
 
 /* Rim sprint: the ring warms when the thumb pushes past it. */
@@ -64,10 +93,13 @@
   width: calc(var(--stick-size) * 0.46);
   height: calc(var(--stick-size) * 0.46);
   margin: calc(var(--stick-size) * -0.23) 0 0 calc(var(--stick-size) * -0.23);
-  background: radial-gradient(circle at 40% 35%, rgb(228 232 234 / 55%), rgb(154 166 174 / 30%));
-  border: 1px solid rgb(228 232 234 / 45%);
-  box-shadow: 0 2px 8px rgb(0 0 0 / 45%);
-  opacity: calc(var(--touch-opacity) * 0.7);
+  /* A darker thumb pad with a pale rim and a dark outline (#296 round 4). */
+  background: radial-gradient(circle at 40% 35%, rgb(58 70 82 / 92%), rgb(17 23 29 / 92%));
+  border: 1.5px solid rgb(228 232 234 / 55%);
+  box-shadow:
+    0 0 0 1.5px rgb(9 12 16 / 65%),
+    0 2px 8px rgb(0 0 0 / 45%);
+  opacity: max(0.85, calc(var(--touch-opacity) * 0.85));
 }
 
 .stickBase[data-active='true'] + .stickKnob {
@@ -76,23 +108,110 @@
 
 .button {
   position: absolute;
+  /* The circle drawn, border included, is the size the layout places (#296): the gaps between
+     touch targets that touch-safe-area.test.ts checks are the gaps on screen. */
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 1px;
+  /* #336: 3 pt clear between the glyph and its caption's letters (the caption's line box has
+     about 2.4 px of its own above the capitals; touch-labels.spec measures the ink). */
+  /* #296 round 8: 1.5 px, so the larger glyphs keep 3 pt clear of their captions' letters. */
+  gap: 1.5px;
+  /* The pair sits half a point above the middle: the caption's letters end 2 px above its line
+     box, and a wide caption (GATHER, CROUCH) keeps its room where the disc narrows. #296 round 8:
+     1 px, not 2, now the glyph's box is its ink (it was centred by its whole 24-unit box). */
+  padding-bottom: 1px;
   border-radius: 50%;
   color: var(--color-moon);
-  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 70%), rgb(9 12 16 / 72%));
-  border: 1.5px solid rgb(201 216 230 / 32%);
-  box-shadow:
-    0 2px 10px rgb(0 0 0 / 45%),
-    inset 0 1px 0 rgb(255 255 255 / 6%);
-  opacity: var(--touch-opacity);
+  /* Its own layer, so the disc below sits behind the icon and caption but above the world. */
+  isolation: isolate;
   transition:
     opacity 160ms ease-out,
-    scale 90ms ease-out,
-    background-color 90ms ease-out;
+    scale 90ms ease-out;
+}
+
+/*
+ * The disc. It takes the player's opacity setting (#219) only above a floor: #296 round 3, over a
+ * white sky the see-through discs went pale grey and their labels weak. At the floor the disc is
+ * the panels' dark tone, and a label on it measures at least 4.5:1 over white
+ * (touch-contrast.test.ts); the setting can only make it more solid.
+ */
+.button::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  box-sizing: border-box;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, rgb(27 38 51 / 94%), rgb(9 12 16 / 94%));
+  border: 1.5px solid rgb(201 216 230 / 32%);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 6%);
+  opacity: max(var(--touch-disc-floor), var(--touch-opacity));
+  transition: background-color 90ms ease-out;
+  /* #296 round 7: a slightly rough rim, cut like the panels (`carvedDisc`, set per button). The
+     glow is on its own layer below (::after), so the cut never clips it. */
+  -webkit-mask: var(--disc-mask, none) center / 100% 100% no-repeat;
+  mask: var(--disc-mask, none) center / 100% 100% no-repeat;
+}
+
+/* The disc's glow and shadow, under it (not cut by its rim). Pressed, it also draws the press
+   ring (end of this file). */
+.button::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  z-index: -2;
+  border-radius: 50%;
+  opacity: max(var(--touch-disc-floor), var(--touch-opacity));
+  pointer-events: none;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 45%);
+  transition:
+    box-shadow 140ms ease-out,
+    scale 140ms ease-out;
+}
+
+.button > * {
+  opacity: clamp(0.85, calc(var(--touch-opacity) + 0.25), 1);
+}
+
+/* The quieter outer tier, armed (#296 round 4: Block, the light, Crouch): a fainter rim, a
+   lighter shadow and a smaller glyph, so the arc round Attack reads first. The disc stays full
+   size (a 12 px CROUCH needs it) and keeps the dark tone, so its caption keeps its contrast. */
+.button[data-secondary='true']::before {
+  border-width: 1px;
+  border-color: rgb(201 216 230 / 16%);
+}
+
+.button[data-secondary='true']::after {
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+/* #336: the glyph's box is its ink (at least 20 pt), with 3 pt clear between it and the caption;
+   the pair is centred in the disc. */
+.button > svg {
+  flex: none;
+}
+
+/* #296 round 7: one rule for dimming. The quieter tier keeps its thinner rim, but its glyph is
+   at full strength: only what the player can't do now is dimmed. */
+
+/* REVIVE armed (#397 (d)): LIGHT and JUMP step back so the body under them reads. */
+.button[data-yield='true'] {
+  opacity: 0.35;
+}
+
+/* #397 blind review of 6b8eaa8b, point 46: a control over a teammate standing there is half
+   strength while nobody touches it, so the teammate shows; pressed, it is whole again. A control
+   giving way to REVIVE keeps its lower 35 %. */
+.button[data-over-mate='true']:not([data-pressed='true'], [data-yield='true']) {
+  opacity: 0.5;
+}
+
+/* The resting stick ring on a revivable body gives way too (still usable: a thumb fills it). */
+.stickBase[data-active='false'][data-yield='true'] {
+  opacity: 0.35;
 }
 
 .button[data-visible='false'] {
@@ -101,35 +220,576 @@
   scale: 0.85;
 }
 
+/* Block (#296 round 3): hidden away from a fight, but its spot still takes a press, and it shows
+   while held. */
+.button[data-visible='false'][data-press-hidden='true'] {
+  pointer-events: auto;
+}
+
+.button[data-visible='false'][data-press-hidden='true'][data-pressed='true'] {
+  opacity: 1;
+  scale: 0.92;
+}
+
 .button[data-pressed='true'] {
   scale: 0.92;
+}
+
+.button[data-pressed='true']::before {
   background: radial-gradient(circle at 50% 35%, rgb(58 67 75 / 85%), rgb(18 26 32 / 85%));
   border-color: rgb(228 232 234 / 60%);
 }
 
-.button[data-primary='true'] {
+.button[data-primary='true'][data-hot='true'] {
   color: var(--color-flame);
+}
+
+.button[data-primary='true'][data-hot='true']::before {
   border-color: rgb(255 122 47 / 55%);
+}
+
+.button[data-primary='true'][data-hot='true']::after {
   box-shadow:
     0 2px 12px rgb(0 0 0 / 50%),
     0 0 14px rgb(255 122 47 / 18%);
 }
 
+/* On (Light lit, Crouch held), #296 round 11 owner review: by fill, not colour alone. #397 rule 5
+   ("one gold thing"): on is calm, day and night: a dim amber fill and a soft gold glyph and rim,
+   never solid gold and never the brightest outline (that is what the guide asks for). */
 .button[data-on='true'] {
-  color: var(--color-flame);
-  border-color: rgb(255 196 92 / 60%);
+  /* #397 review (the supervisor): on is clearly lit, but pale warm white, never the gold that
+     means "do this now". */
+  color: rgb(250 244 228);
 }
 
+.button[data-on='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(70 66 58 / 92%), rgb(30 28 24 / 92%));
+  border: 1.5px solid rgb(250 240 215 / 80%);
+}
+
+.button[data-on='true']::after {
+  box-shadow:
+    0 2px 10px rgb(0 0 0 / 45%),
+    0 0 12px rgb(255 246 220 / 28%);
+}
+
+.button[data-on='true'] .caption {
+  color: rgb(250 244 228);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+/*
+ * 12 pt (#296 round 3), in the family's narrow cut so the longest label (CROUCH, in its 52 pt
+ * disc) keeps clear of the ring; touch-labels.spec.ts measures every one.
+ */
 .caption {
-  font-family: var(--font-ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  font-family: var(--font-chihuahua);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0;
+  white-space: nowrap;
   text-transform: uppercase;
   line-height: 1;
+  color: var(--color-ink);
+  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+}
+
+/* The object's name with Use when no tag fits close to it (#296 round 4): a small panel on the
+   side towards the middle of the screen, level with the button, so it covers neither the arc nor
+   the target. #296 round 5 review: one style for the name, wherever it is: the same font, size,
+   panel, corner and amber edge as the tag on the object, cross-fading in as the tag goes. */
+.useName {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  /* #296 round 6: never cut. The width comes from the room left by the stick's ring
+     (`nameBesideUseWidth`); a long name wraps onto a second line, balanced so no word is left
+     alone, and its ×N count stays with the last word. */
+  width: max-content;
+  white-space: normal;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  min-height: 28px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--hud-panel-bg);
+  border: 1.25px solid rgb(255 196 92 / 75%);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 16px;
+  text-transform: none;
+  color: var(--color-ink);
+  pointer-events: none;
+  /* #296 round 6: in while the tag slides over (150 ms), out with the tag and ring (120 ms). */
+  animation: name-in 150ms ease-out;
+}
+
+/* #397 blind review of 6b8eaa8b, point 6 (and the full set, 16): while the guide lights its
+   target gold (its marker, or a control it asks for), the name beside Use takes a panel's plain
+   edge, as the tags do: one gold thing on screen. */
+:global(body:has([data-ping-type='status.guide']:not([data-form='near']), [data-guide='guided']))
+  .useName {
+  border-color: rgb(201 216 230 / 45%);
+}
+
+.useName[data-leaving='true'] {
+  animation: name-out 120ms ease-out forwards;
+}
+
+@keyframes name-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes name-out {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0;
+  }
+}
+
+[data-mirror='true'] .useName {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Sideways the ring round the corner runs to its left, so the name sits above Use instead. */
+[data-orientation='LANDSCAPE'] .useName {
+  top: auto;
+  right: 50%;
+  left: auto;
+  bottom: calc(100% + 8px);
+  translate: 50% 0;
+}
+
+/* Unarmed sideways, Use holds the corner with Jump straight above it: there the name went under
+   Jump (the playable build's walk, #393). The slot to its left is empty unarmed (Attack and Dodge
+   show only armed), so it sits beside Use, as upright. */
+[data-orientation='LANDSCAPE'] .button[data-primary='true'] .useName {
+  top: 50%;
+  bottom: auto;
+  right: calc(100% + 8px);
+  left: auto;
+  translate: 0 -50%;
+}
+
+[data-orientation='LANDSCAPE'][data-mirror='true'] .button[data-primary='true'] .useName {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Placed beside Use (`placeUseName`): to its left (mirrored: its right), in every layout. Sideways
+   and armed that is where the arc leaves room; above, the name ran under LIGHT (#397). */
+.button .useName[data-place='beside'] {
+  top: 50%;
+  bottom: auto;
+  right: calc(100% + 8px);
+  left: auto;
+  translate: 0 -50%;
+}
+
+[data-mirror='true'] .button .useName[data-place='beside'] {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* #393: no room beside Use clear of the player: above Use, its right edge on Use's (mirrored:
+   its left on Use's left), so it never runs off the screen. Last, so it beats the rules above. */
+/* No clear place beside or above Use (#393): the in-world tag names it, the button its verb. */
+.button .useName[data-place='none'] {
+  visibility: hidden;
+}
+
+.button .useName[data-place='above'] {
+  top: auto;
+  bottom: calc(100% + 8px);
+  right: 0;
+  left: auto;
+  /* Slid inward where the arc's next button stands over Use's inner corner (#397). */
+  translate: var(--use-name-shift, 0) 0;
+}
+
+[data-mirror='true'] .button .useName[data-place='above'] {
+  right: auto;
+  left: 0;
+}
+
+.button[data-primary='true'][data-hot='true'] .caption {
+  color: rgb(255 196 92 / 95%);
+}
+
+/*
+ * Use with something in reach (#296 round 3): amber, carrying the verb and its glyph, so the one
+ * button says what a tap will do. Its quiet state, with nothing in reach, keeps its place.
+ */
+.button[data-ready='true'] {
+  color: var(--color-flame);
+}
+
+.button[data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(92 56 18 / 94%), rgb(46 26 8 / 94%));
+  border-color: rgb(255 196 92 / 80%);
+}
+
+.button[data-ready='true']::after {
+  box-shadow:
+    0 2px 12px rgb(0 0 0 / 50%),
+    0 0 16px rgb(255 160 60 / 30%);
+}
+
+.button[data-ready='true'] .caption {
+  color: rgb(255 214 140);
+}
+
+/* #296 round 6 review: ready, the icon is at full strength even on a quieter (secondary) button:
+   GATHER in the armed column read dimmer than its amber disc. */
+.button[data-ready='true'] > svg {
+  opacity: 1;
+}
+
+/*
+ * #296 round 8: two looks for "not now", one each, whatever the button (the corner, the ring, the
+ * quieter tier), so the reviewer counts two and not four.
+ *
+ * Too tired (Attack, Dodge, Block when stamina can't pay): the disc keeps its size, place and
+ * tone; one plain thin rim, no glow, the glyph and word grey and dim.
+ */
+.button[data-afford='false'] {
+  color: var(--color-ink);
+}
+
+.button[data-afford='false']::before {
+  border-width: 1.5px;
+  border-color: rgb(201 216 230 / 18%);
+}
+
+.button[data-afford='false']::after {
+  box-shadow: 0 1px 6px rgb(0 0 0 / 35%);
+}
+
+.button[data-afford='false'] > svg {
+  opacity: 0.45;
+}
+
+.button[data-afford='false'] .caption {
   color: var(--color-ink-soft);
 }
 
-.button[data-primary='true'] .caption {
-  color: rgb(255 196 92 / 80%);
+/*
+ * Nothing here (Use with nothing in reach): the same rim, its glyph and word back (fainter), a
+ * little smaller about its own middle so nothing round it moves. #296 round 8: drawn at 49 pt of
+ * its 52 (round 7 drew it at 0.84 of 50: 42), and its touch area is that circle: 49 pt.
+ */
+.button[data-quiet='true'] {
+  color: var(--color-ink);
+  /* #296 round 10: the glyph and caption go faint, but the disc keeps a solid backing so it
+     reads over the world. */
+  scale: 0.94;
+}
+
+.button[data-quiet='true'][data-pressed='true'] {
+  scale: 0.9;
+}
+
+.button[data-quiet='true']::before {
+  border-width: 1.5px;
+  border-color: rgb(201 216 230 / 22%);
+  background: radial-gradient(circle at 50% 35%, rgb(24 32 41 / 96%), rgb(9 12 16 / 96%));
+  opacity: 1;
+}
+
+.button[data-quiet='true']::after {
+  box-shadow: 0 1px 6px rgb(0 0 0 / 45%);
+}
+
+.button[data-quiet='true'] > svg {
+  opacity: 0.45;
+}
+
+.button[data-quiet='true'] .caption {
+  color: var(--color-ink);
+  opacity: 0.6;
+}
+
+/*
+ * #296 round 10: pressed shows a bright ring growing outside the button, so a thumb that covers
+ * the disc still sees the press round its edge. Drawn on the glow layer (not cut by the rim) and
+ * last in this file, so it wins over every state's glow while held.
+ */
+.button[data-pressed='true']::after {
+  opacity: 1;
+  /* Grows past the button's own press shrink (0.92), so it lands outside the disc. */
+  scale: 1.16;
+  box-shadow:
+    0 0 0 3px rgb(255 236 200 / 90%),
+    0 0 12px 2px rgb(255 196 92 / 45%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The press ring still shows, at once, without growing. */
+  .button::after {
+    transition: none;
+  }
+}
+
+/*
+ * #296 round 12 review: a press the player can't afford (Block, Attack or Dodge while too tired)
+ * gets no bright press ring on the greyed disc. It gives a short, dull shake instead: the press
+ * landed, and was refused. After the press ring, so it wins.
+ */
+.button[data-afford='false'][data-pressed='true'] {
+  scale: 1;
+  animation: refused 260ms ease-out;
+}
+
+.button[data-afford='false'][data-pressed='true']::after {
+  opacity: 0;
+  scale: 0.9;
+}
+
+@keyframes refused {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+
+  20% {
+    translate: -4px 0;
+  }
+
+  45% {
+    translate: 3px 0;
+  }
+
+  70% {
+    translate: -2px 0;
+  }
+}
+
+/*
+ * Round 12 blind review: a channel's progress round Use (`UseProgress`), an amber arc that fills
+ * clockwise from the top over a dark track, just outside the disc. It stands in for the bright
+ * press ring while the channel runs (one ring round the button, not two).
+ */
+.useProgress {
+  position: absolute;
+  inset: -8px;
+  width: calc(100% + 16px);
+  height: calc(100% + 16px);
+  rotate: -90deg;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.useProgressTrack {
+  fill: none;
+  stroke: rgb(9 12 16 / 60%);
+  stroke-width: 6;
+}
+
+.useProgressArc {
+  fill: none;
+  stroke: var(--color-flame);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  filter: drop-shadow(0 0 3px rgb(255 196 92 / 55%));
+  animation: use-fill linear forwards;
+}
+
+@keyframes use-fill {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.button[data-channel='true']::after {
+  opacity: 0;
+}
+
+/*
+ * Round 12 blind review: the first refused press of a tired spell says why, in words, beside the
+ * button on the screen's inner side (`TiredWord`; above it, Jump covered the words): it fades in,
+ * holds, and fades out. Later presses in the spell only shake.
+ */
+.tiredWord {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 8px);
+  translate: 0 -50%;
+  z-index: 1;
+  display: none;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: var(--hud-panel-bg);
+  border: 1px solid var(--hud-panel-border);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 45%);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 15px;
+  text-transform: none;
+  letter-spacing: 0;
+  white-space: nowrap;
+  color: var(--color-ink);
+  pointer-events: none;
+}
+
+[data-mirror='true'] .tiredWord {
+  right: auto;
+  left: calc(100% + 8px);
+}
+
+/* Over its neighbours while it speaks, so no other button covers the words. */
+.button[data-said='true'] {
+  z-index: 3;
+}
+
+.button[data-said='true'] .tiredWord {
+  display: block;
+  animation: tired-word 1400ms ease-out forwards;
+}
+
+@keyframes tired-word {
+  0% {
+    opacity: 0;
+  }
+
+  12%,
+  75% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* No shake: the disc dims for a moment instead. */
+  .button[data-afford='false'][data-pressed='true'] {
+    animation: refused-still 260ms ease-out;
+  }
+
+  @keyframes refused-still {
+    40% {
+      opacity: 0.55;
+    }
+  }
+}
+
+/* #393 review: a name that fits on one line with tighter padding keeps to one line. */
+.useName[data-fit='tight'] {
+  padding-inline: 6px;
+  white-space: nowrap;
+}
+
+/*
+ * #397 rule 5, "one gold thing": while the guide asks for a control, it is the brightest thing on
+ * screen (a full gold rim, a gold glow, gold glyph and caption) and every other control is calm:
+ * still lit if it is ready (its amber verb), but with a soft rim and no glow.
+ */
+.button[data-guide='guided'] {
+  color: rgb(255 204 102);
+}
+
+.button[data-guide='guided']::before {
+  border: 2.5px solid rgb(255 196 92);
+}
+
+.button[data-guide='guided']::after {
+  box-shadow:
+    0 2px 12px rgb(0 0 0 / 50%),
+    0 0 0 2px rgb(255 196 92 / 35%),
+    0 0 22px rgb(255 170 60 / 60%);
+}
+
+.button[data-guide='guided'] .caption {
+  color: rgb(255 214 140);
+}
+
+.button[data-guide='calm'][data-ready='true'] {
+  /* #397 review C: calm is not gold. The verb in the plain light glyph and caption; only a warm
+     dark fill and a faint warm rim say a tap would do something. */
+  color: rgb(228 232 234);
+}
+
+.button[data-guide='calm'][data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(44 38 30 / 92%), rgb(16 15 12 / 92%));
+  border-color: rgb(228 214 190 / 38%);
+}
+
+.button[data-guide='calm'][data-ready='true']::after {
+  box-shadow: 0 2px 10px rgb(0 0 0 / 45%);
+}
+
+.button[data-guide='calm'][data-ready='true'] .caption {
+  color: rgb(228 232 234);
+}
+
+/* #397 blind review of 6b8eaa8b, point 4: a thing that needs a tool the player lacks. Use names
+   it (CHOP) but is greyed as an unusable control: no warm fill or rim, a grey glyph and caption,
+   the disc itself dimmed, so it never looks like a tap would work. */
+.button[data-blocked='true'][data-ready='true'] {
+  color: rgb(150 154 158);
+  opacity: 0.62;
+}
+
+.button[data-blocked='true'][data-ready='true']::before {
+  background: radial-gradient(circle at 50% 35%, rgb(30 32 34 / 88%), rgb(14 15 16 / 88%));
+  border-color: rgb(160 166 172 / 28%);
+}
+
+.button[data-blocked='true'][data-ready='true']::after {
+  box-shadow: 0 2px 8px rgb(0 0 0 / 35%);
+}
+
+.button[data-blocked='true'][data-ready='true'] .caption {
+  color: rgb(150 154 158);
+}
+
+/* The stick, while the guide asks the player to walk: lit even at rest (a gold ring and glow). */
+.stickBase[data-guide='guided'] {
+  border-color: rgb(255 196 92);
+  border-width: 2.5px;
+  box-shadow:
+    0 0 0 1px rgb(9 12 16 / 50%),
+    0 0 22px rgb(255 170 60 / 55%);
+  opacity: 1;
+}
+
+/* #397 blind review of 6b8eaa8b, point 2: REVIVE lying on the downed teammate is no solid disc:
+   no fill and no glow, only its rim, the hand and the word (each with a dark edge to read on the
+   body), so the teammate shows through it. Last, and weighted over every fill: ready, guided,
+   pressed. */
+.button[data-hollow='true'][data-ready][data-guide]::before {
+  background: none;
+}
+
+.button[data-hollow='true'][data-ready][data-guide]::after {
+  box-shadow: none;
+}
+
+.button[data-hollow='true'][data-ready][data-guide] > svg {
+  filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 90%)) drop-shadow(0 1px 2px rgb(0 0 0 / 70%));
+}
+
+.button[data-hollow='true'][data-ready][data-guide] .caption {
+  text-shadow:
+    0 0 2px rgb(0 0 0 / 95%),
+    0 1px 3px rgb(0 0 0 / 85%);
 }

@@ -3,7 +3,7 @@ import ResourceNodeType from '../../types/resource-node';
 /** Dry reeds and split milkweed pods: strip them for fibre. */
 export default ResourceNodeType.define({
   id: 'resource-node.dry-reeds',
-  name: 'Dry Reeds',
+  name: 'Dry reeds',
   verb: 'Strip',
   form: 'FIBER_PATCH',
   size: [0.9, 1.4],

@@ -16,10 +16,23 @@
   font-family: var(--font-ui);
 }
 
+.panel[data-in-game='true'] {
+  padding: 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
 .section {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* Upright the rows sit straight in the section; sideways they are one box beside the title. */
+.sectionBody {
+  display: contents;
 }
 
 .sectionTitle {
@@ -114,24 +127,21 @@
   width: var(--thumb);
   height: var(--thumb);
   margin-top: calc((var(--track) - var(--thumb)) / 2);
-  border: 3px solid var(--color-night);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-flame);
-  box-shadow:
-    0 0 0 1px var(--color-ember),
-    0 0 12px rgb(255 122 47 / 45%);
+  /* #296 round 7: a carved knob (`carved-controls.ts`), its glow round it. */
+  background: var(--carve-thumb, var(--color-flame)) center / 100% 100% no-repeat;
+  box-shadow: 0 0 12px rgb(255 122 47 / 45%);
   transition: box-shadow var(--transition-fast);
 }
 .range::-moz-range-thumb {
   width: var(--thumb);
   height: var(--thumb);
   box-sizing: border-box;
-  border: 3px solid var(--color-night);
+  border: 0;
   border-radius: 50%;
-  background: var(--color-flame);
-  box-shadow:
-    0 0 0 1px var(--color-ember),
-    0 0 12px rgb(255 122 47 / 45%);
+  background: var(--carve-thumb, var(--color-flame)) center / 100% 100% no-repeat;
+  box-shadow: 0 0 12px rgb(255 122 47 / 45%);
 }
 .range:focus-visible::-webkit-slider-thumb {
   box-shadow:
@@ -164,9 +174,10 @@
   width: 48px;
   height: 28px;
   margin: 0;
-  border: 1px solid var(--color-line-strong);
+  /* #296 round 7: a carved track (`carved-controls.ts`); the border keeps the box's size. */
+  border: 1px solid transparent;
   border-radius: 14px;
-  background: var(--color-night);
+  background: var(--carve-switch, var(--color-night)) center / 100% 100% no-repeat;
   cursor: pointer;
   transition:
     background var(--transition-fast),
@@ -180,18 +191,18 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: var(--color-ink-soft);
+  background: var(--carve-knob, var(--color-ink-soft)) center / 100% 100% no-repeat;
   transition:
     transform var(--transition-fast),
     background var(--transition-fast);
 }
 .switch:checked {
-  border-color: var(--color-ember);
-  background: linear-gradient(90deg, var(--color-ember-deep), var(--color-ember));
+  border-color: transparent;
+  background: var(--carve-switch-on, var(--color-ember)) center / 100% 100% no-repeat;
 }
 .switch:checked::before {
   transform: translateX(20px);
-  background: var(--color-flame);
+  background: var(--carve-knob-on, var(--color-flame)) center / 100% 100% no-repeat;
 }
 .switch:focus {
   outline: none;
@@ -207,10 +218,10 @@
   flex-direction: column;
   gap: var(--space-2);
 }
+/* #296 round 7: each segment as wide as its word plus an equal share of the rest, so the space
+   between words is even ("MEDIUM" sat 4 pt from "LOW" in equal columns). */
 .segmented {
-  display: grid;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
+  display: flex;
   padding: 3px;
   border: 1px solid var(--color-line-strong);
   border-radius: var(--radius-md);
@@ -219,6 +230,8 @@
 .segment {
   position: relative;
   display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 /* The real radio covers its segment: tappable, focusable, invisible. */
 .segment input {
@@ -234,8 +247,9 @@
   display: grid;
   place-items: center;
   min-height: 44px;
-  padding: 0 var(--space-1);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
+  white-space: nowrap;
   font-size: var(--font-size-sm);
   font-weight: 600;
   letter-spacing: 0.08em;
@@ -246,13 +260,20 @@
     color var(--transition-fast),
     background var(--transition-fast);
 }
-.segment input:hover + span {
-  color: var(--color-ink);
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .segment input:hover + span {
+    color: var(--color-ink);
+  }
 }
 .segment input:checked + span {
+  position: relative;
   color: var(--color-night);
   background: linear-gradient(180deg, var(--color-flame), var(--color-ember));
   box-shadow: 0 0 10px rgb(255 122 47 / 35%);
+  /* #296 round 7: drawn as a carved piece (`CarvedEdge`), flame with an ember edge. */
+  --carve-fill: var(--color-flame);
+  --carve-stroke: var(--color-ember);
 }
 .segment input:focus-visible + span {
   outline: 2px solid var(--color-ember);
@@ -293,11 +314,18 @@
   line-height: 1;
   color: var(--color-ink-soft);
 }
-.action:hover,
 .action:focus-visible {
   border-color: var(--color-ember);
   color: var(--color-flame);
   outline: none;
+}
+/* Only with a real pointer: a phone keeps :hover where the last tap landed (#296 round 7). */
+@media (hover: hover) {
+  .action:hover {
+    border-color: var(--color-ember);
+    color: var(--color-flame);
+    outline: none;
+  }
 }
 
 /* ---- Phone held sideways (the main way to play) ----
@@ -320,5 +348,59 @@
   /* A switch beside a slider lines up with the slider's track, not the middle of the cell. */
   .columns > .switchRow {
     align-self: end;
+  }
+  /* #296 round 7: rows are the scarce thing sideways, width is not. A choice's label sits beside
+     its segments, and the section titles sit closer, so more than two rows show at once. */
+  .segmentedRow {
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-4);
+  }
+  .segmentedRow > .rowLabel {
+    flex: none;
+  }
+  .segmentedRow > .segmented {
+    flex: 1;
+    min-width: 0;
+  }
+  /*
+   * #296 round 8: each section's title sits in a gutter beside its rows rather than on a line of
+   * its own above them, and a hairline parts the sections, so at least four rows show at once.
+   * Round 10: the title sits level with its first row's words (their baselines line up), and it
+   * stays in view at the top while its rows scroll past, so SOUND is always named.
+   */
+  .section {
+    display: grid;
+    grid-template-columns: var(--section-gutter) minmax(0, 1fr);
+    column-gap: var(--space-4);
+    align-items: baseline;
+  }
+  .section + .section {
+    /* #296 round 12, H: 4 px less each, so the next section's first row peeks in below. */
+    padding-top: 6px;
+    border-top: 1px solid var(--color-line);
+  }
+  .sectionBody {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-1);
+  }
+  .sectionTitle {
+    grid-column: 1;
+    grid-row: 1;
+    position: sticky;
+    /* Scrolled, below the scroll box's top fade (GameMenu.module.css sets it), so it stays
+       readable; unscrolled it stays where it is, level with its first row. */
+    top: var(--settings-title-stick, 0px);
+    margin: 0;
+    line-height: 1.25;
+  }
+  .sectionTitle::after {
+    display: none;
+  }
+  .panel {
+    --section-gutter: 104px;
+    gap: var(--space-1);
   }
 }

@@ -25,6 +25,9 @@
   position: absolute;
   left: -19px;
   top: -19px;
+  /* 38 px across with its border (#397 blind review of 2ec8df25: with the border outside, the
+   * disc was 42 px and sat 2 px right of and below its stem and its arrow). */
+  box-sizing: border-box;
   width: 38px;
   height: 38px;
   border-radius: 50%;
@@ -92,11 +95,11 @@
   text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
 }
 
+/* A teammate's name as they wrote it, as everywhere else on screen (#397 review: "BEA" here,
+   "Sparring teen" on the downed teammate's marker and card). */
 .name {
-  font-size: 0.8125rem;
+  font-size: 0.875rem;
   font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
   color: var(--ping-color);
 }
 
@@ -152,26 +155,39 @@
     0 0 10px var(--ping-color);
 }
 
-/* Off screen: no stem and no name, an arrow toward the ping instead. */
+/* No dot where it would not lie on the thing, or the disc would cover it (#397). */
+.stem[data-dot='false']::after {
+  display: none;
+}
+
+/*
+ * Off screen: no stem and no name, an arrow toward the ping instead. One construction for every
+ * edge marker (#397 and playable 13, the reviewer: gold, pink and blue alike, only the colour
+ * differs): a head `ARROW_LEN` (21 px) long and 16 px across, its base on the disc's rim (19 px:
+ * the box is 2 x 40 px), one shadow. #397 blind review of 8bf8fb88, must 2: the head was nearly
+ * equal-sided (17 by 20), and turned a third of a turn it read as pointing the old way (Bea's,
+ * down-left, read as pointing right): longer than wide, it points along its shaft at any angle.
+ * The ring marker's disc is larger, so its box is too.
+ */
 .arrow {
   display: none;
   position: absolute;
-  left: -30px;
-  top: -30px;
-  width: 60px;
-  height: 60px;
+  left: -40px;
+  top: -40px;
+  width: 80px;
+  height: 80px;
+  filter: drop-shadow(0 0 2px rgb(0 0 0 / 85%));
 }
 
 .arrow::before {
   content: '';
   position: absolute;
-  right: -2px;
+  right: 0;
   top: 50%;
-  margin-top: -7px;
-  border-left: 11px solid var(--ping-color);
-  border-top: 7px solid transparent;
-  border-bottom: 7px solid transparent;
-  filter: drop-shadow(0 0 3px rgb(0 0 0 / 80%));
+  margin-top: -8px;
+  border-left: 21px solid var(--ping-color);
+  border-top: 8px solid transparent;
+  border-bottom: 8px solid transparent;
 }
 
 .marker[data-edge='true'] .stem,
@@ -183,9 +199,53 @@
   display: block;
 }
 
+/*
+ * #397, the owner: the guide's marker on the screen edge (the deadfall out of view) read as
+ * marking the wooden figure it happened to stand over: its map pin says "here". On the edge the
+ * guide's disc says "this way" instead: no pin, one arrow, its shaft across the disc and its
+ * point past the rim, turned toward the thing (a chevron alone read as a clock hand on a
+ * slant), and no glow on the world. The point reaches 30 px from the disc's middle, as before,
+ * so the label keeps its room. Pings and the pack keep their
+ * glyphs (they name what they mark; the guide's line already says what to find).
+ */
+.marker[data-edge='true'][data-ping-type='status.guide'] .badge {
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 55%),
+    0 4px 14px rgb(0 0 0 / 60%);
+}
+
+.marker[data-edge='true'][data-ping-type='status.guide'] .glyph {
+  visibility: hidden;
+}
+
+/* Over the disc, so the shaft and the point's base show on it; one shadow round both. */
+.marker[data-edge='true'][data-ping-type='status.guide'] .arrow {
+  z-index: 1;
+}
+
+/* The guide's shaft across its disc, up to the head's base on the rim (40 - 19 = 21 px in). */
+.marker[data-edge='true'][data-ping-type='status.guide'] .arrow::after {
+  content: '';
+  position: absolute;
+  left: 29px;
+  top: 50%;
+  width: 31px;
+  height: 5px;
+  margin-top: -2.5px;
+  border-radius: 2px 0 0 2px;
+  background: var(--ping-color);
+}
+
+/* 10 px clear of the disc and its arrow (`EDGE_LABEL_OFFSET`; #397 blind review, rule 6). */
 .marker[data-edge='true'] .label {
-  top: 23px;
+  top: 29px;
   bottom: auto;
+}
+
+/* On the bottom edge the label goes above the disc (#393: sideways it was cut off). */
+.marker[data-edge='true'][data-label-up='true'] .label {
+  top: auto;
+  bottom: 29px;
 }
 
 /*
@@ -204,8 +264,276 @@
   display: none;
 }
 
+/*
+ * A ring marker (#296 round 10: a downed teammate). A compact disc on the body: the fallen
+ * figure on the HUD's ink, a ring round it that empties as their time runs out, and a short stem
+ * down onto them. No words here: who, how long and how far are in the rows at the top.
+ */
+.ring {
+  display: none;
+}
+
+.marker[data-layout='ring'] .badge {
+  left: -22px;
+  top: -22px;
+  width: 44px;
+  height: 44px;
+  background: rgb(17 23 29 / 94%);
+  border: 0;
+  box-shadow:
+    0 0 0 1px rgb(0 0 0 / 60%),
+    0 3px 10px rgb(0 0 0 / 55%);
+}
+
+.marker[data-layout='ring'] .ring {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 44px;
+  height: 44px;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: rgb(233 139 139 / 22%);
+  stroke-width: 4;
+}
+
+.ringArc {
+  fill: none;
+  stroke: var(--ping-color);
+  stroke-width: 4;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 300ms linear;
+}
+
+/* The last quarter: the ring turns the danger red. */
+.marker[data-low='true'] .ringArc {
+  stroke: #ff5f52;
+}
+
+.marker[data-layout='ring'] .glyph {
+  position: relative;
+  color: var(--ping-color);
+  filter: none;
+}
+
+.marker[data-layout='ring'] .label,
+.marker[data-layout='ring'] .who {
+  display: none;
+}
+
+/* #397 rule 1: an off-screen teammate's edge disc says how far, under the disc, the distance
+   only (who and how long are in the rows at the top). */
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .label {
+  display: flex;
+  top: 24px;
+  bottom: auto;
+  transform: translateX(-50%);
+  padding: 1px 6px;
+  font-size: 12px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-edge='true'][data-far='true'] .name {
+  display: none;
+}
+
+.marker[data-layout='ring'] .stem {
+  top: 22px;
+  background: var(--ping-color);
+}
+
+.marker[data-layout='ring'] .stem::after {
+  left: -3px;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  box-shadow: 0 0 0 2px rgb(9 12 16 / 75%);
+}
+
+/* A ring marker's arrow is the same head as every other's (#397, one construction), its base on
+   the larger disc's rim (22 px), so its box is 2 x 43 px. */
+.marker[data-layout='ring'] .arrow {
+  left: -43px;
+  top: -43px;
+  width: 86px;
+  height: 86px;
+}
+
+/* #397 blind review of 6b8eaa8b, point 7: every edge arrow but the guide's is shafted too, as the
+   gold one is: a shaft `ARROW_SHAFT` (7 px) long from under the rim, the same head beyond it. The
+   box grows by the shaft each way (badge 2 x 47 px, ring 2 x 50 px). */
+.marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow {
+  left: -47px;
+  top: -47px;
+  width: 94px;
+  height: 94px;
+}
+
+.marker[data-edge='true'][data-layout='ring']:not([data-ping-type='status.guide']) .arrow {
+  left: -50px;
+  top: -50px;
+  width: 100px;
+  height: 100px;
+}
+
+.marker[data-edge='true']:not([data-ping-type='status.guide']) .arrow::after {
+  content: '';
+  position: absolute;
+  right: 21px;
+  top: 50%;
+  width: 10px;
+  height: 5px;
+  margin-top: -2.5px;
+  background: var(--ping-color);
+}
+
+.marker[data-layout='ring'] .badge::after {
+  border-color: var(--ping-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ringArc {
+    transition: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fresh .badge::after {
     animation: none;
   }
+}
+
+/*
+ * #296 round 12: a downed teammate close by gets no disc and no arrow; the ring on the ground
+ * round them is drawn in the 3D scene (`DownedGroundRings`), so this marker hides.
+ */
+.marker[data-mode='ground'] {
+  visibility: hidden;
+}
+
+/* The pulse of a disc stays near it (round 12: clear of every button on the edge). */
+.marker[data-layout='ring'].fresh .badge::after {
+  animation-name: ring-pulse;
+}
+
+@keyframes ring-pulse {
+  from {
+    transform: scale(1);
+    opacity: 0.85;
+  }
+  to {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+/*
+ * Below its thing (#397 rule 7, the supervisor's decision: rather than lose the label under a top
+ * card): the stem rises from the disc's top to just under the thing, its end point at the top,
+ * and the label sits under the disc, as on the edge.
+ */
+.marker[data-flip='true'] .stem {
+  top: auto;
+  bottom: 19px;
+  background: linear-gradient(
+    color-mix(in srgb, var(--ping-color) 30%, transparent),
+    var(--ping-color)
+  );
+}
+
+.marker[data-flip='true'] .stem::after {
+  top: -5px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .label {
+  top: 29px;
+  bottom: auto;
+}
+
+.marker[data-flip='true'] .who {
+  display: none;
+}
+
+/*
+ * A downed teammate past REVIVE's reach is named on their marker (#397, the supervisor: found
+ * without the top row). Over the body, the name above the disc where that spot is clear; on the
+ * edge, the name with the distance under the disc. Within reach the REVIVE button names them.
+ */
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .label {
+  display: flex;
+  top: auto;
+  bottom: 26px;
+  transform: translateX(-50%);
+  padding: 1px 8px;
+  line-height: 16px;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-name-over='true'] .distance {
+  display: none;
+}
+
+.marker[data-layout='ring'][data-named='true'] .name {
+  color: var(--color-ink);
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.marker[data-layout='ring'][data-named='true'][data-edge='true'][data-far='true'] .name {
+  display: inline;
+}
+
+/* On the ground ring (#397: no gap between REVIVE's reach and the stem form), only the name, over
+   the lying body; the disc, stem and arrow stay hidden with the rest of the ground form. */
+.marker[data-mode='ground'][data-named='true'][data-name-over='true'] .label {
+  visibility: visible;
+}
+
+/* #397: an edge disc whose label found no clear spot (the room round the controls and cards gave
+   way for the disc): the label gives way too, never across a card or a control. */
+.marker[data-label-off='true'] .label {
+  visibility: hidden;
+}
+
+/*
+ * #397, the supervisor's three forms (`marker-form.ts`). The layer places the label itself (its
+ * left and top from the disc's middle), so these come last and win over the older forms' rules.
+ * Over the thing (`pin`) and at the side (`side`) the label always shows, with the name and the
+ * distance; near by (`near`) nothing does: the scene rings the thing.
+ */
+.marker[data-form='pin'] .label,
+.marker[data-form='side'] .label {
+  display: flex;
+  visibility: visible;
+}
+
+.marker[data-form='pin'] .name,
+.marker[data-form='side'] .name {
+  display: inline;
+}
+
+.marker[data-form] .who {
+  display: none;
+}
+
+.marker[data-form='near'] {
+  visibility: hidden;
+}
+
+/* At the side, one size up (the supervisor: the edge label read small). */
+.marker[data-form='side'] .name {
+  font-size: 0.875rem;
+}
+
+.marker[data-form='side'] .distance {
+  font-size: 0.9375rem;
+}
+
+/* The stem is drawn from the disc's middle in any direction; the disc covers its first part. */
+.marker[data-form='pin'] .stem {
+  display: block;
+  bottom: auto;
 }

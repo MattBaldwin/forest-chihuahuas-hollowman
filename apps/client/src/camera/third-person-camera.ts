@@ -1,4 +1,5 @@
 import { type Object3D, PerspectiveCamera } from 'three';
+import { DOWNED_BODY_HEIGHT, downedView } from './downed-view';
 import { MAX_PITCH } from '@fch/protocol';
 import { clamp, damp } from '@fch/shared';
 import { setActiveCamera } from './active-camera';
@@ -180,6 +181,8 @@ export interface CameraInput {
   aiming: boolean;
   /** +1 right shoulder, -1 left shoulder. */
   side: 1 | -1;
+  /** The player is down (#393): look down on the body, whatever the fight or the look did. */
+  downed?: boolean;
 }
 
 /**
@@ -295,6 +298,7 @@ export class ThirdPersonCamera {
    */
   update(input: CameraInput, dt: number): Readonly<Vec3> {
     setActiveCamera(this.camera);
+    if (input.downed) downedView(input);
     if (this.portraitT !== this.portraitTarget) {
       const t = damp(this.portraitT, this.portraitTarget, PORTRAIT_BLEND_RATE, dt);
       this.blendTo(Math.abs(t - this.portraitTarget) < 1e-4 ? this.portraitTarget : t);
@@ -455,6 +459,10 @@ export class ThirdPersonCamera {
     // quaternion → Euler round trip each frame. The boom (lx, ly, lz) is steeper; the lens shift
     // keeps the pivot at the middle of the screen.
     this.camera.rotation.set(aim, input.yaw, 0);
+    // Down (#393): wherever the boom put it (above the ground, clear of trunks, pulled in or
+    // not), the camera looks at the body, so it is always in view, seen from above.
+    if (input.downed)
+      this.camera.lookAt(input.focus.x, input.focus.y + DOWNED_BODY_HEIGHT, input.focus.z);
     return pos;
   }
 

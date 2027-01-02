@@ -4,6 +4,7 @@
  * scale. Changes the angles in place so a drag allocates nothing per event.
  */
 import { MAX_PITCH } from '@fch/protocol';
+import { LOOK_UP_MAX } from '../look';
 import { clamp, wrapAngle } from '@fch/shared';
 import type { LookAngles } from '../look';
 
@@ -46,5 +47,5 @@ export function applyTouchLook(
 ): void {
   const ySign = invertY ? 1 : -1;
   look.yaw = wrapAngle(look.yaw - dx * radiansPerPt);
-  look.pitch = clamp(look.pitch + dy * radiansPerPt * ySign, -MAX_PITCH, MAX_PITCH);
+  look.pitch = clamp(look.pitch + dy * radiansPerPt * ySign, -MAX_PITCH, LOOK_UP_MAX);
 }

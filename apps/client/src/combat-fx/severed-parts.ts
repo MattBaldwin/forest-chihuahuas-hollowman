@@ -182,6 +182,10 @@ export function buildSeveredPiece(model: Object3D, bone: Bone): Group | null {
   model.traverse((o) => {
     const mesh = o as SkinnedMesh;
     if (!mesh.isMesh || !mesh.visible) return;
+    // A body's helper copies (`CharacterView`: a faded body's depth twins, the outline's hulls)
+    // are not part of it: a piece cut from a faded or outlined body must not copy them (their
+    // own unskinned programs would compile mid-fight, and the hull would draw a pink slab).
+    if (mesh.userData.fchDepthTwin === true) return;
     if (mesh.isSkinnedMesh) {
       const geometry = bakeSkinnedPart(mesh, bone);
       if (!geometry) return;
