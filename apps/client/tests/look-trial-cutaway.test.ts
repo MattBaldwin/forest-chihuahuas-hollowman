@@ -2,7 +2,7 @@ import { InstancedMesh, MeshBasicMaterial, PerspectiveCamera, Vector3, Vector4 }
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { describe, expect, it } from 'vitest';
 import { CABIN, greyBuilding, type Solid, solids } from '../src/scenes/look-trial/building';
-import { Cutaway, frame, Sight, startAt } from '../src/scenes/look-trial/cutaway';
+import { Cutaway, frame, goes, Sight, startAt } from '../src/scenes/look-trial/cutaway';
 
 const all: Solid[] = solids(CABIN);
 type At = readonly [x: number, y: number, z: number];
@@ -135,6 +135,43 @@ describe('a picture that starts at a plane', () => {
       expect(at.z > -1, `${i}`).toBe(kept);
       expect(at.z).toBeLessThan(1);
     });
+  });
+});
+
+describe('furniture in the way', () => {
+  it('goes from the side of the player to the edge of the picture, and never in one step', () => {
+    for (const [l, r, at] of [
+      [0.6, 1, 0.42],
+      [0, 0.35, 0.42],
+      [0.3, 0.9, 0.42],
+    ] as const) {
+      expect(goes(l, r, at, 0)).toEqual([l, r]);
+      const [a, b] = goes(l, r, at, 1);
+      expect(b - a).toBeCloseTo(0);
+      let was = goes(l, r, at, 0);
+      for (let i = 1; i <= 11; i++) {
+        const now = goes(l, r, at, Math.min(1, i / 10.5));
+        expect(was[1] - was[0] - (now[1] - now[0])).toBeLessThan((r - l) * 0.15);
+        expect(l + r > at * 2 ? now[1] === r : now[0] === l).toBe(true);
+        was = now;
+      }
+    }
+  });
+
+  it('is told apart from what is beyond a wall, and only high things are in the way', () => {
+    const sight = new Sight(CABIN, all);
+    let n = 0;
+    for (const { chest } of SPOTS)
+      for (const a of AROUND) {
+        const eye = eyeOf(chest, a);
+        const { inWay, drawn } = sight.view(sight.roomAt(xyz(chest)), xyz(chest), xyz(eye));
+        for (const i of inWay) {
+          expect(drawn[i]).toBe(false);
+          expect(sight.tall.has(i)).toBe(true);
+          n++;
+        }
+      }
+    expect(n).toBeGreaterThan(0);
   });
 });
 

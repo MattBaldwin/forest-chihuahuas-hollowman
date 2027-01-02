@@ -82,6 +82,8 @@ export interface View {
   above: number;
   /** Which of the solids are drawn. */
   drawn: boolean[];
+  /** And which are not only because they stand between the camera and the player. */
+  inWay: ReadonlySet<number>;
   /** The picture starts behind this, or right at the lens. */
   from: Plane | null;
   /** And what goes on beyond the building is drawn at this: there, or the inside of its walls. */
@@ -100,6 +102,8 @@ export class Sight {
   private readonly solids: readonly Solid[];
   private readonly boxes: readonly Extent[];
   private readonly away: boolean[];
+  /** The furniture that can stand in the way. */
+  readonly tall: ReadonlySet<number>;
   private readonly hull: { x: number; z: number };
   /** From the middle of an outer wall to its inside. */
   private readonly thick: number;
@@ -108,12 +112,24 @@ export class Sight {
     this.solids = solids;
     this.boxes = solids.map(extent);
     this.away = solids.map(() => false);
+    this.tall = new Set(
+      [...solids.keys()].filter((i) => {
+        const { kind } = solids[i]!;
+        return (kind === 'furniture' || kind === 'curtain') && this.boxes[i]![1]![1] >= TALL;
+      }),
+    );
     this.thick = Math.max(...plan.walls.map((w) => w.t)) / 2;
     const ends = plan.walls.flatMap((w) => [w.from, w.to]);
     this.hull = {
       x: Math.max(...ends.map((e) => Math.abs(e[0]))),
       z: Math.max(...ends.map((e) => Math.abs(e[1]))),
     };
+  }
+
+  /** The corners of the box round a solid. */
+  corners(i: number): P3[] {
+    const [x, y, z] = this.boxes[i]!;
+    return x!.flatMap((a) => y!.flatMap((b) => z!.map((c): P3 => [a, b, c])));
   }
 
   roomAt(p: { x: number; z: number }): number {
@@ -139,6 +155,7 @@ export class Sight {
     const slope = top - underRoof(this.plan, 1);
     const half = eye.z > 0 ? 1 : -1;
     const above = eye.y > top - slope * Math.abs(eye.z) - ROOF ? half : 0;
+    const inWay = new Set<number>();
     const drawn = this.solids.map(({ kind }, i) => {
       const box = this.boxes[i]!;
       // The next room's floor stays, a step outside an open wall does not.
@@ -146,7 +163,9 @@ export class Sight {
       if (kind === 'roof') return above !== (box[2]![1] > 0.6 ? 1 : -1);
       // Wholly on the camera's side of a wall that is not there.
       if (past.some(([a, b, k]) => nearest(box, a, b) > k - WALL)) return false;
-      return kind === 'furniture' || kind === 'curtain' ? this.clear(i, chest, eye) : true;
+      if (!this.tall.has(i) || this.clear(i, chest, eye)) return true;
+      inWay.add(i);
+      return false;
     });
     // The picture starts at the open side; at a corner at a plane between both, the more like one
     // the further out of that the camera is.
@@ -159,6 +178,7 @@ export class Sight {
     const long = Math.hypot(nx, nz);
     const rest = {
       drawn,
+      inWay,
       past: new Set(past.map((s) => s[3])),
       open: open.map(([a, b, k]): Side => [a, b, k - this.thick]),
       above,
@@ -224,9 +244,7 @@ export class Sight {
   }
 
   private clear(i: number, chest: Spot, eye: Spot): boolean {
-    const box = this.boxes[i]!;
-    if (box[1]![1] < TALL) return true;
-    this.away[i] = crosses(box, chest, eye, HIDES + (this.away[i] ? SLACK : 0));
+    this.away[i] = crosses(this.boxes[i]!, chest, eye, HIDES + (this.away[i] ? SLACK : 0));
     return !this.away[i];
   }
 
@@ -243,6 +261,7 @@ export class Sight {
     const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, 0);
     return {
       drawn: this.solids.map(({ kind }) => clear || kind === 'floor'),
+      inWay: new Set(),
       from: null,
       wall: 0,
       past: new Set(),
@@ -322,8 +341,23 @@ export function frame([l, r, foot, top]: Frame, share: number): Frame {
   return [l * rest, 1 - (1 - r) * rest, foot * rest, 1 - (1 - top) * rest];
 }
 
+/**
+ * What still shows of a thing that goes out of the way, from left to right: it goes from the side of
+ * the player on. `l`, `r`: its own sides; `at`: the player; all as shares of the picture.
+ */
+export function goes(l: number, r: number, at: number, share: number): readonly [number, number] {
+  const gone = share * share * (3 - 2 * share) * (r - l);
+  return l + r > at * 2 ? [l + gone, r] : [l, r - gone];
+}
+/** A piece of furniture in the way: how far it has gone (0 to 1) and what shows of it. */
+interface Going {
+  share: number;
+  mesh: InstancedMesh;
+  shows: Frame;
+}
+
 /** Which part of the picture something is drawn in. */
-type Part = 'all' | 'left' | 'right' | 'over' | 'under' | 'between';
+type Part = Going | 'all' | 'left' | 'right' | 'over' | 'under' | 'between';
 /** Round what opens. */
 const ROUND = ['left', 'right', 'over', 'under'] as const;
 const box4 = new Vector4();
@@ -349,6 +383,9 @@ export class Cutaway {
   private readonly index: BufferAttribute;
   /** What shows beyond the built, of the old room and the new one. */
   private readonly beyond: readonly BufferGeometry[];
+  private readonly going = new Map<number, Going>();
+  /** Where each solid's corners are in the index now. */
+  private readonly starts: number[];
   private bent = false;
   private room = -1;
   /** The room they come from and the doorway, while it opens: how far it has (0 to 1). */
@@ -370,6 +407,7 @@ export class Cutaway {
     this.sight = new Sight(plan, solids);
     let end = 0;
     this.ends = parts.map((g) => (end += g.getAttribute('position').count));
+    this.starts = this.ends.map(() => 0);
     this.at = { ...at, c: Math.cos(at.yaw), s: Math.sin(at.yaw) };
     this.index = mesh.geometry.getIndex()!;
     const { geometry } = mesh;
@@ -384,6 +422,7 @@ export class Cutaway {
       m.frustumCulled = false;
       mesh.add(m);
       this.draws(m, part, range);
+      return m;
     };
     const [both, old, now] = [0, 1, 2];
     const went = () =>
@@ -404,28 +443,32 @@ export class Cutaway {
     });
     for (const part of ROUND) again(this.beyond[0]!, part);
     again(this.beyond[1]!, 'between');
+    for (const i of this.sight.tall) {
+      const one: Going = { share: -1, mesh, shows: [0, 1, 0, 1] };
+      const long = this.ends[i]! - (this.ends[i - 1] ?? 0);
+      one.mesh = again(geometry, one, () => geometry.setDrawRange(this.starts[i]!, long));
+      this.going.set(i, one);
+    }
   }
 
   private draws(mesh: InstancedMesh, part: Part, range?: () => void): void {
     this.meshes.push({ mesh, part });
     mesh.onBeforeRender = (renderer) => {
       range?.();
-      if (!this.old || part === 'all') return;
+      const own = typeof part === 'object';
+      if (part === 'all' || (!own && !this.old)) return;
       const to = renderer.getRenderTarget();
       const { width, height } = to ?? renderer.getDrawingBufferSize(size);
-      const [l, r, b, t] = this.edges.map((e, i) => Math.round(e * (i < 2 ? width : height))) as [
-        number,
-        number,
-        number,
-        number,
-      ];
+      const [l, r, b, t] = (own ? part.shows : this.edges).map((e, i) =>
+        Math.round(e * (i < 2 ? width : height)),
+      ) as [number, number, number, number];
       const [x0, x1] = part === 'left' ? [0, l] : part === 'right' ? [r, width] : [l, r];
       const [y0, y1] =
         part === 'over'
           ? [t, height]
           : part === 'under'
             ? [0, b]
-            : part === 'between'
+            : part === 'between' || own
               ? [b, t]
               : [0, height];
       renderer.state.setScissorTest(true);
@@ -478,6 +521,7 @@ export class Cutaway {
       this.room = -1;
       this.old = null;
       this.sweep = 0;
+      for (const g of this.going.values()) g.share = -1;
       this.draw(
         null,
         this.ends.map(() => true),
@@ -497,6 +541,8 @@ export class Cutaway {
 
     const view = this.sight.view(this.room, chest, eye);
     const old = this.old && this.sight.view(this.old.room, chest, eye);
+    if (this.old) this.slide(lens, this.old);
+    this.clears(lens, chest, view, old, on ? passed / OPENS : 1);
     this.draw(old && old.drawn, view.drawn);
     const [looks, corners] = this.looks(lens);
     // A plane some lines of sight never get to would leave them empty, and there is one for both.
@@ -505,7 +551,6 @@ export class Cutaway {
     fill(this.beyond[1]!, this.sight.beyond(this.room, view, eye, at, chest), eye);
     if (this.old && old) {
       fill(this.beyond[0]!, this.sight.beyond(this.old.room, old, eye, at, chest), eye);
-      this.slide(lens, this.old);
     }
     this.show();
     // From the wood in, it goes bit by bit. Where the room has hidden it already, at once.
@@ -540,23 +585,56 @@ export class Cutaway {
     if (this.old && (this.old.share += passed / OPENS) >= 1) this.old = null;
   }
 
+  /** Furniture that comes into the way goes bit by bit, and comes back so. */
+  private clears(
+    camera: PerspectiveCamera,
+    chest: Spot,
+    view: View,
+    old: View | null,
+    step: number,
+  ): void {
+    for (const [i, g] of this.going) {
+      const way = view.inWay.has(i);
+      const now = way || view.drawn[i]!;
+      const before = old && (old.inWay.has(i) || old.drawn[i]!);
+      // What was not in the picture, or is in that of the room they leave only, has nowhere to go from.
+      if (!now) g.share = -1;
+      else if (g.share < 0) g.share = way ? 1 : 0;
+      else g.share = Math.max(0, Math.min(1, g.share + (way ? step : -step)));
+      g.mesh.visible = g.share > 0 && g.share < 1;
+      if (now) view.drawn[i] = g.share === 0;
+      if (old && before && now) old.drawn[i] = g.share === 0;
+      if (!g.mesh.visible) continue;
+      const along = this.sight.corners(i).map((p) => this.seen(camera, p)[0]);
+      const at = this.seen(camera, [chest.x, chest.y, chest.z])[0];
+      const [l, r] = goes(Math.min(...along), Math.max(...along), at, g.share);
+      // In the next room only, it is in the frame that opens.
+      const [x0, x1, y0, y1] = old && !before ? this.edges : ([0, 1, 0, 1] as const);
+      g.shows = [Math.max(l, x0), Math.min(r, x1), y0, y1];
+    }
+  }
+
+  /** Where in the picture a spot in the building is, both ways from 0 to 1. */
+  private seen(camera: PerspectiveCamera, [u, high, v]: P3): [number, number] {
+    const { x, y, z, c, s } = this.at;
+    point.set(x + u * c + v * s, y + high, z - u * s + v * c);
+    point.applyMatrix4(camera.matrixWorldInverse);
+    // Beside or behind the camera: at that edge of the picture.
+    if (point.z > -camera.near) return [point.x > 0 ? 1 : 0, point.y > 0 ? 1 : 0];
+    point.applyMatrix4(camera.projectionMatrix);
+    const share = (p: number) => Math.max(0, Math.min(1, 0.5 + p / 2));
+    return [share(point.x), share(point.y)];
+  }
+
   /** Where the frame is: from the doorway's own to the picture's. */
   private slide(camera: PerspectiveCamera, { door, share }: { door: number; share: number }): void {
     const d = this.sight.plan.doorways[door]!;
     const along = this.sight.doorway(d)!.away[0] === 0;
-    const { x, y, z, c, s } = this.at;
     camera.updateMatrixWorld();
-    const seen = (e: number, high: number): [number, number] => {
-      const [u, v] = [d.x + (along ? (e * DOOR.w) / 2 : 0), d.z + (along ? 0 : (e * DOOR.w) / 2)];
-      point.set(x + u * c + v * s, y + this.sight.plan.floor + high, z - u * s + v * c);
-      point.applyMatrix4(camera.matrixWorldInverse);
-      // Beside or behind the camera: at that edge of the picture.
-      if (point.z > -camera.near) return [point.x > 0 ? 1 : 0, point.y > 0 ? 1 : 0];
-      point.applyMatrix4(camera.projectionMatrix);
-      return [point.x, point.y].map((p) => Math.max(0, Math.min(1, 0.5 + p / 2))) as [
-        number,
-        number,
-      ];
+    const { floor } = this.sight.plan;
+    const seen = (e: number, high: number) => {
+      const off = (e * DOOR.w) / 2;
+      return this.seen(camera, [d.x + (along ? off : 0), floor + high, d.z + (along ? 0 : off)]);
     };
     const sides = [-1, 1].map((e) => seen(e, DOOR.top / 2)[0]);
     const foot = Math.min(...[-1, 1].map((e) => seen(e, 0)[1]));
@@ -566,8 +644,9 @@ export class Cutaway {
 
   private show(): void {
     for (const { mesh, part } of this.meshes)
-      mesh.visible =
-        part === 'all' || !!this.old || (part === 'between' && mesh.geometry === this.beyond[1]);
+      if (typeof part !== 'object')
+        mesh.visible =
+          part === 'all' || !!this.old || (part === 'between' && mesh.geometry === this.beyond[1]);
   }
 
   private start(camera: PerspectiveCamera, { nx, nz, d }: Plane): void {
@@ -595,8 +674,9 @@ export class Cutaway {
     let n = 0;
     for (let k = 0; k < 4; k++) {
       kinds.forEach((kind, i) => {
-        if (kind === k)
-          for (let v = this.ends[i - 1] ?? 0; v < this.ends[i]!; v++) this.index.setX(n++, v);
+        if (kind !== k) return;
+        this.starts[i] = n;
+        for (let v = this.ends[i - 1] ?? 0; v < this.ends[i]!; v++) this.index.setX(n++, v);
       });
       if (k < 3) this.stops[k] = n;
     }
