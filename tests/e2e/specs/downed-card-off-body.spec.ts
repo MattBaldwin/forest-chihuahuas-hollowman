@@ -180,11 +180,8 @@ for (const [name, device] of [
               headUp: b?.headUp ?? null,
             });
           }
-          if (
-            w.__fall.length < 400 &&
-            !(el && el.dataset.lying === 'true' && w.__fall.length > 200)
-          )
-            requestAnimationFrame(step);
+          // Until the card goes, at waking (40 s; #397 follow-up: it must not move while seen).
+          if (w.__fall.length < 6000 && (el || w.__fall.length === 0)) requestAnimationFrame(step);
         };
         requestAnimationFrame(step);
       });
@@ -194,6 +191,10 @@ for (const [name, device] of [
       });
       await expect(page.getByTestId('downed-screen')).toHaveCSS('opacity', '1');
       await page.waitForTimeout(1500);
+      // The usual case, the body in the middle: the FULL card in its own place, with its words
+      // (the supervisor's up-2: a strip there lost "your gear stays here in your pack").
+      await expect(page.getByTestId('downed-screen')).toHaveAttribute('data-line', 'false');
+      await expect(page.getByTestId('downed-screen')).toHaveAttribute('data-off-body', 'own');
       const fall = await page.evaluate(
         () =>
           (
@@ -228,6 +229,39 @@ for (const [name, device] of [
       );
       await check(page, name, 'downed-screen');
       await expect(page.getByTestId('woke-at-camp')).toBeVisible({ timeout: 120_000 });
+      // The whole 40 s: seen, the card moves only once the body has come under it (here, the
+      // body `check` laid over it); never as the controls round it come and go.
+      const all = await page.evaluate(
+        () =>
+          (
+            window as unknown as {
+              __fall: { t: number; opacity: number; card: Rect | null; body: Rect | null }[];
+            }
+          ).__fall,
+      );
+      const settled = all.filter((f) => f.opacity >= 0.999 && f.card);
+      let moves = 0;
+      for (let i = 1; i < settled.length; i++) {
+        const [a, b] = [settled[i - 1]!, settled[i]!];
+        const shift = Math.max(
+          Math.abs(a.card!.left - b.card!.left),
+          Math.abs(a.card!.top - b.card!.top),
+        );
+        if (shift <= 1) continue;
+        moves++;
+        // A glide lasts 220 ms: the body lay on the card's place at most that long before.
+        const cause = settled.some(
+          (f) => f.t <= b.t && f.t >= b.t - 400 && f.body && overlap(f.card!, f.body),
+        );
+        expect(
+          cause,
+          `at ${Math.round(b.t)} ms the card moved ${shift.toFixed(0)} px with no body under it`,
+        ).toBe(true);
+      }
+      expect(settled.at(-1)!.t - settled[0]!.t, 'watched to the end').toBeGreaterThan(30_000);
+      note(
+        `${name}: ${settled.length} frames seen over ${Math.round((settled.at(-1)!.t - settled[0]!.t) / 1000)} s, ${moves} moving frames, all with the body under it`,
+      );
       await check(page, name, 'woke-at-camp');
     } finally {
       await context.close();

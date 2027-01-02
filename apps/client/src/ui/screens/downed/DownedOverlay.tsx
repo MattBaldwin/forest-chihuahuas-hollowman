@@ -244,6 +244,7 @@ function WokeCard({ text }: { text: DownedText }) {
     >
       <h2 className={styles.title}>{text.title}</h2>
       <p className={styles.stakes}>{text.stakes}</p>
+      <p className={styles.short}>{text.short}</p>
       <CarvedEdge seed={6} />
     </div>
   );
@@ -290,6 +291,7 @@ export function DownedCard({
         </div>
         <p className={styles.stakes}>{text.stakes}</p>
         {text.hint && <p className={styles.hint}>{text.hint}</p>}
+        <p className={styles.short}>{text.short}</p>
         <CarvedEdge seed={5} />
       </div>
     </>
