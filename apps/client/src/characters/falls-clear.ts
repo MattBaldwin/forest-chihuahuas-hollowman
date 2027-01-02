@@ -17,11 +17,6 @@ const FURTHEST = 1.1;
 const FASTEST = 2;
 /** How quickly it gets going, and comes to rest (1/s). */
 const RATE = 9;
-/**
- * The same for one bent double: no foot of it stands any more, and a leg of it goes over towards whoever
- * struck it. Slower, it lay against their shin, and its foot was on the far side of them.
- */
-const DOUBLE = { clearOfFeet: 0.95, fastest: 2.4, rate: 14 } as const;
 /** The last blow is the one that felled it if it is no older than this (s). */
 const FELLED_BY = 1;
 /** From the front: the blow goes no more than this off straight back (as its cosine, 100 degrees). */
@@ -39,6 +34,11 @@ const TURNS_IN = 0.15;
  */
 const OFF_THE_BLOW = 1.2;
 const LEANS = 0.15;
+/**
+ * ... nor further than this off straight away from the nearest who stands (rad). The blow known last may be
+ * the one before, from the side: off that they fell a metre towards whoever struck them, and past them.
+ */
+const OFF_THEM = 1;
 /** It slides only while it goes down (s): somebody who walks up to it later may stand over it. */
 const GOES_DOWN = 1.3;
 /** Someone who stands has their head this far over their hips (m). */
@@ -50,6 +50,7 @@ const from = new Vector3();
 const to = new Vector3();
 const world = new Vector3();
 const back = new Vector3();
+const way = new Vector3();
 const UP = new Vector3(0, 1, 0);
 const turn = new Quaternion();
 const own = new Quaternion();
@@ -64,6 +65,12 @@ function besides(px: number, pz: number): number {
   const t =
     long < 1e-6 ? 0 : Math.min(1, Math.max(0, ((px - from.x) * dx + (pz - from.z) * dz) / long));
   return Math.hypot(px - from.x - dx * t, pz - from.z - dz * t);
+}
+
+/** Turns `v` (level) towards `goal`, by no more than `most` (rad). */
+function within(v: Vector3, goal: Vector3, most: number): void {
+  const off = Math.atan2(v.z * goal.x - v.x * goal.z, v.x * goal.x + v.z * goal.z);
+  v.applyAxisAngle(UP, Math.max(-most, Math.min(most, off)));
 }
 
 export class FallsClear {
@@ -114,7 +121,6 @@ export class FallsClear {
     this.settled = true;
     this.turns = 0;
     this.turnsIn = TURNS_IN;
-    this.double = bent;
     if (this.out.lengthSq() === 0) return false;
     // (Characters look down their own −z: straight back is +z.)
     root.getWorldDirection(back);
@@ -122,10 +128,13 @@ export class FallsClear {
     if (bent) {
       this.own.hips.getWorldPosition(from);
       this.own.head.getWorldPosition(to).sub(from).setY(0);
-      const { x, z } = this.out;
-      const off = to.length() < LEANS ? 0 : Math.atan2(z * to.x - x * to.z, x * to.x + z * to.z);
-      const goes = Math.max(-OFF_THE_BLOW, Math.min(OFF_THE_BLOW, off));
-      this.out.applyAxisAngle(UP, goes);
+      if (to.length() >= LEANS) within(this.out, to, OFF_THE_BLOW);
+      if (bodies) {
+        way.copy(this.out);
+        this.away(bodies);
+        if (this.out.lengthSq() > 0) within(this.out, way, OFF_THEM);
+        else this.out.copy(way);
+      }
       // (The fall goes to the right of straight ahead; it is turned to where this goes, all at once: see `seenFrom`.)
       this.turns =
         GOES_OVER -
@@ -142,8 +151,6 @@ export class FallsClear {
     return true;
   }
   private settled = false;
-  /** It was bent double. */
-  private double = false;
 
   /**
    * Turns the model to where it falls, and the body in it back: it is seen as it was, and its fall is joined
@@ -206,9 +213,8 @@ export class FallsClear {
     if (this.time < GOES_DOWN && this.out.lengthSq() > 0) {
       const goal = Math.min(FURTHEST, this.by + this.short(bodies));
       // (It never comes back: with nobody near any more it lies where it has got to.)
-      const rate = this.double ? DOUBLE.rate : RATE;
-      const pull = rate * rate * (goal - this.by) - 2 * rate * this.speed;
-      this.speed = Math.min(this.double ? DOUBLE.fastest : FASTEST, Math.max(0, this.speed + pull * dt));
+      const pull = RATE * RATE * (goal - this.by) - 2 * RATE * this.speed;
+      this.speed = Math.min(FASTEST, Math.max(0, this.speed + pull * dt));
       this.by = Math.min(FURTHEST, this.by + this.speed * dt);
     }
     if (this.by === 0) return;
@@ -250,8 +256,7 @@ export class FallsClear {
       worst = Math.max(worst, CLEAR - this.nearest());
       for (let k = 0; trunk.legs && k < trunk.legs.length; k++) {
         trunk.legs[k]![2].getWorldPosition(them);
-        const off = this.double ? DOUBLE.clearOfFeet : CLEAR_OF_FEET;
-        worst = Math.max(worst, off - this.nearest());
+        worst = Math.max(worst, CLEAR_OF_FEET - this.nearest());
       }
     }
     return worst;

@@ -204,10 +204,11 @@ describe('struck by a fist', () => {
           { ahead: 1.8, right: 1.2 },
         ],
       )),
-      ...(await play([0.4, 0.72, 1.04, 2.2, 2.52, 2.84, 3.6, 3.95, 4.3, 5, 5.35], 7, [
+      // (One against one: here they fell past whoever struck them.)
+      ...(await play([0.4, 0.72, 1.04, 2.2, 2.52, 2.84, 3.6, 3.95, 4.3, 5, 5.35, 5.7], 7, [
         { ahead: 1.6, right: 0 },
       ])),
-      ...(await play([0.87, 1.19, 1.51, 2.67, 2.99, 3.31, 4.07, 4.42, 4.77, 5.47], 7, [
+      ...(await play([0.5, 0.82, 1.14, 2.3, 2.62, 2.94, 3.7, 4.05, 4.4, 5.1, 5.45, 5.8], 7, [
         { ahead: 1.6, right: 0 },
       ])),
     ].filter((h) => h.fells && h.high < 1.36);
