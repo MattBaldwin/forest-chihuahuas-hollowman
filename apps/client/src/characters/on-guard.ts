@@ -58,7 +58,7 @@ export class OnGuard {
   }
 
   /** A blow landed; `foot` gave way, and comes home `from` then until `to` (s after it). Already on guard, it stays as it stands. */
-  hit(foot: 0 | 1, [from, to]: readonly [from: number, to: number, ...rest: unknown[]]): void {
+  hit(foot: 0 | 1, [from, to]: readonly [from: number, to: number]): void {
     const { state } = this;
     // (On its way there as the next one lands, it has yet to stand like this.)
     if (state[1]! > 0 && !this.carried) {
@@ -73,7 +73,7 @@ export class OnGuard {
   }
 
   /** The blow just landed was a heavy one: the foot comes home later. */
-  stagger([from, to]: readonly [from: number, to: number, ...rest: unknown[]]): void {
+  stagger([from, to]: readonly [from: number, to: number]): void {
     if (!this.carried || this.state[0]! > this.from) return;
     this.from = from;
     this.until = to;

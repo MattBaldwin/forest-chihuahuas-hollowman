@@ -317,10 +317,11 @@ export class HitStep {
     return this.first;
   }
 
-  /** When after the blow (s) the foot that gave way sets off home, and when it is there. */
-  get comesHome(): Step {
+  /** When after the blow (s) the foot that gave way sets off home, and when it is over the place. */
+  get comesHome(): readonly [from: number, to: number] {
     const steps = (this.heavy ? HEAVY : this.again ? AGAIN : LIGHT)[0];
-    return steps[steps.length - 1]!;
+    const [from, to] = steps[steps.length - 1]!;
+    return [from + (to - from) * LIFTS_BY, from + (to - from) * TRAVEL];
   }
 
   /** The foot in the air on one of its steps (-1: neither), and for how long yet (s). */
