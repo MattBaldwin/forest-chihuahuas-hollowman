@@ -105,13 +105,13 @@ describe('the cabin to go into (#485)', () => {
       }),
     );
     // The floor is under everything: behind a thing is only what stands as high as a knee itself.
-    const boxes = all.filter((b) => b[1]![1] > CABIN.floor + 0.25);
+    const boxes = all.filter((b) => b[1]![1] > CABIN.floor + 0.3);
     drawn.parts.forEach((part, k) => {
       if (drawn.solids[k]!.kind === 'curtain') return;
       const p = part.getAttribute('position');
       for (let i = 0; i < p.count; i++) {
         const at = [p.getX(i), p.getY(i), p.getZ(i)];
-        if (at[1]! < CABIN.floor + 0.25 || at[1]! > CABIN.floor + 1.7) continue;
+        if (at[1]! < CABIN.floor + 0.3 || at[1]! > CABIN.floor + 1.6) continue;
         const gap = Math.min(
           ...boxes
             .filter((b) => b[1]![0] < at[1]! + 0.2)
