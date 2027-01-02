@@ -879,8 +879,10 @@ export class Carriage extends Bone {
     // (Its weight takes a moment to come into that: let go, the rules have it standing within a picture
     // or two, and chest, head and the free arm were thrown back in one.)
     if (fresh) for (const s of [this.leansX, this.leansZ]) s.set(0);
-    dx = this.leansX.to(dx * cap, span);
-    dz = this.leansZ.to(dz * cap, span);
+    // (Not in a turn: leaning late it had both feet off the ground in its quick steps.)
+    const late = MathUtils.smoothstep(this.since, 0.3, 0.6);
+    dx = MathUtils.lerp(dx * cap, this.leansX.to(dx * cap, span), late);
+    dz = MathUtils.lerp(dz * cap, this.leansZ.to(dz * cap, span), late);
     // Down in a crouch a body comes round more slowly than on straight legs.
     const sits = 1 - (pivot.setFromMatrixPosition(hips.matrixWorld).y - e[13]!);
     const low = MathUtils.smoothstep(sits, 0.2, 0.34);
@@ -1933,7 +1935,9 @@ export class Carriage extends Bone {
       const to = f.place ? f.place.x - f.left.x : f.ankle.x - f.left.x;
       const on = f.place ? f.place.y - f.left.z : f.ankle.z - f.left.z;
       const far = MathUtils.smoothstep(to * this.bound.x + on * this.bound.y, 0.15, 0.4);
-      rise = Math.max(rise, STEPS_UP * far * Math.sin(Math.PI * Math.min(1, f.step / f.lasts)));
+      const up = STEPS_UP * far * Math.sin(Math.PI * Math.min(1, f.step / f.lasts));
+      // (As high as that in all: one still up as it is let go sank first, and hopped.)
+      rise = Math.max(rise, up - Math.max(0, f.over));
     }
     f.drawn.set(f.ankle.x + f.x, f.ankle.y + rise, f.ankle.z + f.z);
     // The ground may lie otherwise there than under the clip's foot.
@@ -2006,7 +2010,8 @@ export class Carriage extends Bone {
     // Standing across a slope, the lower foot would hang in the air: its step ends on the ground.
     else if (this.still > 0 && (f.on >= 0 || (f.step >= 0 && f.extra))) {
       const left = f.on >= 0 ? 0 : 1 - Math.min(1, f.step / f.lasts);
-      const much = upright * MathUtils.smoothstep(1 - left, 0.4, 1);
+      // (One set down ahead at once: as its clip had it up still, it came up 4 cm again.)
+      const much = (f.planted ? 1 : upright) * MathUtils.smoothstep(1 - left, 0.4, 1);
       f.drawn.y -= Math.max(0, lowest - (f.on >= 0 ? 0.004 : 0.016) - 0.06 * left) * much;
     } else if (f.step < 0)
       // (Nor one its clip has standing there, that never had to step.)
