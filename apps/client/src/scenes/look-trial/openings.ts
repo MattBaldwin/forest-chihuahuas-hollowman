@@ -1,4 +1,5 @@
 import type { Vector3 } from 'three';
+import { roofOf } from './boom';
 
 /**
  * A tree goes when the camera is this near its bark (m), or the line from the camera to the player
@@ -34,6 +35,8 @@ const TAKES = 0.28;
  */
 const CLEAR = 0.4;
 const STAYS = 0.55;
+/** A tent stays a little longer (s): so much cloth there and gone again is a blink. */
+const RESTS = 0.7;
 /**
  * What is about to be in the way while it is still outside the picture goes at once, this long (s)
  * ahead: swung into view whole, it would fade right across the picture.
@@ -50,6 +53,8 @@ const MID = 0.3;
 const WELL = 1.6;
 /** A hut goes when it is this near the line to the player (m), */
 const CANVAS = 0.3;
+/** and a tent in a fight when the lens is this near it (m): it would fill half the picture. */
+const OVER = 0.9;
 /** taken up to this far from them: what they stand against hides nothing (m). */
 const AGAINST = 0.55;
 /** Nearer than this to a trunk's line (m) a player has run into it. */
@@ -91,6 +96,8 @@ interface Thing {
   stops?: (who: Eye) => boolean;
   /** In the picture it only comes back this far out of the way (m). */
   well: number;
+  /** Whether it may begin to go at all now; else always. */
+  may?: () => boolean;
   /** How far the camera is outside the line where it goes (m). */
   outside: (eye: Eye, who?: Eye) => number;
 }
@@ -117,6 +124,8 @@ export class Openings {
   private foe: Eye | null = null;
   /** How much lower than standing the player's chest is now (m): crouched, or down. */
   lower = 0;
+  /** In a fight, or aiming, the camera does not rise over a tent (`Rise`): so there tents go. */
+  still = false;
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
@@ -202,13 +211,40 @@ export class Openings {
     this.add(at.x, at.z, outside, Math.hypot(w, d), true, { stops, well: SLACK });
   }
 
+  /**
+   * A tent, standing at height `y`, which the camera looks over on a walk. In a fight it goes once its
+   * canvas is between the lens and the player's chest or shins, or at the lens. `hold` as `moundOf` has it.
+   */
+  tent(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
+    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+    const [w, , d] = hold.map((v) => v * at.size) as [number, number, number];
+    const roof = roofOf(w, hold[1] * at.size, d);
+    const off = (px: number, py: number, pz: number) => {
+      const [x, z] = [px - at.x, pz - at.z];
+      const [a, b] = [Math.abs(x * cos - z * sin), Math.abs(x * sin + z * cos)];
+      return Math.hypot(Math.max(0, a - w), Math.max(0, py - y - roof(a, b)), Math.max(0, b - d));
+    };
+    const outside = (eye: Eye, who?: Eye) => {
+      if (!who) return off(eye.x, eye.y, eye.z) - BROAD;
+      const legs = { x: who.x, y: who.y - LEGS, z: who.z };
+      const hides = Math.min(between(off, eye, who, BACK), between(off, eye, legs, BACK)) - HIDES;
+      return Math.min(hides, off(eye.x, eye.y, eye.z) - OVER);
+    };
+    const stops = (who: Eye) => off(who.x, y, who.z) < TOUCH;
+    this.add(at.x, at.z, outside, Math.hypot(w, d), true, {
+      stops,
+      well: SLACK,
+      may: () => this.still,
+    });
+  }
+
   private add(
     x: number,
     z: number,
     outside: Thing['outside'],
     r = WIDE,
     tree = false,
-    { stops, well }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
+    { stops, well, may }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
   ): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
     const thing = {
@@ -223,6 +259,7 @@ export class Openings {
       tree,
       stops,
       well,
+      may,
       outside,
     };
     const square = this.squares.get(key);
@@ -278,15 +315,16 @@ export class Openings {
           if (t.stops?.(this.then)) break;
           least = Math.min(least, t.outside(this.soon, this.then));
         }
-      const hides = least < (t.going && !jumped ? SLACK : 0);
+      const hides = least < (t.going && !jumped ? SLACK : 0) && (t.going || (t.may?.() ?? true));
       if (hides) t.clear = Infinity;
       else t.clear = Math.min(t.clear, time);
       const may = !t.tree || !who || unseen || jumped || off > t.well;
       if (t.going && may && time - t.clear >= CLEAR) [t.going, t.back] = [false, time];
-      else if (!t.going && hides && (unseen || time - t.back >= STAYS)) t.going = true;
+      else if (!t.going && hides && (unseen || time - t.back >= (t.may ? RESTS : STAYS)))
+        t.going = true;
       const step = unseen ? 1 : Math.min(1, passed / TAKES);
       t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
-      if (!t.going && t.keep === 1 && time - t.back >= STAYS) {
+      if (!t.going && t.keep === 1 && time - t.back >= RESTS) {
         this.near.delete(t);
       }
     }
@@ -393,6 +431,9 @@ function inView(t: Thing, eye: Eye, who: Eye, view: number): 0 | 0.5 | 1 {
   const [ax, az] = [t.x - eye.x, t.z - eye.z];
   const off = besideOf(t, eye, who);
   // The player stands a little beside the middle of the picture.
-  const wide = Math.atan2(t.r, Math.hypot(ax, az));
+  const far = Math.hypot(ax, az);
+  // Right above a tent its cloth is at the foot of the picture, wherever its middle lies.
+  if (t.may && far < t.r + OVER) return 0.5;
+  const wide = Math.atan2(t.r, far);
   return off > view + 0.12 + wide ? 0 : off + wide > view - 0.12 ? 0.5 : 1;
 }
