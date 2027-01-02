@@ -1008,7 +1008,7 @@ export class CharacterView {
     if (this.step) this.step.groundAt = this.groundAt;
     if (!this.fallsBack) this.step?.hit(x, z, Math.min(1, strength) * moves, swing, again);
     this.plant?.hit();
-    if (this.step) this.guard?.hit(this.step.gaveWay);
+    if (this.step) this.guard?.hit(this.step.gaveWay, this.step.comesHome);
     this.awaiting = 0;
   }
 
@@ -1068,7 +1068,7 @@ export class CharacterView {
   /** The blow just shown staggers it. */
   stumble(): void {
     this.step?.stagger();
-    this.guard?.stagger();
+    if (this.step) this.guard?.stagger(this.step.comesHome);
     // One with a weapon keeps hold of it and of themselves: the next blow comes out of there. And in a
     // dodge the body is under way already.
     if (this.weaponLength > 0 || this.dodge?.active) return;
