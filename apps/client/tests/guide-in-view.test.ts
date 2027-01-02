@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import type { GuidePoint } from '@fch/content';
+import { GuideStepType, type GuidePoint } from '@fch/content';
+import { gameContent } from '../src/content';
 import { gameStore } from '../src/state/game-store';
 import { interactionStore } from '../src/state/interaction-store';
 import {
@@ -13,7 +14,7 @@ import {
   setGuideView,
   whereFrom,
 } from '../src/ui/guide/guide-point';
-import { withTarget } from '../src/ui/guide/guide-model';
+import { stepText, whereWords, withTarget } from '../src/ui/guide/guide-model';
 
 /*
  * #397 follow-up 1 (the supervisor, 12-left): the guide names the near crate in view, else says
@@ -145,5 +146,27 @@ describe('the guide names the crate in view (#397 follow-up 1)', () => {
     guideMarker(0);
     expect(guideTargetName(SEARCH)).toBe('Cooler');
     expect(guideTargetWhere(SEARCH)).toBeNull();
+  });
+});
+
+describe('at hand, the words name the thing alone (#397 follow-up 1, the gate run)', () => {
+  const search = gameContent().get(GuideStepType, 'guide-step.search')!;
+  const text = (lit: { kind: string } | null, done = false) =>
+    withTarget(
+      stepText(search, false, done ? undefined : (lit?.kind ?? null)),
+      'Supply crate',
+      whereWords(search, done, lit, 'behind you'),
+    );
+
+  it('out of reach, the words say where it lies', () => {
+    expect(text(null)).toBe('Go to the supply crate behind you to search it');
+  });
+
+  it('at hand (Use names a container), no where-word', () => {
+    expect(text({ kind: 'CONTAINER' })).toBe('Search the supply crate: press Search');
+  });
+
+  it('with Use naming another kind of thing, still where it lies', () => {
+    expect(text({ kind: 'RESOURCE_NODE' })).toMatch(/supply crate behind you/);
   });
 });

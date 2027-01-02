@@ -46,19 +46,79 @@ async function watchFit(page: Page): Promise<void> {
   });
 }
 
-async function stick(page: Page, cdp: CDPSession, dy: number, ms: number): Promise<void> {
+/** Holds the stick pushed `dx`, `dy` px from its middle for `ms` (dy > 0 back, < 0 forward). */
+async function stick(page: Page, cdp: CDPSession, dy: number, ms: number, dx = 0): Promise<void> {
   const box = await page.getByTestId('touch-stick').boundingBox();
   const sx = box!.x + box!.width / 2;
   const sy = box!.y + box!.height / 2;
-  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', k: number) =>
     cdp.send('Input.dispatchTouchEvent', {
       type,
-      touchPoints: type === 'touchEnd' ? [] : [{ x: sx, y, id: 1 }],
+      touchPoints: type === 'touchEnd' ? [] : [{ x: sx + k * dx, y: sy + k * dy, id: 1 }],
     });
-  await touch('touchStart', sy);
-  for (let i = 1; i <= 6; i++) await touch('touchMove', sy + (i * dy) / 6);
+  await touch('touchStart', 0);
+  for (let i = 1; i <= 6; i++) await touch('touchMove', i / 6);
   await page.waitForTimeout(ms);
-  await touch('touchEnd', sy);
+  await touch('touchEnd', 0);
+}
+
+/** The guide's words now. */
+const guideWords = (page: Page) =>
+  page
+    .getByTestId('guide-line')
+    .evaluate((el) => el.querySelector('span:last-of-type')?.textContent ?? '')
+    .catch(() => '');
+
+/**
+ * Where the guide's pin on the crate stands across the screen, -0.5 (left edge) to 0.5 (right),
+ * or null with no pin in the picture (the edge disc or none).
+ */
+const pinAt = (page: Page) =>
+  page.evaluate(() => {
+    const marks = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="status-markers"] > *'),
+    );
+    for (const m of marks) {
+      if (m.dataset.form === 'side' || !/supply crate/i.test(m.textContent ?? '')) continue;
+      const r = m.getBoundingClientRect();
+      if (r.width === 0 || getComputedStyle(m).visibility === 'hidden') continue;
+      return (r.left + r.width / 2) / window.innerWidth - 0.5;
+    }
+    return null;
+  });
+
+/**
+ * Walks in short steps until the guide's words match `want`, at most `most` steps. Going to the
+ * crate it steers by its pin while the pin is in the picture (toward the side it stands on),
+ * else by the guide's own where-words (behind you: back; to your left or right: sideways). A fixed walk back came up short: after the walk away the camera swings
+ * round behind the player's heading, so "forward" led further off (the supervisor's gate,
+ * upright; here too, "Go to the supply crate behind you").
+ */
+async function walkUntil(
+  page: Page,
+  cdp: CDPSession,
+  want: RegExp,
+  way: string,
+  steer: boolean,
+  most = 16,
+): Promise<boolean> {
+  for (let i = 0; i < most; i++) {
+    const words = await guideWords(page);
+    if (want.test(words)) return true;
+    const pin = steer ? await pinAt(page) : null;
+    if (!steer) await stick(page, cdp, 60, 350);
+    else if (pin !== null && pin < -0.15) await stick(page, cdp, -40, 350, -40);
+    else if (pin !== null && pin > 0.15) await stick(page, cdp, -40, 350, 40);
+    else if (pin !== null) await stick(page, cdp, -60, 350);
+    else if (/behind you/.test(words)) await stick(page, cdp, 60, 350);
+    else if (/to your left/.test(words)) await stick(page, cdp, 0, 350, -60);
+    else if (/to your right/.test(words)) await stick(page, cdp, 0, 350, 60);
+    else await stick(page, cdp, -60, 350);
+    await page.waitForTimeout(250);
+  }
+  const ok = want.test(await guideWords(page));
+  if (!ok) note(`${way}: never ${want}; the guide says "${await guideWords(page)}"`);
+  return ok;
 }
 
 for (const [way, device] of [
@@ -82,11 +142,13 @@ for (const [way, device] of [
       await watchFit(page);
       const cdp = await context.newCDPSession(page);
       // Away from the crate and back, twice: the search step's words go from "Go to the … to
-      // search it" (out of reach) to "Search the …: press Search" (at hand) and back.
+      // search it" (out of reach) to "Search the …: press Search" (at hand) and back. Each leg
+      // walks until the words say so (at most about 8 s), then a little further.
       for (let i = 0; i < 2; i++) {
-        await stick(page, cdp, 60, 2500);
+        await walkUntil(page, cdp, /to search it/, way, false);
+        await stick(page, cdp, 60, 500);
         await page.waitForTimeout(400);
-        await stick(page, cdp, -60, 2300);
+        await walkUntil(page, cdp, /press Search/, way, true);
         await page.waitForTimeout(600);
       }
       const seen = await page.evaluate(() => (window as unknown as { __fit: Sample[] }).__fit);

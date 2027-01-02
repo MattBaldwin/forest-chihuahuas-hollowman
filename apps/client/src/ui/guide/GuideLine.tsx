@@ -40,6 +40,7 @@ import {
   offStepUse,
   stepText,
   isAgain,
+  whereWords,
   withTarget,
   withEvents,
   withPhase,
@@ -270,7 +271,11 @@ export function GuideCard({
   // the words it was ticked with.
   const words =
     offStepUse(step, done, lit) ??
-    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target, where);
+    withTarget(
+      stepText(step, again, done ? undefined : (lit?.kind ?? null)),
+      target,
+      whereWords(step, done, lit, where),
+    );
   useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div

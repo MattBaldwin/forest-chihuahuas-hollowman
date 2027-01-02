@@ -390,6 +390,21 @@ export function farFrom(step: GuideStepDef, litKind: string | null): boolean {
 }
 
 /**
+ * Where the step's thing lies, as its words say it (#397 follow-up 1), or null once it is at
+ * hand: Use names the step's kind of thing. At hand, "Search the supply crate behind you: press
+ * Search" read wrong (the supervisor's gate run, upright); the words then name it alone.
+ */
+export function whereWords<W>(
+  step: GuideStepDef,
+  done: boolean,
+  lit: { readonly kind: string } | null | undefined,
+  where: W | null,
+): W | null {
+  if (!done && lit && !farFrom(step, lit.kind)) return null;
+  return where;
+}
+
+/**
  * Whether `step` is back after a later step of the sequence was done (#397: the stick asked for
  * again once the first is in the hand, for the torch).
  */
