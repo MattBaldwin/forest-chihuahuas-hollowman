@@ -12,6 +12,9 @@ import { loadRealRig } from './fixtures/real-rig';
 const FPS = 30;
 const YAW = 2.1;
 const SECONDS = DEFAULT_COMBAT.dodgeMs / 1000;
+/** How far the hips sink at most, as it sets off and as it lands (m). They went down 0.2 both times. */
+const SETS_OFF_LOW = 0.15;
+const LANDS_LOW = 0.19;
 const FAR = DEFAULT_COMBAT.dodgeSpeed * SECONDS;
 
 describe.each(BODY_FRAMES)('a dodging %s body', (frame) => {
@@ -61,6 +64,14 @@ describe.each(BODY_FRAMES)('a dodging %s body', (frame) => {
     ['ahead', 0, 1],
     ['back into a wall', Math.PI, 0.3],
   ] as const;
+
+  it.each(WAYS)('%s: one low step, and no squat', async (_, h, share) => {
+    const { rest, frames } = await dodge(h, share);
+    const sunk = frames.map((f) => rest.hips.y - f.hips.y);
+    // (It went from standing to a ball in three pictures, and up again: read as a squat on the spot.)
+    expect(Math.max(...sunk.slice(0, 7)), 'setting off (m)').toBeLessThan(SETS_OFF_LOW);
+    expect(Math.max(...sunk), 'landing (m)').toBeLessThan(LANDS_LOW);
+  });
 
   it.each(WAYS)('%s: springs off, leans the way it goes, lands and stands', async (_, h, share) => {
     const { rest, frames, way } = await dodge(h, share);
