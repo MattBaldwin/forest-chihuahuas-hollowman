@@ -237,6 +237,10 @@ export interface AiRuntime {
       whenLit: boolean;
       beatMs: number;
       cover?: { x: number; z: number; r: number } | null;
+      /** #505: it sets off only while in their picture (degrees either side, held this long). */
+      picture?: { halfAngle: number; holdMs: number } | null;
+      /** #505: its first blow no sooner than this after the first warning, ms. */
+      fairMs?: number;
     },
   ): void;
   /** Whether it is on its way out (`sendAway`). */
@@ -775,6 +779,7 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     ticks: ticksIn,
     position: at,
     seenBy: (eid, player) => deps.observation.observedBy(eid).has(player),
+    inPicture: (eid, player, halfAngle) => deps.observation.sees(player, eid, halfAngle),
     scream(b, target) {
       b.rushing = target;
       voices.started(b.eid, target, tickNow, true);
@@ -2328,7 +2333,16 @@ export function createAiRuntime(deps: AiDeps): AiRuntime {
     lieInWait(eid, w) {
       const b = brains.get(eid);
       if (!b) return;
-      b.lying = { ...w, cover: w.cover ?? null, setOffAt: null, seenAt: null, screamAt: null };
+      b.lying = {
+        ...w,
+        cover: w.cover ?? null,
+        picture: w.picture ?? null,
+        fairMs: w.fairMs ?? 0,
+        inPictureSince: null,
+        setOffAt: null,
+        seenAt: null,
+        screamAt: null,
+      };
       // Who looks at it decides when it may run (fairness): a stalker is watched already.
       if (!b.def.ai.movesOnlyWhenUnseen) {
         deps.observation.watch(eid, {

@@ -13,10 +13,16 @@ export default ScareType.define({
   phases: ['DAY', 'DUSK', 'NIGHT'],
   // Anywhere in front (±60°), 22 to 45 m off: the playable's place is only ~66 × 98 m (#505).
   ahead: [22, 45],
-  spread: 60,
+  // Within the upright phone's picture (about 16 degrees either side of the look, #505), and it sets
+  // off only once it has been in it: a blow from outside the picture is unfair, not frightening.
+  // Narrow enough that, as they walk on the way they look, it is still in the picture at 12 m
+  // (at most about 3.9 m to the side; the picture's 14 degrees from 5.5 m behind the eyes allow
+  // 4.2 m there).
+  spread: 5,
   within: 12,
   whenLit: true,
   beatMs: 900,
+  picture: { halfAngle: 14, holdMs: 300 },
   firstOnly: true,
   weight: 1,
 });

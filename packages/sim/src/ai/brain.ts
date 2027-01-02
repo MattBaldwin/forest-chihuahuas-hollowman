@@ -164,6 +164,12 @@ export interface Brain {
     screamAt: number | null;
     /** The trunk it keeps between itself and them while it waits, or null (in the open). */
     cover: { x: number; z: number; r: number } | null;
+    /** #505: it sets off only once in their picture this long (degrees either side, ms), or null. */
+    picture: { halfAngle: number; holdMs: number } | null;
+    /** Since when it has been in their picture without a break (ticks), or null. */
+    inPictureSince: number | null;
+    /** #505: its first blow no sooner than this after the first warning, ms (0: the day's or night's). */
+    fairMs: number;
   } | null;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
@@ -348,6 +354,8 @@ export interface AiCache {
 export interface AiView {
   /** Whether player `player` sees enemy `eid` now (#491; only enemies the sim watches). */
   seenBy(eid: number, player: number): boolean;
+  /** Whether `player` sees `eid` within `halfAngle` degrees either side of their look (#505). */
+  inPicture(eid: number, player: number, halfAngle: number): boolean;
   /** `b` screams at `target` now, leading (#491: a scare bursts). */
   scream(b: Brain, target: number): void;
   /** `b`'s scare bursts at `player`, `distance` metres off (#491). */

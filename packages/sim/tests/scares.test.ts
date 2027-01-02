@@ -3,6 +3,7 @@ import type { SimEvent } from '@fch/protocol';
 import { describe, expect, it } from 'vitest';
 import { FLAT_GROUND, type StaticWorldData } from '../src/physics/static-world';
 import { FAIR_DAY, FAIR_NIGHT, LOOKED_AT_SECONDS } from '../src/ai/states/wait';
+import { DEFAULT_OBSERVATION } from '../src/observation/observation';
 import { CALM_SECONDS, NEAREST } from '../src/scare/scares';
 import { createSim } from '../src/sim';
 
@@ -73,6 +74,9 @@ function walk(opts: {
   /** The first tick each scare's enemy was seen by the player, by entity. */
   const seenAt = new Map<number, number>();
   const waiting = new Set<number>();
+  /** How far each waiting one lies off the look, from where they see from (degrees), per tick. */
+  const offLook = new Map<number, Map<number, number>>();
+  const lastAt = new Map<number, { x: number; z: number }>();
   const step = (speed = WALK, yaw = 0) => {
     if (opts.nightAt !== undefined && sim.tick === opts.nightAt * TPS) {
       sim.skipToPhase('NIGHT');
@@ -96,18 +100,50 @@ function walk(opts: {
     sim.tickOnce();
     for (const e of sim.events.drain()) {
       events.push({ at: sim.tick, e });
-      if (e.type === 'SCARE_STARTED') waiting.add(e.entityId);
+      if (e.type === 'SCARE_STARTED') {
+        // Entity ids are reused: one put there again starts its records afresh.
+        waiting.add(e.entityId);
+        seenAt.delete(e.entityId);
+        offLook.delete(e.entityId);
+        lastAt.delete(e.entityId);
+      }
     }
     for (const eid of waiting) {
       if (!seenAt.has(eid) && sim.observedBy(eid).length > 0) seenAt.set(eid, sim.tick);
+      // The snapshot leaves some out some ticks; one waiting in the open stands still.
+      const t = sim.snapshot().entities[eid]?.transform ?? lastAt.get(eid);
+      if (t) {
+        lastAt.set(eid, { x: t.x, z: t.z });
+        const [fx, fz] = [-Math.sin(yaw), -Math.cos(yaw)];
+        // From the apex of the sim's view cone, behind the eyes (the camera's place, about).
+        const back = DEFAULT_OBSERVATION.viewBack;
+        const [dx, dz] = [t.x - (0 - fx * back), t.z - (z - fz * back)];
+        const cos = (dx * fx + dz * fz) / (Math.hypot(dx, dz) || 1);
+        if (!offLook.has(eid)) offLook.set(eid, new Map());
+        offLook
+          .get(eid)!
+          .set(sim.tick, (Math.acos(Math.max(-1, Math.min(1, cos))) * 180) / Math.PI);
+      }
       if (sim.getAi(eid)?.state !== 'WAIT') waiting.delete(eid);
     }
   };
   const at = (eid: number) => sim.snapshot().entities[eid]!.transform!;
-  return { sim, ann, events, seenAt, step, at, z: () => z };
+  return { sim, ann, events, seenAt, offLook, step, at, z: () => z };
 }
 
 type Started = Extract<SimEvent, { type: 'SCARE_STARTED' }>;
+
+/** The first event of `type` for entity `eid` at or after tick `from`. */
+function after<T extends SimEvent['type']>(
+  events: readonly { at: number; e: SimEvent }[],
+  type: T,
+  eid: number,
+  from: number,
+): { at: number; e: Extract<SimEvent, { type: T }> } | undefined {
+  return events.find(
+    (x) => x.at >= from && x.e.type === type && (x.e as { entityId?: number }).entityId === eid,
+  ) as { at: number; e: Extract<SimEvent, { type: T }> } | undefined;
+}
 type Burst = Extract<SimEvent, { type: 'SCARE_BURST' }>;
 
 function first<T extends SimEvent['type']>(
@@ -121,12 +157,24 @@ function first<T extends SimEvent['type']>(
   ) as { at: number; e: Extract<SimEvent, { type: T }> } | undefined;
 }
 
+/**
+ * The first one sets off only once it has been in their picture (within 14 degrees of the look)
+ * for 0.3 s without a break (#505): the 0.3 s before its set-off (its scream less its 900 ms beat).
+ */
+function inPictureBeforeSettingOff(w: ReturnType<typeof walk>, eid: number, rush: number): void {
+  const setOff = rush - Math.round(0.9 * TPS);
+  const off = w.offLook.get(eid)!;
+  for (let t = setOff - Math.round(0.3 * TPS); t < setOff; t++)
+    expect(off.get(t), `tick ${t}`).toBeLessThanOrEqual(14.5);
+}
+
 describe('staged scares (#491)', () => {
   it('the first one: out of sight and far off when put there, bursts near, fair, then a normal foe', () => {
     // In a wood: on open ground the first one, 22 to 45 m in front, is never out of sight (#505).
     const world = wood(5, 0.5);
     for (const seed of ['first-a', 'first-b', 'first-c']) {
-      const w = walk({ seed, world });
+      // Only the first one: passed out of the picture, it may be put ahead again (#505).
+      const w = walk({ seed, world, only: ['scare.first-one'] });
       let where: { x: number; z: number } | null = null;
       for (let i = 0; i < 240 * TPS; i++) {
         w.step();
@@ -138,29 +186,53 @@ describe('staged scares (#491)', () => {
           expect(w.sim.observedBy(s.e.entityId)).toEqual([]);
           expect(Math.hypot(p.x, p.z - w.z())).toBeGreaterThanOrEqual(NEAREST);
         }
-        if (first(w.events, 'ATTACK_STARTED', s?.e.entityId)) break;
+        const b = first(w.events, 'SCARE_BURST');
+        if (b && after(w.events, 'ATTACK_STARTED', b.e.entityId, b.at)) break;
       }
       const s = first(w.events, 'SCARE_STARTED');
       expect(s?.e.scareId).toBe('scare.first-one');
       // Not before the calm.
       expect(s!.at).toBeGreaterThanOrEqual(CALM_SECONDS * TPS);
-      const eid = s!.e.entityId;
-      const burst = first(w.events, 'SCARE_BURST', eid);
+      const burst = first(w.events, 'SCARE_BURST');
       expect(burst).toBeDefined();
+      const eid = burst!.e.entityId;
       // Near (its 12 m), or once they have looked at it a while without coming on (#505).
       const looked = w.seenAt.has(eid) && burst!.at - w.seenAt.get(eid)! >= LOOKED_AT_SECONDS * TPS;
       if (!looked) expect((burst!.e as Burst).distance).toBeLessThanOrEqual(12.5);
       // It screamed as it ran.
-      expect(first(w.events, 'RUSH_STARTED', eid)).toBeDefined();
+      const put = [...w.events]
+        .reverse()
+        .find((x) => x.e.type === 'SCARE_STARTED' && x.e.entityId === eid && x.at <= burst!.at)!;
+      const rush = after(w.events, 'RUSH_STARTED', eid, put.at);
+      expect(rush).toBeDefined();
+      inPictureBeforeSettingOff(w, eid, rush!.at);
       // A normal foe: it came at them and swung.
-      const blow = first(w.events, 'ATTACK_STARTED', eid);
+      const blow = after(w.events, 'ATTACK_STARTED', eid, burst!.at);
       expect(blow).toBeDefined();
-      const warned = Math.min(
-        w.seenAt.get(eid) ?? Infinity,
-        first(w.events, 'RUSH_STARTED', eid)!.at,
-      );
+      const warned = Math.min(w.seenAt.get(eid) ?? Infinity, rush!.at);
       expect((blow!.at - warned) / TPS).toBeGreaterThanOrEqual(FAIR_DAY);
     }
+  });
+
+  it('the first one never sets off out of the picture: looking aside as they walk, only once seen there', () => {
+    // #505: a blow from outside the picture is unfair, not frightening. They look 70 degrees to
+    // the side of the way they walk: it is put in their picture, they pass it (it never comes
+    // near enough in it), it is put ahead again; if ever it sets off, it was in their picture.
+    const world = wood(5, 0.5);
+    let put = 0;
+    for (const seed of ['aside-a', 'aside-b', 'aside-c']) {
+      const w = walk({ seed, world, only: ['scare.first-one'] });
+      for (let i = 0; i < 360 * TPS; i++) {
+        w.step(WALK, (70 * Math.PI) / 180);
+        const r = w.events.find((x) => x.e.type === 'RUSH_STARTED');
+        if (r) break;
+      }
+      put += w.events.filter((x) => x.e.type === 'SCARE_STARTED').length;
+      const r = w.events.find((x) => x.e.type === 'RUSH_STARTED');
+      if (r) inPictureBeforeSettingOff(w, (r.e as { entityId: number }).entityId, r.at);
+    }
+    // Passed out of the picture, it was put ahead again, not left to come from the side.
+    expect(put).toBeGreaterThan(3);
   });
 
   it('from behind the trunk: bursts 5 to 7 m off, to the side, and never strikes sooner than fair', () => {
@@ -235,10 +307,10 @@ describe('staged scares (#491)', () => {
         const blow = first(w.events, 'ATTACK_STARTED', eid);
         expect(rush, label).toBeDefined();
         expect(blow, label).toBeDefined();
-        const warned = Math.min(w.seenAt.get(eid) ?? Infinity, rush!.at);
-        expect((blow!.at - warned) / TPS, label).toBeGreaterThanOrEqual(
-          night ? FAIR_NIGHT : FAIR_DAY,
-        );
+        // Heard before it is seen (its scream, from behind them), and its first blow no sooner
+        // than 1.2 s after that, by night too (#505).
+        expect(rush!.at, label).toBeLessThanOrEqual(w.seenAt.get(eid) ?? Infinity);
+        expect((blow!.at - rush!.at) / TPS, label).toBeGreaterThanOrEqual(1.2);
       }
   });
 

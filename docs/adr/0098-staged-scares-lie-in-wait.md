@@ -51,6 +51,22 @@ Scare Director (#76) can take them over.
   the dark (the spawner's rule). So the beam can find a scare only where the player turns to it:
   "In the beam" stands beside them, 8 to 9 m off and out of their view, where the flashlight lights
   it past the Hollowed's 0.5 once they turn their body that way.
+- **Only from inside the picture (#505).** A blow from outside the picture is unfair, not
+  frightening. Held upright, the phone shows only about 16° either side of the look. So a scare may
+  name a `picture` (half-angle, hold): it sets off only once it has been within that angle of its
+  player's look, with a clear line, for the hold without a break. It is checked with observation's
+  `sees`, given the angle. Until then it waits, however close they come or however long it has been
+  seen. Once set off it runs even if they look away: it was seen. "The first one" stands within 5°
+  of the look (the supervisor allowed up to 12°). That keeps it in a 14° picture, measured from 5.5 m
+  behind the eyes, all the way to its 12 m as they walk the way they look. One that must be in the
+  picture is taken away unseen once they have gone past it (90° off the look), and put ahead again
+  10 s later. One taken away unseen does not count as met, so the first one stays the first.
+  It keeps its turn for six tries that find no place, not two. It must stand hidden yet in the
+  picture, which a small place often has no room for at once, and another Hollowed coming first
+  would take its place for good.
+- **Heard first (#505).** `fairMs` sets a floor on the time from the first warning to the first blow.
+  "Behind you" is out of sight by nature: its scream, placed in the world where it stands, comes at
+  least 1.2 s before any blow, by night too.
 - **Events (additive).** `SCARE_STARTED` when one is put in wait, and `SCARE_BURST` when it runs.
 
 ## Consequences

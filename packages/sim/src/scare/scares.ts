@@ -35,6 +35,12 @@ export const RETRY_SECONDS = 10;
 const GIVE_UP_SECONDS = 240;
 const GIVE_UP_METRES = 90;
 /**
+ * One that must be in its player's picture to set off (#505), once they have gone past it (it lies
+ * this far off their look, degrees), is taken away unseen, to be put ahead of them again after
+ * `RETRY_SECONDS`.
+ */
+const PASSED_DEGREES = 90;
+/**
  * While fewer than `FEW` scares can be chosen, the last one may come again (the supervisor, #505),
  * but no sooner than `AGAIN_AFTER_SECONDS` after it, and from cover at least `AGAIN_APART` m from
  * the last one's.
@@ -50,6 +56,12 @@ export const AGAIN_APART = 25;
 export const FIRST_HOLD_SECONDS = 240;
 /** After this many tries in a row that found no place for it, the next scare gets its turn (#505). */
 export const FAILS_BEFORE_NEXT = 2;
+/**
+ * The first of its kind keeps its turn longer (#505): it must stand hidden yet in their picture,
+ * which a small place often has no room for at once; another Hollowed coming first would take its
+ * place for good.
+ */
+export const FIRST_FAILS_BEFORE_NEXT = 6;
 /** Room between a trunk and the body behind it, metres. */
 const BEHIND_GAP = 0.1;
 /**
@@ -156,7 +168,10 @@ export function createScares(deps: ScareDeps): Scares {
     const again = open.length < FEW && t - pace.lastAt >= secs(AGAIN_AFTER_SECONDS);
     const allowed = open.filter((s) => s.id !== pace.lastId || again);
     // One that failed to find a place twice running lets the others have their turn.
-    const fresh = allowed.filter((s) => (pace.fails.get(s.id) ?? 0) < FAILS_BEFORE_NEXT);
+    const fresh = allowed.filter(
+      (s) =>
+        (pace.fails.get(s.id) ?? 0) < (s.firstOnly ? FIRST_FAILS_BEFORE_NEXT : FAILS_BEFORE_NEXT),
+    );
     const can = fresh.length > 0 ? fresh : allowed;
     if (fresh.length === 0) pace.fails.clear();
     // The first of its kind, while it can still be the first, comes before any other.
@@ -323,7 +338,14 @@ export function createScares(deps: ScareDeps): Scares {
         const far = !p || !at || Math.hypot(p.x - at.x, p.z - at.z) > GIVE_UP_METRES;
         const kind = deps.kindOf(w.eid);
         const unseen = !at || !kind || !deps.seen(at.x, at.z, kind);
-        if ((far || t - w.since > secs(GIVE_UP_SECONDS)) && unseen) {
+        const def = deps.scares.find((d) => d.id === pace.lastId);
+        const passed =
+          def?.picture !== undefined &&
+          p !== undefined &&
+          at !== null &&
+          offLook(p, at) > (PASSED_DEGREES * Math.PI) / 180;
+        if (passed && unseen) pace.nextAt = t + secs(RETRY_SECONDS);
+        if ((far || passed || t - w.since > secs(GIVE_UP_SECONDS)) && unseen) {
           deps.remove(w.eid);
           // Never seen, never sprung: as if it had not been.
           pace.lastId = w.before;
@@ -334,4 +356,13 @@ export function createScares(deps: ScareDeps): Scares {
       }
     },
   };
+}
+
+/** How far `at` lies off where `p` looks, radians (0: straight ahead, pi: straight behind). */
+function offLook(p: { x: number; z: number; yaw: number }, at: { x: number; z: number }): number {
+  const dx = at.x - p.x;
+  const dz = at.z - p.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const cos = (dx * -Math.sin(p.yaw) + dz * -Math.cos(p.yaw)) / d;
+  return Math.acos(Math.max(-1, Math.min(1, cos)));
 }

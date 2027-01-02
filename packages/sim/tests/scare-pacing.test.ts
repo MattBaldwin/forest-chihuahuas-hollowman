@@ -8,7 +8,7 @@ import {
   createScares,
   FIRST_CALM_SECONDS,
   FIRST_HOLD_SECONDS,
-  FAILS_BEFORE_NEXT,
+  FIRST_FAILS_BEFORE_NEXT,
   GAP_SECONDS,
   HURT_BELOW,
   NEAREST,
@@ -243,17 +243,19 @@ describe('scare pacing (#491)', () => {
     for (const p of some.put) expect(p.x).toBeGreaterThan(0);
   });
 
-  it('after two tries that found no place for one, the next gets its turn (#505)', () => {
-    // Room only within 12 m of them: the first one (22 to 45 m) never finds a place.
+  it('after tries that found no place for one, the next gets its turn (#505): six for the first one', () => {
+    // Room only within 12 m of them: the first one (22 to 45 m) never finds a place. It keeps its
+    // turn for six tries (it must stand hidden yet in their picture; another Hollowed coming first
+    // would take its place for good), then the next has its turn.
     const w = world({
       met: false,
       standable: (x, z, p) => Math.hypot(x - p.x, z - p.z) <= 12,
     });
-    w.run(FIRST_CALM_SECONDS + (FAILS_BEFORE_NEXT + 1) * RETRY_SECONDS + 5);
+    w.run(FIRST_CALM_SECONDS + (FIRST_FAILS_BEFORE_NEXT + 1) * RETRY_SECONDS + 5);
     expect(w.put[0]?.scareId).toBeDefined();
     expect(w.put[0]!.scareId).not.toBe('scare.first-one');
     expect(w.put[0]!.tick / HZ).toBeGreaterThanOrEqual(
-      FIRST_CALM_SECONDS + FAILS_BEFORE_NEXT * RETRY_SECONDS - 1,
+      FIRST_CALM_SECONDS + FIRST_FAILS_BEFORE_NEXT * RETRY_SECONDS - 1,
     );
   });
 

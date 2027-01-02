@@ -15,5 +15,8 @@ export default ScareType.define({
   aside: [0, 3],
   within: 12,
   beatMs: 0,
+  // Out of sight by nature, so it is heard first (its scream, from where it stands), and its first
+  // blow comes no sooner than 1.2 s after that, by night too (#505).
+  fairMs: 1200,
   weight: 1,
 });

@@ -982,8 +982,9 @@ export function createSim(options: SimOptions): Sim {
   // defence instead, without damage: the AI's `defend`).
   events.on('ENTITY_DAMAGED', (e) => opensPace(e.sourceId ?? -1, e.entityId));
   events.on('ATTACK_PARRIED', (e) => opensPace(e.entityId, e.sourceId));
-  // Kinds of enemy this game has shown (#491: the first one).
-  const kindsMet = new Set<string>();
+  // Kinds of enemy this game has shown (#491: the first one), and how many of each: a staged one
+  // taken away unseen is not counted (#505: it may be put ahead again, still the first).
+  const kindsMet = new Map<string, number>();
   // Staged scares (#491), once made: told when one bursts, asked which kinds it holds back.
   let scaresNow: Scares | null = null;
   const ai = createAiRuntime({
@@ -2036,7 +2037,7 @@ export function createSim(options: SimOptions): Sim {
     spawnEnemy(enemyId, at, yaw = 0) {
       const def = content.get(EnemyType, enemyId);
       if (!def) throw new Error(`spawnEnemy: no enemy "${enemyId}"`);
-      kindsMet.add(enemyId);
+      kindsMet.set(enemyId, (kindsMet.get(enemyId) ?? 0) + 1);
       return spawnBody(def, at, yaw, 'ENEMY');
     },
 
@@ -2880,7 +2881,7 @@ export function createSim(options: SimOptions): Sim {
           SCARE_PATH_NODES,
         )?.complete === true,
       inFirelight: (x, z) => lit(x, z, 0.5),
-      everSpawned: (enemyId) => kindsMet.has(enemyId),
+      everSpawned: (enemyId) => (kindsMet.get(enemyId) ?? 0) > 0,
       position: (eid) =>
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
       waiting: (eid) => ai.has(eid) && ai.view(eid)?.state === 'WAIT',
@@ -2893,8 +2894,15 @@ export function createSim(options: SimOptions): Sim {
           within: def.within,
           whenLit: def.whenLit,
           beatMs: def.beatMs,
+          picture: def.picture ?? null,
+          ...(def.fairMs === undefined ? {} : { fairMs: def.fairMs }),
         }),
-      remove: (eid) => sim.despawnCombatant(eid),
+      remove: (eid) => {
+        // Taken away unseen: as if it had not been.
+        const kind = ai.has(eid) ? (ai.view(eid)?.enemyId ?? null) : null;
+        if (kind !== null) kindsMet.set(kind, Math.max(0, (kindsMet.get(kind) ?? 0) - 1));
+        sim.despawnCombatant(eid);
+      },
       started: (scareId, eid, player, at) =>
         events.emit({
           type: 'SCARE_STARTED',

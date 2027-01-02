@@ -57,7 +57,17 @@ export const wait: AiState = {
       goTo(b, far > COVER_SLACK ? spot : null, far > COVER_SLACK ? 'WALK' : 'STOP');
     }
     if (v.seenBy(b.eid, w.player)) w.seenAt ??= v.tick;
+    if (w.picture && w.setOffAt === null) {
+      if (!v.inPicture(b.eid, w.player, w.picture.halfAngle)) w.inPictureSince = null;
+      else w.inPictureSince ??= v.tick;
+    }
     if (w.setOffAt === null) {
+      // #505: one that must be in their picture waits until it has been, whatever else.
+      const shown =
+        !w.picture ||
+        (w.inPictureSince !== null &&
+          v.tick >= w.inPictureSince + v.ticks(w.picture.holdMs / 1000));
+      if (!shown) return undefined;
       const light = b.def.light;
       const lit = w.whenLit && b.lit >= ('threshold' in light ? light.threshold : LIT);
       // Behind a trunk, once they catch sight of it, it does not stand there to be looked at.
@@ -80,7 +90,7 @@ export const wait: AiState = {
     const warned = Math.min(w.seenAt ?? Infinity, w.screamAt);
     const reach = v.attackReach(b) + 0.3;
     const running = Math.max(0, d - reach) / b.def.runSpeed;
-    const fair = v.night() ? FAIR_NIGHT : FAIR_DAY;
+    const fair = Math.max(v.night() ? FAIR_NIGHT : FAIR_DAY, w.fairMs / 1000);
     if (v.tick < warned + v.ticks(Math.max(0, fair - running))) return undefined;
     v.burst(b, w.player, d);
     b.lying = null;

@@ -237,9 +237,10 @@ export interface Observation {
   /**
    * Whether player `viewer` could see fighter `eid` now, by its hit capsule, by the same rule as
    * any observable (#465: what a crew member growls at is what its owner cannot see). Asked on
-   * demand: `eid` need not be watched. Someone down still sees. False if either is gone.
+   * demand: `eid` need not be watched. Someone down still sees. False if either is gone. With
+   * `halfAngle`, only within that many degrees either side of their look (#505: in the picture).
    */
-  sees(viewer: number, eid: number): boolean;
+  sees(viewer: number, eid: number, halfAngle?: number): boolean;
   readonly counters: ObservationCounters;
 }
 
@@ -295,7 +296,7 @@ export function createObservation(deps: ObservationDeps): Observation {
 
   return {
     counters,
-    sees(viewer, eid) {
+    sees(viewer, eid, halfAngle) {
       const v = viewerOf(viewer);
       const height = c.Hitbox.height[eid];
       if (!v || height === undefined || c.Transform.x[eid] === undefined) return false;
@@ -306,7 +307,9 @@ export function createObservation(deps: ObservationDeps): Observation {
         radius: c.Hitbox.radius[eid] ?? 0,
         top: height * 0.4,
       };
-      return observes(v, at, config.maxRange, config, clear, deps.lightAt);
+      const cone =
+        halfAngle === undefined ? config : { ...config, viewHalfAngleDegrees: halfAngle };
+      return observes(v, at, config.maxRange, cone, clear, deps.lightAt);
     },
     watch(eid, o) {
       if (!hasComponent(world, eid, O)) addComponent(world, eid, O);

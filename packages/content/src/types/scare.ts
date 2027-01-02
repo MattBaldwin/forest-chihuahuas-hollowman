@@ -48,6 +48,23 @@ const ScareType = defineContentType(
      * from the moment it can be seen to its first possible blow).
      */
     beatMs: z.number().int().min(0).max(3000).default(0),
+    /**
+     * It may set off only while it is in its player's picture (#505: a blow from outside the
+     * picture is unfair, not frightening): within `halfAngle` degrees either side of where they
+     * look, with a clear line, for `holdMs` without a break. Until then it waits, however close they
+     * come or however long it has been seen; once it has set off it runs, even if they look away.
+     */
+    picture: z
+      .object({
+        halfAngle: z.number().positive().max(90),
+        holdMs: z.number().int().min(0).max(3000).default(300),
+      })
+      .optional(),
+    /**
+     * Its first blow lands no sooner than this after the first warning (seen or heard), ms, when
+     * longer than the day's or night's rule (#505: one that comes from behind is heard first).
+     */
+    fairMs: z.number().int().min(0).max(5000).optional(),
     /** Only as the first of its enemy a new game shows, and then never again in it. */
     firstOnly: z.boolean().default(false),
     /** How often it is picked against the others that could come now. */
