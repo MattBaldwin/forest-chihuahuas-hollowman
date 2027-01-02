@@ -208,9 +208,9 @@ describe('staged scares (#491)', () => {
       const burst = first(w.events, 'SCARE_BURST');
       expect(burst).toBeDefined();
       const eid = burst!.e.entityId;
-      // Near (its 12 m), or once they have looked at it a while without coming on (#505).
+      // Near (its 18 m, #505), or once they have looked at it a while without coming on (#505).
       const looked = w.seenAt.has(eid) && burst!.at - w.seenAt.get(eid)! >= LOOKED_AT_SECONDS * TPS;
-      if (!looked) expect((burst!.e as Burst).distance).toBeLessThanOrEqual(12.5);
+      if (!looked) expect((burst!.e as Burst).distance).toBeLessThanOrEqual(18.5);
       // It screamed as it ran.
       const put = [...w.events]
         .reverse()

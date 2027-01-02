@@ -117,6 +117,8 @@ export interface ScareDeps {
   inFirelight(x: number, z: number): boolean;
   /** Whether an enemy of this kind has come into this game yet. */
   everSpawned(enemyId: string): boolean;
+  /** The day of the game, from 1 (#505: the first one is open on day 1 only). Absent: day 1. */
+  day?(): number;
   /** Which enemy `eid` is, or null. */
   kindOf(eid: number): string | null;
   /** Where enemy `eid` stands, or null. */
@@ -167,12 +169,17 @@ export function createScares(deps: ScareDeps): Scares {
   const secs = (s: number) => Math.round(s * deps.hz);
   /** Kinds of enemy a scare has burst out with: a first of its kind holds them back no longer. */
   const sprung = new Set<string>();
+  /** Scares that have run (burst) at least once. */
+  const ran = new Set<string>();
   let now = 0;
 
   function pick(player: ScarePlayer, pace: Pace, t: number): ScareDef | null {
     const phase = deps.phase();
     const open = deps.scares.filter(
-      (s) => s.phases.includes(phase) && !(s.firstOnly && deps.everSpawned(s.enemy)),
+      // The first one: open on day 1 until it has run once, even when another came first (#505:
+      // on a road "Behind you" often does), with the normal gap between them.
+      (s) =>
+        s.phases.includes(phase) && !(s.firstOnly && (ran.has(s.id) || (deps.day?.() ?? 1) > 1)),
     );
     // Too few to keep from repeating: the last may come again, once enough time has gone by.
     const again = open.length < FEW && t - pace.lastAt >= secs(AGAIN_AFTER_SECONDS);
@@ -270,6 +277,7 @@ export function createScares(deps: ScareDeps): Scares {
     burst(scareId) {
       const def = deps.scares.find((s) => s.id === scareId);
       if (def) sprung.add(def.enemy);
+      ran.add(scareId);
     },
     holds(enemyId) {
       if (now >= secs(FIRST_HOLD_SECONDS) || sprung.has(enemyId)) return false;

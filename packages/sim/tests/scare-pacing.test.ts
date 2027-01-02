@@ -43,6 +43,8 @@ function world(opts: {
   player?: (t: number) => Partial<ScarePlayer>;
   seenWithin?: number;
   met?: boolean;
+  /** The game's day (from 1). */
+  day?: number;
   burstsAfter?: number;
   /** Where it can stand, and come to the player from; everywhere, if absent. */
   standable?: (x: number, z: number, p: ScarePlayer) => boolean;
@@ -81,6 +83,7 @@ function world(opts: {
     ...(opts.reachable ? { reachable: opts.reachable } : {}),
     inFirelight: () => false,
     everSpawned: () => opts.met ?? true,
+    day: () => opts.day ?? 1,
     kindOf: (eid) => (alive.has(eid) ? 'enemy.hollowed' : null),
     position: (eid) => (alive.has(eid) ? { x: 0, z: player().z - 20 } : null),
     // It bursts (stops waiting) a while after it is put there.
@@ -167,13 +170,23 @@ describe('scare pacing (#491)', () => {
     expect(late.scares.holds('enemy.hollowed')).toBe(false);
   });
 
-  it('the first one only while its kind has not been met', () => {
-    const fresh = world({ met: false });
-    fresh.run(200);
-    expect(fresh.put[0]?.scareId).toBe('scare.first-one');
+  it('the first one: open on day 1 until it has run, even after its kind was met (#505)', () => {
+    // Its kind met already (another scare came first): it is still open on day 1.
     const met = world({ met: true });
-    met.run(30 * 60);
-    expect(met.put.map((p) => p.scareId)).not.toContain('scare.first-one');
+    met.run(200);
+    expect(met.put[0]?.scareId).toBe('scare.first-one');
+    // Once it has run, never again.
+    const ran = world({ met: true });
+    ran.run(200);
+    expect(ran.put[0]?.scareId).toBe('scare.first-one');
+    ran.scares.burst('scare.first-one');
+    const before = ran.put.length;
+    ran.run(30 * 60);
+    expect(ran.put.slice(before).map((p) => p.scareId)).not.toContain('scare.first-one');
+    // From day 2 it is closed, run or not.
+    const later = world({ met: false, day: 2 });
+    later.run(30 * 60);
+    expect(later.put.map((p) => p.scareId)).not.toContain('scare.first-one');
   });
 
   it('none in a fight or below 30 % health, and each resets the calm', () => {

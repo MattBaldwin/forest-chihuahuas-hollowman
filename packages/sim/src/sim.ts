@@ -2884,6 +2884,7 @@ export function createSim(options: SimOptions): Sim {
         )?.complete === true,
       inFirelight: (x, z) => lit(x, z, 0.5),
       everSpawned: (enemyId) => (kindsMet.get(enemyId) ?? 0) > 0,
+      day: () => clock.state.day,
       position: (eid) =>
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
       waiting: (eid) => ai.has(eid) && ai.view(eid)?.state === 'WAIT',
