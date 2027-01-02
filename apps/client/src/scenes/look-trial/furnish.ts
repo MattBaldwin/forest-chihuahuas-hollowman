@@ -1660,7 +1660,12 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
             8,
           );
           d.as('plain', true);
-          out.push({ m: d, kind: 'trim', out: true, wall: [alongX ? 'z' : 'x', line] });
+          const body = [0, wide].flatMap((t) =>
+            [0, o.top - 0.04].flatMap((y) =>
+              [-0.02, 0.045].flatMap((off) => q(t, y, off).toArray()),
+            ),
+          );
+          out.push({ m: d, kind: 'trim', out: true, wall: [alongX ? 'z' : 'x', line], body });
         }
       }
     }
@@ -1677,6 +1682,7 @@ interface Part {
   rafter?: number;
   hangs?: Solid['hangs'];
   out?: Solid['out'];
+  body?: Solid['body'];
 }
 
 /** Wood drawn by where it is, in one colour: what the camera's own faces show of it meets it. */

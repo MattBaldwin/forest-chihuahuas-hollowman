@@ -8,7 +8,11 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.gather-fiber',
   order: 36,
-  text: 'Strip the tall reeds with brown heads for fiber',
+  // #397 follow-up 4 (the supervisor): "Strip the tall reeds" showed before any were near. Go
+  // first, then strip, naming the button as it reads (as the stick's line does).
+  text: 'Strip the {target|tall reeds} for fiber: press Strip',
+  // Until the button says Strip.
+  far: 'Go to the {target|tall reeds} for fiber',
   done: { kind: 'HAS', item: 'item.fiber', recipe: 'recipe.torch' },
   during: ['DAY', 'DAWN'],
   point: { kind: 'NODE', item: 'item.fiber' },

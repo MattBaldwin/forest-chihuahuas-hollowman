@@ -100,6 +100,35 @@ for (const viewport of [
           if (at.hidden) continue;
           expect(at.crossed, 'under no other button').toEqual([]);
           expect(at.inside, 'on the screen').toBe(true);
+          // #397 follow-up 8: above Use (slid inward, it stood by LIGHT and read as its name), a
+          // tail from the name's foot points down at Use: drawn, and its middle over Use.
+          if (at.place === 'above') {
+            const tail = await page.evaluate(() => {
+              const el = document.querySelector<HTMLElement>('[data-testid="touch-use-name"]')!;
+              const use = document
+                .querySelector('[data-testid="touch-interact"]')!
+                .getBoundingClientRect();
+              const r = el.getBoundingClientRect();
+              const a = getComputedStyle(el, '::after');
+              const x = r.right - parseFloat(a.right);
+              return {
+                drawn: a.content !== 'none' && parseFloat(a.borderTopWidth) > 0,
+                x,
+                useLeft: use.left,
+                useRight: use.right,
+                shift: el.style.getPropertyValue('--use-name-shift'),
+              };
+            });
+            note(`tail ${JSON.stringify(tail)}`);
+            expect(tail.drawn, 'the tail is drawn').toBe(true);
+            expect(tail.x).toBeGreaterThanOrEqual(tail.useLeft);
+            expect(tail.x).toBeLessThanOrEqual(tail.useRight);
+            await page.screenshot({
+              path: test
+                .info()
+                .outputPath(`above-${light ? 'lit' : 'dark'}-${text ? text.length : 0}.png`),
+            });
+          }
         }
       }
     } finally {

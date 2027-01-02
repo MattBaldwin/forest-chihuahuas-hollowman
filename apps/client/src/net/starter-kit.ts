@@ -154,10 +154,31 @@ export function wantsCampfire(search: string, allowed = TEST_KIT): boolean {
 /**
  * Whether a launch keeps Mark and brings it to camp at night (#51). `?nightwaves=on`, test-kit
  * builds only: every shipped preset keeps it off until the HUD shows Mark. The wave also needs
- * creatures on (`?creatures=on`); without them the dusk summary says no wave can come.
+ * creatures on (`?creatures=on`); without them the dusk summary says no wave can come. The playable
+ * build (#393) has them unless `?nightwaves=off` (playable 15: to play a night without the wave).
  */
-export function wantsNightWaves(search: string, allowed = TEST_KIT): boolean {
-  return allowed && new URLSearchParams(search).get('nightwaves') === 'on';
+export function wantsNightWaves(search: string, allowed = TEST_KIT, playable = false): boolean {
+  const asked = new URLSearchParams(search).get('nightwaves');
+  if (playable) return asked !== 'off';
+  return allowed && asked === 'on';
+}
+
+/**
+ * Whether the night's wave brings packs of Rattlers between its attacks (#486): `?packs=on`, in
+ * test-kit and playable builds. Off otherwise until the Rattler has its model and sounds.
+ */
+export function wantsPacks(search: string, allowed = TEST_KIT, playable = false): boolean {
+  return (allowed || playable) && new URLSearchParams(search).get('packs') === 'on';
+}
+
+/**
+ * Whether a launch stages scares (#491): on by default in the playable build (`?scares=off` turns
+ * them off, play build 16); `?scares=on` in test-kit builds; never in a shipped one.
+ */
+export function wantsScares(search: string, allowed = TEST_KIT, playable = false): boolean {
+  const asked = new URLSearchParams(search).get('scares');
+  if (playable) return asked !== 'off';
+  return allowed && asked === 'on';
 }
 
 /**

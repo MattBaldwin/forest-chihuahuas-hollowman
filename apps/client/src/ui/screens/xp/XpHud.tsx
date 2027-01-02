@@ -1,10 +1,11 @@
 import { levelProgress, type ProgressionState } from '@fch/protocol';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { gameContent } from '../../../content';
 import { useInputMode } from '../../../input/touch/input-mode';
 import { useGameState, type XpGainView } from '../../../state/game-store';
 import { viewStore } from '../../../state/view-store';
 import { CarvedEdge } from '../../carved/CarvedEdge';
+import { useNamingShown } from '../chihuahuas/naming-shown';
 import styles from './XpHud.module.css';
 import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
 
@@ -16,6 +17,21 @@ import { gainLabel, gainNote, perkLines, xpDetail, xpLine } from './xp-labels';
 export const XP_QUIET_MS = 4000;
 /** How long the level-up banner stays up. */
 export const LEVEL_UP_MS = 3600;
+
+const SIDEWAYS = '(orientation: landscape)';
+
+/** Whether the screen is sideways, by the same media query the name card's CSS goes by. */
+function useSideways(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const q = globalThis.matchMedia?.(SIDEWAYS);
+      q?.addEventListener('change', changed);
+      return () => q?.removeEventListener('change', changed);
+    },
+    () => globalThis.matchMedia?.(SIDEWAYS).matches ?? false,
+    () => false,
+  );
+}
 
 /**
  * The local player's level and XP bar (bottom left, with the vitals), the XP each award gave,
@@ -32,7 +48,11 @@ export function XpHud() {
   const anyoneDown = useGameState((s) =>
     Object.values(s.entities).some((e) => e.player?.connected && e.player.downed),
   );
-  const shown = awake && !!progression && !anyoneDown;
+  // Sideways the card to name a recruit has the top centre, where this card sits (#397 follow-up,
+  // item 9: it lay on the name card; moved under it, the name card covered the player's head).
+  const naming = useNamingShown();
+  const sideways = useSideways();
+  const shown = awake && !!progression && !anyoneDown && !(naming && sideways);
   useEffect(() => {
     viewStore.setState({ xpShown: shown });
   }, [shown]);

@@ -24,6 +24,8 @@ import {
   wantsTestSpawn,
   wantsCampfire,
   wantsNightWaves,
+  wantsPacks,
+  wantsScares,
   wantsChihuahuas,
   wantsCreatures,
   wantsTestStart,
@@ -59,6 +61,7 @@ export type GameLaunch =
       crew?: true;
       campfire?: true;
       nightWaves?: true;
+      scares?: true;
     }
   | { mode: 'MULTIPLAYER'; host: true }
   | { mode: 'MULTIPLAYER'; host: false; code: string }
@@ -87,8 +90,10 @@ export function parseGameLaunch(
     const crew = wantsCrewInWorld(search, testKit);
     // The simulated camp fire (#52): the same.
     const campfire = PLAYABLE_BUILD || wantsCampfire(search, testKit);
-    // Mark and the night's wave (#51): the same.
-    const nightWaves = PLAYABLE_BUILD || wantsNightWaves(search, testKit);
+    // Mark and the night's wave (#51): the same, but the playable build's is off on `?nightwaves=off`.
+    const nightWaves = wantsNightWaves(search, testKit, PLAYABLE_BUILD);
+    // Staged scares (#491, rough cut): `?scares=on`.
+    const scares = wantsScares(search, testKit, PLAYABLE_BUILD);
     return {
       mode: 'SINGLE_PLAYER',
       ...(scenario ? { scenario } : {}),
@@ -97,6 +102,7 @@ export function parseGameLaunch(
       ...(crew ? { crew: true as const } : {}),
       ...(campfire ? { campfire: true as const } : {}),
       ...(nightWaves ? { nightWaves: true as const } : {}),
+      ...(scares ? { scares: true as const } : {}),
     };
   }
   if (isResumeTicket(params.resume)) return { mode: 'MULTIPLAYER', resume: params.resume };
@@ -271,14 +277,30 @@ export async function createTransport(
               armedGrace: { afterSeconds: 20, earliestSeconds: 150, latestSeconds: 300 },
             },
             enemiesPerPlayer: 1,
-            // At least three come to camp every night (combat lane, #396).
+            // At least three come to camp every night (combat lane, #396) ...
             nightWaveAtLeast: 3,
+            // ... but the first night one, two from half-way through, one more each night after
+            // (the supervisor, #482): 1→2, 2→3, 3→4, then 3→4 every night.
+            nightWaveLadder: { byNight: [1, 2, 3], halfNightExtra: 1 },
+            // One killed is replaced 30–45 s later, up to the wave's count, at most four times the
+            // wave a night, none in the last 40 s; on night one each a little later (the supervisor, #482).
+            nightWaveReplace: {
+              afterSeconds: [30, 45] as const,
+              firstNightSlower: 10,
+              notInLastSeconds: 40,
+              mostTimes: 4,
+            },
+            // A pack of Rattlers now and then between the Hollowed's attacks, from night two (so
+            // the midway start from its first night): the content's `waves.packs` (#486). Only on
+            // `?packs=on` until the Rattler has its model and sounds (the supervisor).
+            ...(wantsPacks(search, TEST_KIT, PLAYABLE_BUILD) ? { nightWavePacks: true } : {}),
           }
         : {}),
       ...(launch.chihuahuas ? { chihuahuaEncounters: true } : {}),
       ...(launch.crew ? { crewInWorld: true } : {}),
       ...(launch.campfire ? { campfireOn: true } : {}),
       ...(launch.nightWaves ? { nightWavesOn: true } : {}),
+      ...(launch.scares ? { scaresOn: true } : {}),
     };
     // The worker is handed back when the game ends and reused for the next one.
     transport = new WorkerTransport(takeSimWorker(), options, releaseSimWorker);

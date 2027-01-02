@@ -8,7 +8,7 @@ import {
   type PartyRecord,
   type TransformState,
 } from '@fch/protocol';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { gameContent } from '../../../content';
 import {
   challengeText,
@@ -27,7 +27,9 @@ import {
   type TrialView,
 } from '../../../state/chihuahua-store';
 import { useGameState } from '../../../state/game-store';
+import { useHideUnderCards } from '../../hide-under-cards';
 import styles from './ChihuahuaHud.module.css';
+import { setNamingShown } from './naming-shown';
 
 /** How long a cue or notice stays up, ms (matches the CSS fades). */
 const CUE_MS = 2500;
@@ -305,8 +307,17 @@ export function PartyList() {
 
 /** The party as chips; an unnamed member's chip brings its naming prompt back. */
 export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
+  // A name never shows through a card over it (playable 16: through the woke card's edge).
+  const list = useRef<HTMLDivElement>(null);
+  useHideUnderCards(list);
   return (
-    <div className={styles.party} data-testid="party-list" aria-label="Party" data-guide-clear>
+    <div
+      ref={list}
+      className={styles.party}
+      data-testid="party-list"
+      aria-label="Party"
+      data-guide-clear
+    >
       {members.map((m) => (
         <button
           key={m.instanceId}
@@ -326,6 +337,13 @@ export function PartyChips({ members }: { members: readonly PartyRecord[] }) {
 /** A small prompt to name a recruit; it never blocks play, and "Later" puts it away. */
 function NamePrompt({ member }: { member: PartyRecord }) {
   const [name, setName] = useState('');
+  // The guide card (and sideways the XP card) steps aside while it is up (item 9 of the #397
+  // follow-up). It keeps its own place: moved down under them as they went, it lay on the
+  // player's head sideways.
+  useLayoutEffect(() => {
+    setNamingShown(true);
+    return () => setNamingShown(false);
+  }, []);
   const type = typeDef(member.chihuahuaId);
   return (
     <form

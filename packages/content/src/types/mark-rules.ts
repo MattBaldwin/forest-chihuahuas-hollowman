@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { defineContentType, type ContentOf } from '../registry';
+import { ref } from '../schema/refs';
 
 /**
  * How Mark carries over, pays, and comes to camp at night (#51). One definition. Every number is
@@ -32,6 +33,79 @@ const MarkRulesType = defineContentType(
         playerExponent: z.number().min(0).max(1).default(0.5),
         /** This many come even to a room without any Mark, from the camp's own tables (#394). */
         atLeast: z.number().int().min(0).max(24).default(0),
+        /**
+         * In place of `atLeast`, night by night (#482): the first entry on night one, the next on
+         * night two, the last on every night after. Absent: `atLeast` every night.
+         */
+        atLeastByNight: z.array(z.number().int().min(0).max(24)).min(1).max(30).optional(),
+        /** This many more join the wave half-way through each night (#482). */
+        halfNightExtra: z.number().int().min(0).max(24).default(0),
+        /**
+         * One of the wave killed is replaced later on in the night (#482), so the night does not go
+         * quiet once the first are down. It comes from the dark like the rest: out of everyone's
+         * sight, beyond every light, heard (its steps) before it is seen. Absent: none replaced.
+         */
+        replace: z
+          .object({
+            /** Seconds from a death to its replacement setting out, at least and at most. */
+            afterSeconds: z.tuple([z.number().min(0).max(600), z.number().min(0).max(600)]),
+            /** On the first night only, this many seconds more after each replacement: it breathes. */
+            firstNightSlower: z.number().min(0).max(300).default(0),
+            /** None is replaced once this few seconds are left before dawn. */
+            notInLastSeconds: z.number().min(0).max(600).default(40),
+            /** At most the night's wave (its ladder count) times this are replaced in a night. */
+            mostTimes: z.number().min(0).max(20).default(4),
+          })
+          .optional(),
+        /**
+         * A pack (#486): a kind that comes several at once, as its own beat between the wave's
+         * attacks, never while the wave is at its full count. Used only where a game asks for it
+         * (the sim's `nightWavePacks`). Absent: none.
+         */
+        packs: z
+          .object({
+            /** The kinds a pack may be of, by weight, and how many come together. */
+            kinds: z
+              .array(
+                z.object({
+                  enemy: ref('enemy'),
+                  weight: z.number().positive().default(1),
+                  size: z
+                    .object({
+                      min: z.number().int().min(1).max(12),
+                      max: z.number().int().min(1).max(12),
+                    })
+                    .refine((s) => s.max >= s.min, 'size.max must be at least size.min'),
+                  /**
+                   * The first nights it comes smaller (#486): through night `throughNight`, this
+                   * size instead.
+                   */
+                  early: z
+                    .object({
+                      throughNight: z.number().int().min(1).max(99),
+                      size: z
+                        .object({
+                          min: z.number().int().min(1).max(12),
+                          max: z.number().int().min(1).max(12),
+                        })
+                        .refine((s) => s.max >= s.min, 'size.max must be at least size.min'),
+                    })
+                    .optional(),
+                }),
+              )
+              .min(1),
+            /** None on nights before this one (1: the first). */
+            fromNight: z.number().int().min(1).max(99).default(2),
+            /** None sets out sooner than this into the night, seconds. */
+            firstAfterSeconds: z.number().min(0).max(1200).default(60),
+            /** From one pack gone (down, or away) to the next setting out, seconds, at least and at most. */
+            gapSeconds: z
+              .tuple([z.number().min(0).max(1200), z.number().min(0).max(1200)])
+              .default([90, 150]),
+            /** Those of a pack still about after this long turn and go, seconds. */
+            staySeconds: z.number().positive().max(1200).default(75),
+          })
+          .optional(),
         /** Most enemies a wave may hold in all. */
         maxTotal: z.number().int().min(0).max(200).default(24),
         /** Most of a wave alive at once (sized for a phone); the rest queue. */

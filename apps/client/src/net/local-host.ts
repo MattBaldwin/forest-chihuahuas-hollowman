@@ -178,8 +178,14 @@ export interface LocalGameOptions {
    * only). Absent: the session preset decides (off in all).
    */
   nightWavesOn?: boolean;
+  /** Stage scares for this game (#491: `?scares=on`, `SimOptions.scares`). */
+  scaresOn?: boolean;
   /** At least this many come to camp every night (`SimOptions.nightWaveAtLeast`). */
   nightWaveAtLeast?: number;
+  /** Night by night in place of that (`SimOptions.nightWaveLadder`, #482). */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /** The killed replaced (`SimOptions.nightWaveReplace`, #482). */
+  nightWaveReplace?: SimOptions['nightWaveReplace'];
 }
 
 /** The sim module's entry points the host needs (injected so the host stays testable). */
@@ -243,6 +249,12 @@ export class LocalGameHost {
   private lowFor = 0;
   private downYouFrom: { x: number; z: number } | null = null;
   private executionerDone = false;
+  /**
+   * `?spar=1`: the executioner hits the sparring teen until it goes down, then stands idle
+   * (#397 gate: it went on swinging, and a player walking past the body took its heavy blows,
+   * 26 each, until they were down and the stick did nothing).
+   */
+  private teenDown = false;
 
   /** `reportTimings`, when given, receives the sim's tick timings once a second (#156). */
   constructor(
@@ -293,9 +305,16 @@ export class LocalGameHost {
       ...(this.options.crewInWorld ? { crewInWorld: true } : {}),
       ...(this.options.campfireOn ? { campfireOn: true } : {}),
       ...(this.options.nightWavesOn ? { nightWavesOn: true } : {}),
+      ...(this.options.scaresOn ? { scares: true } : {}),
       ...(this.options.nightWaveAtLeast === undefined
         ? {}
         : { nightWaveAtLeast: this.options.nightWaveAtLeast }),
+      ...(this.options.nightWaveLadder === undefined
+        ? {}
+        : { nightWaveLadder: this.options.nightWaveLadder }),
+      ...(this.options.nightWaveReplace === undefined
+        ? {}
+        : { nightWaveReplace: this.options.nightWaveReplace }),
       seed: this.options.seed,
       lootSeed: this.options.lootSeed ?? newLootSeed(),
       ...(this.options.containersOn ? { containersOn: true } : {}),
@@ -513,7 +532,7 @@ export class LocalGameHost {
       const tick = sim.tick + 1;
       for (let b = 1; b <= this.bots; b++) sim.applyInput(`bot-${b}`, botInput(b, tick, tick));
       for (const f of this.sparring) {
-        const idle = f.role === 'EXECUTIONER' && this.executionerDone;
+        const idle = f.role === 'EXECUTIONER' && (this.executionerDone || this.teenDown);
         sim.setCombatantControl(f.eid, {
           buttons: idle ? 0 : sparButtons(f.role, tick),
           yaw: f.yaw,
@@ -522,6 +541,10 @@ export class LocalGameHost {
       sim.tickOnce();
       if (this.seeker) this.stepSeeker(sim);
       if (this.options.sparring?.downYou) this.stepDownYou(sim);
+      else if (this.sparring.length > 0 && !this.teenDown)
+        this.teenDown = sim.events
+          .peek()
+          .some((e) => e.type === 'PLAYER_DOWNED' && e.playerId === SPAR_TEEN_ID);
     }
     if (ticks > 0) this.publish();
     if (this.profiler?.enabled && this.profiler.recorded >= TIMING_REPORT_TICKS) {

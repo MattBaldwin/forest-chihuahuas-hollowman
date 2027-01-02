@@ -14,6 +14,13 @@ export const CrewTactic = z.object({
    * (chasing or striking them), seen or not.
    */
   engage: z.enum(['THREATS', 'ATTACKERS']).default('THREATS'),
+  /**
+   * At night, while its owner is in the camp fire's light, it keeps in the light with them (#482):
+   * it goes for a foe out in the dark only once its owner is out there too and that fight has
+   * begun, or for one that comes into the light. Near the edge it stands between its owner and
+   * the nearest one out there, growling. Off: it goes out for them as by day.
+   */
+  staysInLight: z.boolean().default(true),
   /** Metres round its owner: it takes on nothing beyond, and breaks off a chase that goes there. */
   engageRadius: z.number().positive().max(40).default(10),
   /** Of the foes it may take on: the nearest to it, or the most hurt. */
@@ -229,6 +236,32 @@ export const ChihuahuaEncounters = z.object({
            * instead (#465: the owner is in the fight first); a taunt still wins. 0: never.
            */
           foesPreferOwnerWithin: z.number().min(0).max(30).default(8),
+          /**
+           * The crew keeps its owner's pace (#465, the owner: "be part of the fight"): a member may
+           * bite only within this many seconds after its owner lands a blow or parries one (a blow
+           * they take opens none: the nearest ready member springs at that foe and draws it off
+           * instead, without damage). Between, it fights on without biting: circling, feinting more
+           * often (`feintsPerSecondHeld`), its role's taunt still drawing a foe. With its owner down
+           * it bites freely, defending them. 0: no limit.
+           */
+          biteWindowSeconds: z.number().min(0).max(30).default(3),
+          /** How many bites one opening lets in, each by a different member, in turn. */
+          bitesPerOpening: z.number().int().min(1).max(8).default(2),
+          /** The least time between two bites of one opening, seconds. */
+          biteGapSeconds: z.number().min(0).max(10).default(1),
+          /**
+           * A foe on its owner and no opening this long, seconds: one opens by itself, for one bite
+           * (an owner who stands still or fumbles still has a crew in the fight). 0: never.
+           */
+          biteUnopenedSeconds: z.number().min(0).max(60).default(6),
+          /** How often a member feints while it may not bite, per second. */
+          feintsPerSecondHeld: z.number().min(0).max(5).default(0.8),
+          /**
+           * Of the foes after one owner and their crew, at least this share go for the owner
+           * (#486, #481: the crew supports, it does not take the fight); the rest may go for the
+           * crew. A taunt still wins. 0: no such rule.
+           */
+          foesOnOwnerAtLeast: z.number().min(0).max(1).default(0.5),
           /**
            * How each role fights (#465): its tactic as data, never a content-ID case. Every
            * value is agent's choice for the balance pass.

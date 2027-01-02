@@ -87,7 +87,51 @@ export interface TargetMarker {
     overPlayer?: boolean,
     quiet?: boolean,
   ): void;
+  /**
+   * Where the frame is drawn from (#397 follow-up 5: the camp fire's ring far off broke into
+   * dashes): the eye, and the focal length in CSS px. With it, each part of the band facing the
+   * eye edge-on is widened (`bandWidening`) so it stays `MIN_BAND_PX` tall on screen. Per frame,
+   * before `update`; null (the default) draws the band at its own width.
+   */
+  setView?(eye: { x: number; y: number; z: number } | null, focalPx?: number): void;
   dispose(): void;
+}
+
+/** The least the amber band shows across on screen, CSS px (#397 follow-up 5). */
+export const MIN_BAND_PX = 2;
+/** The most the band is widened on the ground, as a share of its own width. */
+export const MAX_WIDEN = 4;
+
+/**
+ * How many times its own width the band is drawn at one point of the ring (#397 follow-up 5), so
+ * it shows at least `MIN_BAND_PX` across on screen. `at` is the point on the ground, `radial` the
+ * unit direction the band runs across there (out from the target), `eye` the camera, `focalPx`
+ * the focal length in CSS px, `band` the band's own width (m).
+ *
+ * The band's width laid along the line of sight shows only width × height ÷ distance² (the near
+ * and far sides of a ring seen from low down); laid across it, width ÷ distance (its left and
+ * right sides). So only the parts seen edge-on are widened, and the ring looks evenly drawn.
+ * Between 1 and `MAX_WIDEN`.
+ */
+export function bandWidening(
+  at: { x: number; y: number; z: number },
+  radial: { x: number; z: number },
+  eye: { x: number; y: number; z: number },
+  focalPx: number,
+  band: number,
+): number {
+  const dx = eye.x - at.x;
+  const dz = eye.z - at.z;
+  const d = Math.hypot(dx, dz);
+  const h = Math.max(0.05, eye.y - at.y);
+  if (d < 1e-3 || focalPx <= 0 || band <= 0) return 1;
+  const vx = dx / d;
+  const vz = dz / d;
+  const along = Math.abs(radial.x * vx + radial.z * vz);
+  const across = Math.abs(radial.x * vz - radial.z * vx);
+  const shown =
+    band * focalPx * Math.hypot((along * h) / (d * d + h * h), across / Math.hypot(d, h));
+  return Math.min(MAX_WIDEN, Math.max(1, MIN_BAND_PX / shown));
 }
 
 /**
@@ -110,6 +154,20 @@ export function ringMeetsPlayer(
   );
 }
 
+/**
+ * Whether the ring meets any of the bodies drawn on screen: the player's box and everyone else
+ * standing (#397 follow-up, point 6: at the cooler, seen from behind someone standing at it, the
+ * copy drawn through everything crossed their legs and back; only the player was checked). While
+ * it does, only the depth-tested ring is drawn, which each body hides where it stands in front.
+ */
+export function ringMeetsBodies(
+  ring: { x: number; y: number; rx: number; ry: number } | null,
+  bodies: readonly ({ left: number; top: number; right: number; bottom: number } | null)[],
+  pad = 4,
+): boolean {
+  return bodies.some((b) => ringMeetsPlayer(ring, b, pad));
+}
+
 /** Segments round the ring. */
 const SEGMENTS = 40;
 /** The ring's band: this far out from the body's edge to its middle, and half its width, m. */
@@ -119,6 +177,12 @@ export const RING_OUT = OUT;
 const HALF_WIDTH = 0.06;
 /** The dark edge each side of the band, m, then a soft fade as wide. */
 const EDGE_WIDTH = 0.035;
+/**
+ * The ring's outer line as seen, outside the target's radius, m: the band's middle, half the band,
+ * and its dark edge. #397 blind review of 6b8eaa8b, point 6: a label's tip ends 6-10 px outside
+ * this line (placed by the band's middle, the tip ran into the amber).
+ */
+export const RING_OUTER = OUT + HALF_WIDTH + EDGE_WIDTH;
 /**
  * Across the band, inner to outer: offset from its middle line (m) and colour (amber or dark
  * edge) with its alpha. Each pair of neighbouring loops is a strip.
@@ -135,6 +199,8 @@ const LOOPS: readonly { at: number; rgb: readonly [number, number, number]; a: n
   { at: HALF_WIDTH + 2 * EDGE_WIDTH, rgb: DARK, a: 0 },
 ];
 const K = LOOPS.length;
+/** The band's innermost loop: widening grows it outward from here. */
+const INNER = LOOPS[0]!.at;
 /** Lift off the ground against z-fighting, m. */
 const LIFT = 0.03;
 /** Moves smaller than this (m) keep the ring where it is. */
@@ -282,6 +348,22 @@ export function createTargetMarker(
     through.opacity = o * THROUGH_SHARE;
   };
   let last: { x: number; z: number; radius: number; oval?: TargetOval | undefined } | null = null;
+  // Where the frame is drawn from (`setView`), and the key of the view the band was last laid for.
+  let eye: { x: number; y: number; z: number } | null = null;
+  let focal = 0;
+  let laidFor = '';
+  // A view key: the band is laid again when the eye's distance moves 4 %, its bearing 0.04 rad,
+  // or its height 10 cm, not every frame.
+  const viewKey = (x: number, z: number): string => {
+    if (!eye || focal <= 0) return '';
+    const d = Math.hypot(eye.x - x, eye.z - z);
+    return [
+      Math.round(Math.log(Math.max(0.5, d)) / 0.04),
+      Math.round(Math.atan2(eye.z - z, eye.x - x) / 0.04),
+      Math.round(eye.y / 0.1),
+      Math.round(focal / 4),
+    ].join(',');
+  };
   let fadeFrom: number | null = null;
   // How far in the ring has faded (0 to 1), and when that was last moved.
   let shown = 0;
@@ -289,6 +371,10 @@ export function createTargetMarker(
 
   return {
     mesh,
+    setView(next, focalPx = 0) {
+      eye = next ? { x: next.x, y: next.y, z: next.z } : null;
+      focal = next ? focalPx : 0;
+    },
     update(target, now = performance.now(), overPlayer = false, quiet = false) {
       if (!target) {
         if (!last || !mesh.visible) return;
@@ -315,8 +401,10 @@ export function createTargetMarker(
       unexpose();
       mesh.visible = true;
       over.visible = target.radius <= THROUGH_MAX_RADIUS && !overPlayer && !quiet;
+      const key = viewKey(target.x, target.z);
       if (
         last &&
+        key === laidFor &&
         Math.abs(last.x - target.x) < STILL &&
         Math.abs(last.z - target.z) < STILL &&
         Math.abs(last.radius - target.radius) < STILL &&
@@ -324,6 +412,7 @@ export function createTargetMarker(
       )
         return;
       last = { x: target.x, z: target.z, radius: target.radius, oval: target.oval };
+      laidFor = key;
       const mid = target.radius + OUT;
       const o = target.oval;
       const arr = position.array as Float32Array;
@@ -331,8 +420,29 @@ export function createTargetMarker(
         const a = (i / SEGMENTS) * Math.PI * 2;
         const c = Math.cos(a);
         const s = Math.sin(a);
+        // Widened where the eye sees the band edge-on, outward only: its inner edge stays put,
+        // so it never grows into the thing it rings (#397 follow-up 5).
+        let widen = 1;
+        if (eye && focal > 0) {
+          const rx = o ? o.dx * c - o.dz * s : c;
+          const rz = o ? o.dz * c + o.dx * s : s;
+          const px = o
+            ? target.x + o.dx * c * (o.along + OUT) - o.dz * s * (o.across + OUT)
+            : target.x + c * mid;
+          const pz = o
+            ? target.z + o.dz * c * (o.along + OUT) + o.dx * s * (o.across + OUT)
+            : target.z + s * mid;
+          const py = groundAt(px, pz);
+          widen = bandWidening(
+            { x: px, y: Number.isFinite(py) ? py : 0, z: pz },
+            { x: rx, z: rz },
+            eye,
+            focal,
+            2 * HALF_WIDTH,
+          );
+        }
         for (let k = 0; k < K; k++) {
-          const at = LOOPS[k]!.at;
+          const at = INNER + (LOOPS[k]!.at - INNER) * widen;
           let x: number;
           let z: number;
           if (o) {

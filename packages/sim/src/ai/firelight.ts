@@ -5,6 +5,21 @@ import type { PathPoint } from './nav/path';
 export const FIRE_EDGE = 0.3;
 /** ...and how far out it prowls: a step straight on along the edge never cuts into it. */
 export const PROWL_EDGE = 0.6;
+/**
+ * Laying siege, or kept off someone in the light, it waits this far out past the edge, metres
+ * (#482: nobody at the rim is struck by surprise).
+ */
+export const WAITS_OUT = 2;
+/** Laying siege, it keeps within this of its place round the fire from the nearest foe, radians (#482). */
+const SLOT_SWING = 0.3;
+/** Held up on its way in, it steps this far aside, metres. */
+const STEPS_ASIDE = 3;
+/** Barred on its way to its place, it prowls as it will this long, seconds. */
+const SLOT_AGAIN_SECONDS = 6;
+/** Further than this from its place it hurries round, radians. */
+const SLOT_HURRIES = 1;
+/** Places are this far round from the foe's bearing at most, either side, radians (about 70°). */
+const SLOT_SPREAD = 1.2;
 /** One that avoids light stands this much further out than where it gets too bright, metres. */
 const LIGHT_EDGE = 0.9;
 /** Steps outward in search of a spot it can stand on (a trunk, a tent, light it avoids), metres. */
@@ -152,6 +167,68 @@ export function goesRound(b: Brain, v: AiView, me: PathPoint, to: PathPoint): bo
   return false;
 }
 
+/**
+ * The camp fire's light is in its way when its straight way passes nearer it than this past its
+ * body, metres: the fire's steering turns it aside that far out already, and it slides along the
+ * edge (#482).
+ */
+const WAY_CLEAR = 0.5;
+/** Going round the camp fire's light to someone beyond it, it keeps this much further out, metres. */
+const ROUND_CLEAR = 1;
+
+/**
+ * Whether the straight way from `from` to `to` crosses the camp fire's light (#482): `reach` past
+ * its keep-out, as far as the one going keeps from it, with its body and `WAY_CLEAR`. False with
+ * no fire, or when either end lies that near it already (the campfire rule decides there).
+ */
+export function lightBetween(
+  b: Brain,
+  v: AiView,
+  from: PathPoint,
+  to: PathPoint,
+  reach: number,
+): boolean {
+  const out = v.keepOut(b);
+  if (!out) return false;
+  const r = out.r + reach + b.def.body.radius + WAY_CLEAR;
+  if (Math.hypot(from.x - out.x, from.z - out.z) < r) return false;
+  if (Math.hypot(to.x - out.x, to.z - out.z) < r) return false;
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  const len2 = dx * dx + dz * dz;
+  const k = len2 > 0 ? ((out.x - from.x) * dx + (out.z - from.z) * dz) / len2 : 0;
+  const s = Math.min(1, Math.max(0, k));
+  return Math.hypot(from.x + dx * s - out.x, from.z + dz * s - out.z) < r;
+}
+
+/**
+ * The way round the camp fire's light to `to` beyond it (#482: a hunter that came up on the far
+ * side of the fire ran into its light and stopped there): a spot where its way touches the light,
+ * `ROUND_CLEAR` outside it, on the side that is the shorter way round. Null when the light is not
+ * in the way.
+ */
+export function roundTheLight(
+  b: Brain,
+  v: AiView,
+  me: PathPoint,
+  to: PathPoint,
+  reach: number,
+): PathPoint | null {
+  const out = v.keepOut(b);
+  if (!out || !lightBetween(b, v, me, to, reach)) return null;
+  const r = out.r + reach + b.def.body.radius + WAY_CLEAR + ROUND_CLEAR;
+  const d = Math.hypot(me.x - out.x, me.z - out.z);
+  const mine = Math.atan2(me.z - out.z, me.x - out.x);
+  const theirs = Math.atan2(to.z - out.z, to.x - out.x);
+  const turn = Math.atan2(Math.sin(theirs - mine), Math.cos(theirs - mine));
+  const side = turn >= 0 ? 1 : -1;
+  // Where its way touches the circle; once on it, a little further round.
+  const along = d > r + 0.5 ? Math.acos(r / d) : Math.min(Math.abs(turn), 0.6);
+  const a = mine + side * along;
+  const spot = { x: out.x + Math.cos(a) * r, z: out.z + Math.sin(a) * r };
+  return v.walkable(b, spot) ? spot : null;
+}
+
 /** Whether the place it keeps to lies where the camp fire keeps it from: it lays siege to it. */
 export function besieges(b: Brain, v: AiView): boolean {
   return !b.def.flight && barred(b, v, b.home);
@@ -260,15 +337,23 @@ export function laySiege(b: Brain, v: AiView): void {
   const me = v.position(b.eid);
   const out = v.keepOut(b);
   if (!me || !out) return;
-  const heldUp = isHeldUp(b, v, me);
+  // No way found to where it was going (it got no nearer by the path it had): barred too.
+  const noWay =
+    b.path.length === 0 &&
+    b.goal !== null &&
+    b.failedGoal !== null &&
+    Math.hypot(b.goal.x - b.failedGoal.x, b.goal.z - b.failedGoal.z) < 0.5;
+  const heldUp = isHeldUp(b, v, me) || noWay;
   const there = !b.goal || Math.hypot(me.x - b.goal.x, me.z - b.goal.z) <= v.config.arriveDistance;
   if (!there && !heldUp && !b.blocked && v.tick < b.siegeLook) return;
   b.siegeLook = v.tick + v.ticks(LOOKS_SECONDS);
 
   const d = Math.hypot(me.x - out.x, me.z - out.z);
   const mine = Math.atan2(me.z - out.z, me.x - out.x);
-  const here = edgeSpot(b, v, mine);
-  const edge = here ? Math.hypot(here.x - out.x, here.z - out.z) : out.r + PROWL_EDGE;
+  const here = edgeSpot(b, v, mine, WAITS_OUT);
+  const edge = here ? Math.hypot(here.x - out.x, here.z - out.z) : out.r + WAITS_OUT;
+  // Where it wants to be round the fire: on the nearest foe's side, in its own place (#482).
+  const want = placeRound(b, v, out);
   if (heldUp || b.blocked) {
     b.prowlDir = -b.prowlDir;
     b.siegeFrom = null;
@@ -276,12 +361,23 @@ export function laySiege(b: Brain, v: AiView): void {
   if (d > edge + AT_EDGE) {
     b.face = null;
     const pace: Pace = d > edge + HURRIES ? 'RUN' : 'WALK';
+    // Held up on its way in by something it cannot pass: a step to the side first (#482).
+    if (heldUp) {
+      const to = Math.atan2(out.z - me.z, out.x - me.x);
+      for (const by of [1.2, -1.2, 2, -2]) {
+        const a = to + by * b.prowlDir;
+        const spot = { x: me.x + Math.cos(a) * STEPS_ASIDE, z: me.z + Math.sin(a) * STEPS_ASIDE };
+        if (!v.walkable(b, spot)) continue;
+        turnTo(b, spot, pace);
+        return;
+      }
+    }
     // Straight in, unless that way is barred: then from the side, a new one each time.
     const aside = heldUp || b.blocked ? ANOTHER_WAY * (0.5 + v.rng.next()) * b.prowlDir : 0;
     if (b.goal && aside === 0 && !there) {
       const r = Math.hypot(b.goal.x - out.x, b.goal.z - out.z);
       const at = Math.atan2(b.goal.z - out.z, b.goal.x - out.x);
-      const now = edgeSpot(b, v, at);
+      const now = edgeSpot(b, v, at, WAITS_OUT);
       // The goal it has still lies on the edge: keep to it.
       if (now && Math.abs(Math.hypot(now.x - out.x, now.z - out.z) - r) < 1) {
         b.pace = pace;
@@ -296,12 +392,17 @@ export function laySiege(b: Brain, v: AiView): void {
       2 * ANOTHER_WAY,
       -2 * ANOTHER_WAY,
     ]) {
-      const spot = edgeSpot(b, v, mine + by);
+      const spot = edgeSpot(b, v, (want !== null && pace === 'WALK' ? want : mine) + by, WAITS_OUT);
       if (!spot) continue;
       if (aside === 0) goTo(b, spot, pace);
       else turnTo(b, spot, pace);
       return;
     }
+    return;
+  }
+  // Still inside (the fire grew over it): straight out first, the shortest way.
+  if (here && d < out.r + FIRE_EDGE) {
+    goTo(b, here, 'WALK');
     return;
   }
   // At the edge: round it, looking in.
@@ -312,18 +413,42 @@ export function laySiege(b: Brain, v: AiView): void {
     turnTo(b, back, 'WALK');
     return;
   }
-  if (there && b.goal && v.rng.next() < TURNS_ROUND) b.prowlDir = -b.prowlDir;
+  // Barred on its way there (a trunk, a tent, water): it goes round as it will for a while.
+  if (heldUp || b.blocked) b.slotAgain = v.tick + v.ticks(SLOT_AGAIN_SECONDS);
+  const keeps = want !== null && v.tick >= (b.slotAgain ?? 0);
+  const off = keeps ? wrapAngle(want - mine) : 0;
+  if (keeps && Math.abs(off) > SLOT_SWING) b.prowlDir = Math.sign(off);
+  else if (there && b.goal && v.rng.next() < TURNS_ROUND) b.prowlDir = -b.prowlDir;
+  const pace: Pace = Math.abs(off) > SLOT_HURRIES ? 'RUN' : 'WALK';
   // Not into another coming the other way: the two would only push against each other.
   const ways = [b.prowlDir, -b.prowlDir];
-  const next = ways.map((way) => edgeSpot(b, v, mine + (way * STRIDE) / edge));
+  const next = ways.map((way) => edgeSpot(b, v, mine + (way * STRIDE) / edge, WAITS_OUT));
   const free = next.findIndex((spot) => spot !== null && !v.taken(b, me, spot));
   for (const i of free > 0 ? [1, 0] : [0, 1]) {
     const spot = next[i];
     const way = ways[i];
     if (!spot || way === undefined) continue;
+    if (i === 1 && keeps) b.slotAgain = v.tick + v.ticks(SLOT_AGAIN_SECONDS);
     b.prowlDir = way;
-    goTo(b, spot, 'WALK');
+    goTo(b, spot, pace);
     return;
   }
   if (here) goTo(b, here, 'WALK');
+}
+
+const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/**
+ * Its place round the fire while it lays siege (#482): the nearest foe's bearing from the fire,
+ * turned by its own slot, so the wave waits on that foe's side, from both sides of them. Null
+ * when no foe is near.
+ */
+function placeRound(b: Brain, v: AiView, out: { x: number; z: number }): number | null {
+  const near = b.siegeNear;
+  if (!near) return null;
+  if (b.siegeSlot === undefined) {
+    const side = b.eid % 2 === 0 ? 1 : -1;
+    b.siegeSlot = side * (0.25 + v.rng.next() * (SLOT_SPREAD - 0.25));
+  }
+  return Math.atan2(near.z - out.z, near.x - out.x) + b.siegeSlot;
 }

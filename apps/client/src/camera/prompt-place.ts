@@ -228,7 +228,9 @@ export function projectBounds(
   width: number,
   height: number,
   out: ScreenRect,
+  tops?: number[],
 ): ScreenRect | null {
+  if (tops) tops.length = 0;
   out.left = Infinity;
   out.top = Infinity;
   out.right = -Infinity;
@@ -255,6 +257,8 @@ export function projectBounds(
     if (corner.z > 1 || corner.z < -1) return null;
     const x = ((corner.x + 1) / 2) * width;
     const y = ((1 - corner.y) / 2) * height;
+    // The outline's top points (all but its four ground corners, `DrawnShape`), for `tops`.
+    if (tops && pts && i < n - 4) tops.push(x, y);
     if (x < out.left) out.left = x;
     if (x > out.right) out.right = x;
     if (y < out.top) out.top = y;

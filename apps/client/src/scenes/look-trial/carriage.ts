@@ -13,6 +13,7 @@ import { aimBone, setWorldRotation, solveTwoBone } from '../../characters/ik';
 import { Aside } from './aside';
 import { Carry } from './carry';
 import { Ease, type EasyArm } from './ease';
+import { Leaping } from './leaping';
 import { blowOn, fallen, fights, felled } from './fighting';
 import { Lying, type LyingArm } from './lying';
 import { underfoot } from './footing';
@@ -291,6 +292,8 @@ export class Carriage extends Bone {
   carries: readonly Carry[] = [];
   /** How it stands about. */
   private ease: Ease | null = null;
+  /** How it jumps, and lands. */
+  private leap: Leaping | null = null;
   /** How near its body the arm with the light may hang (0 to 1): standing about, and not coming round. */
   near = 0;
   private winded = 0;
@@ -566,6 +569,18 @@ export class Carriage extends Bone {
         middle: get(`Middle2.${side}`),
         little: get(`Pinky2.${side}`),
         thumb: get(`Thumb2.${side}`),
+      })),
+    );
+    this.leap = new Leaping(
+      ['L', 'R'].map((side) => ({
+        upper: get(`UpperLeg.${side}`),
+        fore: get(`LowerLeg.${side}`),
+        end: get(`Foot.${side}`),
+      })),
+      ['L', 'R'].map((side) => ({
+        upper: get(`UpperArm.${side}`),
+        fore: get(`LowerArm.${side}`),
+        end: get(`Hand.${side}`),
       })),
     );
     this.aside = new Aside(
@@ -997,7 +1012,9 @@ export class Carriage extends Bone {
         : 0.5 + 0.5 * Math.cos(Math.PI * Math.min(1, (b - 0.4) / 0.5)));
     side.set(Math.cos(facing), 0, -Math.sin(facing));
     // (Off the ground is in a jump, not where the ground is drawn a little under the rules'.)
-    const jumps = MathUtils.smoothstep(above, 0.2, 0.35);
+    // (Nor on a crate: it stands there.)
+    const leaps = model.userData.airborne === true;
+    const jumps = leaps ? MathUtils.smoothstep(above, 0.2, 0.35) : 0;
     const stands = this.still > 0.12 ? share * (1 - low) * (1 - jumps) * (1 - this.fight) : 0;
     this.ease!.step(stands, span, fresh);
     const calm =
@@ -1051,6 +1068,13 @@ export class Carriage extends Bone {
     spin(neck, gaze, -tilt * 0.35, 0.03 * air, side);
     spin(head, gaze, -tilt * 0.35, 0.024 * air + 2 * sag + idle * 0.03 * Math.sin(t * 0.47), side);
     this.ease!.pose(facing + chestLag * 0.5, underfoot(x, z));
+    this.leap!.step(leaps, e[13]!, span, fresh);
+    this.leap!.pose(
+      hips,
+      facing,
+      share * (1 - this.fight),
+      this.carries.map((carry) => (carry.has ? carry.lifted : 0)),
+    );
     for (const carry of this.carries) carry.hung();
     this.swing(torso, hips, facing, tilt, span, fresh);
   }

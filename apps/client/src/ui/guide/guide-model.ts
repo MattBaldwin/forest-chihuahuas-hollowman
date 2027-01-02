@@ -295,6 +295,17 @@ export function litStep(
 }
 
 /**
+ * The kind Use is lit on, for the guide: none while it names a thing that needs a tool the player
+ * lacks (#397, playing 13): Use cannot do it, so the guide never asks for it, nor names it.
+ */
+export function litPromptKind(
+  prompt: { readonly target?: { readonly kind: string }; readonly missingTool?: string } | null,
+): string | null {
+  if (!prompt || prompt.missingTool) return null;
+  return prompt.target?.kind ?? null;
+}
+
+/**
  * The line while Use is lit on something of another kind than the step points at (#397 blind
  * review of 2ec8df25, must 5: the line said "strip the reeds" while the ring and the button were
  * about a bone at the player's feet). The line names the button shown: "Pick up the bone ×5
@@ -408,9 +419,11 @@ export function isAgain(
  * supply crate): `{target|word}` becomes the target's name, in lower case mid-sentence ("the
  * supply crate"), or `word` until one is chosen.
  */
-export function withTarget(text: string, name: string | null): string {
+export function withTarget(text: string, name: string | null, where: string | null = null): string {
+  // Where it lies follows its name when it is out of the picture (#397 follow-up 1: "Go to the
+  // supply crate behind you to search it").
   return text.replace(/\{target(?:\|([^}]*))?\}/g, (_, fallback: string | undefined) =>
-    name ? name.toLowerCase() : (fallback ?? ''),
+    name ? (where ? `${name.toLowerCase()} ${where}` : name.toLowerCase()) : (fallback ?? ''),
   );
 }
 
@@ -466,6 +479,8 @@ export interface LineAside {
   readonly hidden: boolean;
   /** A fight is on. */
   readonly fight: boolean;
+  /** The prompt to name a recruit is up, at the top (#397 follow-up, item 9). */
+  readonly naming?: boolean;
 }
 
 /**
@@ -475,7 +490,7 @@ export interface LineAside {
  * siege), every other hint comes back when the fight is over.
  */
 export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
-  if (aside.down || aside.woke || aside.hidden) return false;
+  if (aside.down || aside.woke || aside.hidden || aside.naming) return false;
   return !aside.fight || step.urgent === true || step.inFight === true;
 }
 

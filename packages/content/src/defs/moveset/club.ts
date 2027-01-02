@@ -4,6 +4,7 @@ import MovesetType from '../../types/moveset';
 export default MovesetType.define({
   id: 'moveset.club',
   damageType: 'PHYSICAL',
+  strikes: 'WOOD',
   hitRadius: 0.2,
   // Forehand, backhand, and an overhead that ends the chain (#310).
   light: {
@@ -66,6 +67,8 @@ export default MovesetType.define({
     staminaCost: 22,
     arcDegrees: 100,
     hitStaggerMs: 300,
+    // The roundhouse gives ground like the backhand: a light body flies (#486, Rattlers).
+    knockback: 0.35,
     sweep: 'RIGHT_TO_LEFT',
     motion: 'roundhouse',
   },

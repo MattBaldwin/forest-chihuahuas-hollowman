@@ -44,6 +44,7 @@ describe('pointing at a foe it leaves be (#465)', () => {
       attackersOf: () => [],
       isThreat: (_b: Brain, eid: number) => eid === 10,
       strikingAt: () => false,
+      walkable: () => true,
     } as unknown as AiView;
     expect(follow.tick(b, v)).toBeUndefined();
     expect(b.target).toBeNull();

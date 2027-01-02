@@ -8,6 +8,9 @@ import {
   BESIDE_DROP_MAX,
   CLEAR_GAP,
   STEM_MAX,
+  MOVED_STEM_MAX,
+  DOT_RADIUS,
+  UNDER_CARD_EXIT,
 } from '../src/comms/marker-form';
 
 /*
@@ -119,7 +122,7 @@ describe('the three forms (#397)', () => {
       }
     });
 
-    it(`${name}: under a card or a control: the side form, never on or under a card`, () => {
+    it(`${name}: wholly under a card or a control: the side form, never on or under a card (#397 D)`, () => {
       const { cards, controls } = hud(p);
       for (const b of [...cards, ...controls]) {
         const at = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
@@ -130,9 +133,46 @@ describe('the three forms (#397)', () => {
           expect(hit(discOf(f), c)).toBe(false);
           expect(hit(f.label, c)).toBe(false);
         }
-        // Never at the bottom centre.
         expect(Math.abs(f.disc.x - p.width / 2)).toBeGreaterThan(p.width * 0.05);
       }
+    });
+
+    it(`${name}: partly under a control, in view: the disc moved off, its stem ending on the part that shows (#397 D)`, () => {
+      const { cards, controls } = hud(p);
+      let pins = 0;
+      for (const b of controls) {
+        // The foot under the control, the top 40 px above its upper edge, in the picture.
+        const foot = { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2 };
+        const top = { x: foot.x, y: b.top - 40 };
+        const f = chooseForm(input(p, foot, { top }));
+        expect(f.kind).not.toBe('near');
+        if (f.kind !== 'pin') continue;
+        pins++;
+        for (const c of [...cards, ...controls]) {
+          expect(hit(discOf(f), c)).toBe(false);
+          expect(hit(f.label, c)).toBe(false);
+          const inside =
+            f.dot.x > c.left && f.dot.x < c.right && f.dot.y > c.top && f.dot.y < c.bottom;
+          expect(inside).toBe(false);
+        }
+        // On the thing (its top, side or foot), never past it.
+        expect(Math.abs(f.dot.x - top.x)).toBeLessThan(2);
+        expect(f.dot.y).toBeGreaterThanOrEqual(top.y - 10);
+        expect(f.dot.y).toBeLessThanOrEqual(foot.y + 10);
+        expect(Math.hypot(f.disc.x - f.dot.x, f.disc.y - f.dot.y) - 19).toBeLessThanOrEqual(
+          MOVED_STEM_MAX + 1,
+        );
+      }
+      expect(pins).toBeGreaterThan(0);
+    });
+
+    it(`${name}: a thing in view beside the buttons gets the in-view marker, not an outward arrow (#397 D, 20 sideways)`, () => {
+      const { controls } = hud(p);
+      // Just left of the lowest right-hand button, in the picture.
+      const b = controls[1]!;
+      const at = { x: b.left - 12, y: (b.top + b.bottom) / 2 };
+      const f = chooseForm(input(p, at));
+      expect(f.kind).toBe('pin');
     });
 
     it(`${name}: a side label is always whole on screen, with long names too`, () => {
@@ -229,6 +269,64 @@ describe('the three forms (#397)', () => {
         for (const part of [discOf(f), f.label])
           for (const o of [taken, first.label]) expect(hit(part, o)).toBe(false);
       }
+    });
+  }
+});
+
+describe('the dot keeps the same gap from a card as the disc (#397 blind review of 8bf8fb88, should 7)', () => {
+  it('26 sideways: a crate just left of the day card, its dot not 14 device px from the corner', () => {
+    const p = PHONES.sideways;
+    const day = hud(p).cards[1]!;
+    // The crate's top just outside the card's keep-clear box, beside its left edge.
+    for (const dy of [4, 10, 20, 40]) {
+      const top = { x: day.left - CLEAR_GAP - 4, y: day.top + dy };
+      // Its foot below the card, as the crate's stood under the trees.
+      const f = chooseForm(input(p, { x: top.x, y: day.bottom + 40 }, { top }));
+      expect(f.kind, `dy ${dy}`).not.toBe('near');
+      if (f.kind !== 'pin') continue;
+      const dot: Box = {
+        left: f.dot.x - DOT_RADIUS - CLEAR_GAP,
+        right: f.dot.x + DOT_RADIUS + CLEAR_GAP,
+        top: f.dot.y - DOT_RADIUS - CLEAR_GAP,
+        bottom: f.dot.y + DOT_RADIUS + CLEAR_GAP,
+      };
+      for (const c of hud(p).cards)
+        expect(hit(dot, c), `dy ${dy}: dot ${JSON.stringify(f.dot)}`).toBe(false);
+    }
+  });
+});
+
+describe('a thing that close to a card counts as under it (#397 follow-up 5, the supervisor: (a))', () => {
+  for (const [name, p] of Object.entries(PHONES)) {
+    const day = hud(p).cards[1]!;
+    const x = (day.left + day.right) / 2;
+    it(`${name}: the crate 4 px under the day card: no pin, the side form points at it`, () => {
+      const top = { x, y: day.bottom + 4 };
+      const f = chooseForm(input(p, { x, y: top.y + 6 }, { top, metres: 94 }));
+      expect(f.kind).toBe('side');
+      if (f.kind === 'side') expect(f.underCard).toBe(true);
+    });
+    it(`${name}: well clear of the card, a pin as before, whatever it was last frame`, () => {
+      const at = { x, y: day.bottom + 160 };
+      for (const underCard of [false, true]) {
+        const f = chooseForm(input(p, at, { metres: 94, underCard }));
+        expect(f.kind, `underCard ${underCard}`).toBe('pin');
+      }
+    });
+    it(`${name}: hysteresis: just clear comes back to a pin only if it was not under last frame`, () => {
+      // Under the left card (nothing below it). A flat thing (its top at its foot), its dot just
+      // CLEAR_GAP + 3 px clear of the card.
+      const left = hud(p).cards[0]!;
+      const x = (left.left + left.right) / 2;
+      const y = left.bottom + DOT_RADIUS + CLEAR_GAP + 3;
+      const at = { x, y };
+      const before = chooseForm(input(p, at, { top: at, metres: 94 }));
+      expect(before.kind).toBe('pin');
+      const held = chooseForm(input(p, at, { top: at, metres: 94, underCard: true }));
+      expect(held.kind).toBe('side');
+      // Past the exit margin it comes back.
+      const out = { x, y: y + UNDER_CARD_EXIT };
+      expect(chooseForm(input(p, out, { top: out, metres: 94, underCard: true })).kind).toBe('pin');
     });
   }
 });

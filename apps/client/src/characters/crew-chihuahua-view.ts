@@ -45,6 +45,25 @@ const HUNCH: Readonly<Record<string, readonly [number, number, number]>> = {
   tail: [-0.45, 0, 0],
 };
 const STRIDE = 0.31;
+/**
+ * A bite (#481), drawn on the body because the guardian has no bite clips: through the wind-up it
+ * crouches, head low; through the strike it arcs up and forward, nose first, at the shin or arm;
+ * through the recovery it hangs on and shakes its head. Shares of its size and radians.
+ */
+const BITE_CROUCH = 0.14;
+const BITE_LIFT = 0.16;
+const BITE_REACH = 0.32;
+const BITE_ARC = 0.42;
+const SHAKE = 0.38;
+const SHAKE_HZ = 9;
+/** Neck and head lowered at the crouch, raised into the bite (added to the idle face's turns). */
+const BITE_HEAD: Readonly<Record<string, readonly [number, number, number]>> = {
+  neck: [0.38, 0, 0],
+  head: [0.24, 0, 0],
+  'ear.l': [-0.55, 0, 0.2],
+  'ear.r': [-0.55, 0, -0.2],
+  tail: [-0.5, 0, 0],
+};
 const WARM = new Color('#ffb03c');
 
 /**
@@ -75,6 +94,8 @@ export class CrewChihuahuaView implements DrawnView {
   private growling: { yaw: number; left: number } | null = null;
   /** A look aside (#465, the lookout): radians from its facing (positive: left), seconds left. */
   private looking: { look: number; long: number; left: number } | null = null;
+  /** A bite under way (#481): its phases' ends, seconds since it began, and seconds so far. */
+  private biting: { windup: number; strike: number; end: number; at: number } | null = null;
 
   constructor(guardian: GuardianBody, coat: Coat = PLAIN) {
     this.size = SIZE * coat.size;
@@ -112,6 +133,13 @@ export class CrewChihuahuaView implements DrawnView {
     this.looking = { look, long: seconds, left: seconds };
   }
 
+  /** It bites (#481: its own `ATTACK_STARTED`), its phases as the combat rules time them. */
+  bite(windupMs: number, activeMs: number, recoveryMs: number): void {
+    const windup = windupMs / 1000;
+    const strike = windup + activeMs / 1000;
+    this.biting = { windup, strike, end: strike + recoveryMs / 1000, at: 0 };
+  }
+
   update(input: LocomotionInput, dt: number): void {
     const { x, z } = this.root.position;
     const heading = this.root.rotation.y + Math.PI;
@@ -138,6 +166,21 @@ export class CrewChihuahuaView implements DrawnView {
     // Low on its legs, with a shiver along its back.
     this.body.position.y = -CROUCH * this.size * held;
     this.body.rotation.z = Math.sin(this.seconds * 46) * 0.035 * held;
+    // A bite: crouch, the arc up and in, then the shake (#481).
+    const bite = this.biting;
+    if (bite) bite.at += dt;
+    if (bite && bite.at >= bite.end) this.biting = null;
+    const b = this.biting ? bitePose(this.biting) : null;
+    if (b) {
+      this.body.position.y += (b.lift - BITE_CROUCH * b.crouch) * this.size;
+      // Forward is -Z here (the body is turned to face the way the sim's yaw 0 does).
+      this.body.position.z = -BITE_REACH * b.reach * this.size;
+      this.body.rotation.x = BITE_ARC * b.arc;
+      this.body.rotation.y += SHAKE * b.shake * Math.sin(bite!.at * SHAKE_HZ * 2 * Math.PI);
+    } else {
+      this.body.position.z = 0;
+      this.body.rotation.x = 0;
+    }
     const moved = this.last ? Math.hypot(x - this.last.x, z - this.last.z) : 0;
     this.last = { x, z };
     if (input.speed > 0.2 && moved > 1e-4) {
@@ -148,7 +191,8 @@ export class CrewChihuahuaView implements DrawnView {
     }
     this.seconds += dt;
     const { blink, turns: face } = idle(this.seconds);
-    const turns = held > 0 ? hunched(face, held) : head !== 0 ? lookingAside(face, head) : face;
+    const posed = held > 0 ? hunched(face, held) : head !== 0 ? lookingAside(face, head) : face;
+    const turns = b ? withBite(posed, b.crouch - b.arc) : posed;
     this.shine.blink.value = blink;
     this.stride.follow(this.strides, { x, z, yaw, size: this.size }, undefined, turns, {
       passed: Math.min(0.1, Math.max(1e-3, dt)),
@@ -214,6 +258,48 @@ function hunched(
   for (const [name, [a, b, c]] of Object.entries(HUNCH)) {
     const [d, e, f] = face[name] ?? [0, 0, 0];
     out[name] = [d + a * held, e + b * held, f + c * held];
+  }
+  return out;
+}
+
+/**
+ * How far into each part of a bite it is, 0 to 1 (#481): `crouch` through the wind-up (in over
+ * 0.15 s at most), `reach`, `lift` and `arc` in the strike (the arc nose up, then down onto the
+ * limb), `shake` through the recovery while it hangs on, easing out at the end.
+ */
+export function bitePose(b: { windup: number; strike: number; end: number; at: number }): {
+  crouch: number;
+  reach: number;
+  lift: number;
+  arc: number;
+  shake: number;
+} {
+  const t = b.at;
+  const crouchIn = Math.min(0.15, b.windup);
+  if (t < b.windup) {
+    const c = crouchIn > 0 ? Math.min(1, t / crouchIn) : 1;
+    return { crouch: c, reach: 0, lift: 0, arc: 0, shake: 0 };
+  }
+  if (t < b.strike) {
+    const s = (t - b.windup) / Math.max(1e-3, b.strike - b.windup);
+    const up = Math.sin(Math.PI * s);
+    return { crouch: 1 - s, reach: s, lift: BITE_LIFT * up, arc: up - 0.3 * s, shake: 0 };
+  }
+  const r = (t - b.strike) / Math.max(1e-3, b.end - b.strike);
+  // Hangs on and shakes for the first part, then lets go and settles back.
+  const on = r < 0.6 ? 1 : 1 - (r - 0.6) / 0.4;
+  return { crouch: 0, reach: on, lift: 0, arc: -0.3 * on, shake: r < 0.6 ? 1 : on };
+}
+
+/** The idle face's turns with the bite's head set: `amount` lowers (positive) or raises it. */
+function withBite(
+  face: Record<string, readonly [number, number, number]>,
+  amount: number,
+): Record<string, readonly [number, number, number]> {
+  const out: Record<string, readonly [number, number, number]> = { ...face };
+  for (const [name, [a, b, c]] of Object.entries(BITE_HEAD)) {
+    const [d, e, f] = face[name] ?? [0, 0, 0];
+    out[name] = [d + a * amount, e + b * Math.abs(amount), f + c * Math.abs(amount)];
   }
   return out;
 }

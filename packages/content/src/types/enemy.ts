@@ -20,7 +20,8 @@ import { ItemStat } from './item';
  *
  * - `NONE`: light changes nothing.
  * - `AVOID`: never steps where the level reaches `threshold`, and backs out of light it is caught
- *   in. The campfire rule is this response against the fire's light.
+ *   in. The campfire rule is this response against the fire's light. With `beams`, a beam is no
+ *   such light to it: it flinches aside from one and comes on.
  * - `STUNNED_BY`: light at or over `threshold` stuns it for `stunMs`, then it cannot be stunned
  *   again for `cooldownMs`.
  * - `VULNERABLE_ONLY_IN`: blows do no damage unless the level reaches `threshold`.
@@ -32,7 +33,21 @@ const Threshold = z.number().min(0).max(1);
 
 export const LightResponse = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('NONE') }),
-  z.object({ kind: z.literal('AVOID'), threshold: Threshold.default(0.25) }),
+  z.object({
+    kind: z.literal('AVOID'),
+    threshold: Threshold.default(0.25),
+    /**
+     * With this (#486), it keeps out of all-round light only (a fire, a torch, a lantern), not out
+     * of a beam: a beam on it at `threshold` makes it flinch aside, out of the beam's way, for
+     * `flinchMs`, at most once per `againMs`; then it comes on. A pack splits round the beam.
+     */
+    beams: z
+      .object({
+        flinchMs: z.number().int().min(50).max(5000),
+        againMs: z.number().int().min(0).max(60_000).default(4000),
+      })
+      .optional(),
+  }),
   z.object({
     kind: z.literal('STUNNED_BY'),
     threshold: Threshold.default(0.5),
@@ -117,6 +132,19 @@ export const EnemyAi = z.object({
   patrolRadius: z.number().min(0).max(100).default(10),
   /** Gives up a chase and goes home past this distance from home. */
   leashRadius: z.number().positive().max(300).default(45),
+  /**
+   * The step out of the light (#482). Laying siege to a camp fire it fears, the moment a foe steps
+   * out of the fire's light within this many metres of it, it runs at them, at once, whatever it
+   * was doing: every one of them near does, from wherever each stands. 0: it notices them as it
+   * would anyone. Agent's choice for the balance pass.
+   */
+  rushOutOfLight: z.number().min(0).max(60).default(0),
+  /**
+   * The first blow of the first rush at a player stepping out of the light (#482): `HEAVY` opens
+   * with its heavy attack (full wind-up, so a dodge or block still answers it); `ANY` as always.
+   * Others beside it, and its blows after, as always.
+   */
+  rushBlow: z.enum(['ANY', 'HEAVY']).default('ANY'),
   /** Flees once its health falls to this share of its maximum (0: never). */
   fleeBelowHealth: z.number().min(0).max(1).default(0),
   /**
@@ -229,6 +257,23 @@ const EnemyType = defineContentType(
      * later (#310), ms. 0: it runs again at once.
      */
     runUpMs: z.number().int().min(0).max(3000).default(0),
+    /** What it sounds like (#482). */
+    sounds: z
+      .object({
+        /** Screamed as it starts to rush someone (`RUSH_STARTED`). Absent: it rushes silently. */
+        rush: ref('sound').optional(),
+        /**
+         * One that answers another of its pack (`RUSH_STARTED.answer`) screams this much lower in
+         * level, and no longer than so many seconds (#492).
+         */
+        rushAnswer: z
+          .object({
+            gainDb: z.number().min(-24).max(0).default(-5),
+            seconds: z.number().min(0.3).max(2).default(1.1),
+          })
+          .prefault({}),
+      })
+      .prefault({}),
     /** Tier for kill XP (#43; 1 = easiest). */
     xpTier: z.number().int().min(1).max(10),
     /** How violence shows on it (#40); the fallback profile if absent. */

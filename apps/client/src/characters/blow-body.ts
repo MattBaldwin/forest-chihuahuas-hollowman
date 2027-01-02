@@ -1032,7 +1032,9 @@ export class BlowBody {
     }
     // Whom it is at moves meanwhile: the aim goes after them, a stick's the closer the sooner it lands (or
     // the picture it lands in has all that is left to do).
-    const closer = this.isBare ? 0 : (2 * dt) / (left + dt);
+    // (Landing in a picture that stands still, `dt` 0, it was 0 / 0: the whole body went NaN, and who leant
+    // back from it with it, for good.)
+    const closer = this.isBare ? 0 : left > 0 ? (2 * dt) / (left + dt) : 2;
     const after = this.fresh ? 1 : 1 - Math.exp(-30 * dt - closer);
     this.fresh = false;
     for (let i = 0; i < N; i++) led[i]! += (lands[i]! - row!.lands[i]! - led[i]!) * after;

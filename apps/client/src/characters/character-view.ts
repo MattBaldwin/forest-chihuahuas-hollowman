@@ -98,6 +98,13 @@ import { CHARACTER_ORDER, type Footprint } from '../engine/contact-shadows';
 const DEPTH_ONLY = new MeshBasicMaterial({ colorWrite: false, transparent: true });
 /** Before the character's surfaces (0) and after ground decals (-2) in the see-through pass. */
 export const DEPTH_TWIN_ORDER = -1;
+/**
+ * A fallen body's twins instead (#397 blind review 1): solid, so they draw in the solid pass after
+ * the ground (0) and before what lies on it (`CONTACT_SHADOW_ORDER`, the downed and gather rings),
+ * which then never show where the faded body covers them.
+ */
+const DEPTH_ONLY_ON_GROUND = new MeshBasicMaterial({ colorWrite: false });
+export const GROUND_DEPTH_TWIN_ORDER = 1;
 
 /**
  * Clips for a rig, resolved once per loaded GLB and shared by every character
@@ -1154,48 +1161,93 @@ export class CharacterView {
     return this.opacityNow;
   }
 
-  /** Depth-only twins of the opaque skinned parts, made the first time the character fades. */
-  private depthTwins: SkinnedMesh[] | null = null;
+  /**
+   * Depth-only twins of the opaque parts, by part, made the first time the character fades. Every
+   * part has one, shown or not, so a part an appearance shows later (another hair style) is never
+   * drawn without one (#397 gate).
+   */
+  private depthTwins: Map<Mesh, Mesh> | null = null;
+
+  /** Whether the twins are drawn: while the character fades. */
+  private twinsOn = false;
+
+  /** Whether the twins hide what lies on the ground under the body (a fallen body, #397). */
+  private groundDepth = false;
+
+  /**
+   * A body lying on the ground, faded: its depth twins are drawn before the rings and shadows on
+   * the ground, so those never shine through it (#397 blind review 1). Standing bodies faded for
+   * the camera keep their see-through-pass twins, so what is behind them still shows.
+   */
+  setGroundDepth(on: boolean): void {
+    if (on === this.groundDepth) return;
+    this.groundDepth = on;
+    for (const twin of this.depthTwins?.values() ?? []) this.styleTwin(twin);
+  }
+
+  private styleTwin(twin: Mesh): void {
+    twin.material = this.groundDepth ? DEPTH_ONLY_ON_GROUND : DEPTH_ONLY;
+    twin.renderOrder = this.groundDepth ? GROUND_DEPTH_TWIN_ORDER : DEPTH_TWIN_ORDER;
+  }
 
   private showDepthTwins(on: boolean): void {
-    if (!this.depthTwins) {
-      if (!on) return;
-      const sources: SkinnedMesh[] = [];
-      this.model.traverse((node) => {
-        const mesh = node as SkinnedMesh;
-        if (!mesh.isSkinnedMesh || !mesh.visible || node.userData.fchDepthTwin === true) return;
-        const list = mesh.material as Material | Material[];
-        // See-through layers (brows, stubble) never hide what is under them.
-        if ((Array.isArray(list) ? list : [list]).some((m) => m.transparent)) return;
-        sources.push(mesh);
-      });
-      this.depthTwins = sources.map((mesh) => {
-        const twin = new SkinnedMesh(mesh.geometry, DEPTH_ONLY);
-        twin.userData.fchDepthTwin = true;
-        twin.name = `${mesh.name}_depth`;
-        twin.bindMode = mesh.bindMode;
-        twin.bind(mesh.skeleton, mesh.bindMatrix);
-        twin.position.copy(mesh.position);
-        twin.quaternion.copy(mesh.quaternion);
-        twin.scale.copy(mesh.scale);
-        twin.frustumCulled = mesh.frustumCulled;
-        twin.boundingSphere = mesh.boundingSphere;
-        twin.castShadow = false;
-        twin.receiveShadow = false;
-        twin.renderOrder = DEPTH_TWIN_ORDER;
-        // A body may pick its level of detail just before it is drawn, in the geometry both share.
-        // Without that the twin has whatever the last body left, and tears holes in this one (#372).
-        twin.onBeforeRender = mesh.onBeforeRender.bind(mesh);
-        mesh.parent?.add(twin);
-        return twin;
-      });
-    }
-    for (const twin of this.depthTwins) twin.visible = on;
+    this.twinsOn = on;
+    if (on || this.depthTwins) this.syncDepthTwins();
+  }
+
+  /**
+   * Give each opaque part a twin (the skinned body and the rigid parts riding its bones: the hair
+   * on the head mount showed the ring through a faded head, #397 gate on 1f5dc754), and draw each
+   * twin while the character fades and its part is shown. See-through layers (brows, stubble) never
+   * hide what is under them; a material is judged by its own look, not by the fade.
+   */
+  private syncDepthTwins(): void {
+    const twins = (this.depthTwins ??= new Map());
+    const missing: Mesh[] = [];
+    this.model.traverse((node) => {
+      const mesh = node as Mesh;
+      if (!mesh.isMesh || node.userData.fchDepthTwin === true || twins.has(mesh)) return;
+      const list = mesh.material as Material | Material[];
+      const clear = (m: Material) =>
+        ((m.userData.fchTransparent as boolean | undefined) ?? m.transparent) === true;
+      if ((Array.isArray(list) ? list : [list]).some(clear)) return;
+      missing.push(mesh);
+    });
+    for (const mesh of missing) twins.set(mesh, this.makeDepthTwin(mesh));
+    for (const [part, twin] of twins) twin.visible = this.twinsOn && part.visible;
+  }
+
+  private makeDepthTwin(mesh: Mesh): Mesh {
+    let twin: Mesh;
+    if ((mesh as SkinnedMesh).isSkinnedMesh) {
+      const skinned = mesh as SkinnedMesh;
+      const s = new SkinnedMesh(skinned.geometry, DEPTH_ONLY);
+      s.bindMode = skinned.bindMode;
+      s.bind(skinned.skeleton, skinned.bindMatrix);
+      s.boundingSphere = skinned.boundingSphere;
+      twin = s;
+    } else twin = new Mesh(mesh.geometry, DEPTH_ONLY);
+    twin.userData.fchDepthTwin = true;
+    twin.name = `${mesh.name}_depth`;
+    twin.position.copy(mesh.position);
+    twin.quaternion.copy(mesh.quaternion);
+    twin.scale.copy(mesh.scale);
+    twin.frustumCulled = mesh.frustumCulled;
+    twin.castShadow = false;
+    twin.receiveShadow = false;
+    this.styleTwin(twin);
+    // A body may pick its level of detail just before it is drawn, in the geometry both share.
+    // Without that the twin has whatever the last body left, and tears holes in this one (#372).
+    twin.onBeforeRender = mesh.onBeforeRender.bind(mesh);
+    mesh.parent?.add(twin);
+    return twin;
   }
 
   /** Show a player's appearance (colours, face, modular parts, height and build). */
   setAppearance(appearance: Appearance): void {
     const s = applyAppearance(this.model, appearance, this.rig.appearance);
+    // Another style shown: its part gets a twin, and a hidden one's twin hides nothing.
+    if (this.depthTwins) this.syncDepthTwins();
     this.model.scale.set(this.rig.scale * s.x, this.rig.scale * s.y, this.rig.scale * s.z);
     // A taller body takes longer strides: its gaits play slower for the same speed (#231).
     this.strideScale = s.z;
@@ -1253,6 +1305,7 @@ export class CharacterView {
     this.drawnMode = input.mode;
     if (airborne && !this.wasAirborne) this.actions.jump.reset().play();
     this.wasAirborne = airborne;
+    this.model.userData.airborne = airborne; // for the look trial's own way to jump
     blendWeightsInto(
       this.weights,
       targetWeightsInto(

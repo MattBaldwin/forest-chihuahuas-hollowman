@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ThirdPersonCamera } from '../src/camera/third-person-camera';
-import { NEAR_M, STEM_MAX } from '../src/comms/marker-form';
+import { MOVED_STEM_MAX, NEAR_M, STEM_MAX } from '../src/comms/marker-form';
 import { PingMarkerLayer, type MarkerEntry, type ScreenBox } from '../src/comms/ping-markers';
 import { placeButtons, stickHome, TOUCH_LAYOUTS } from '../src/input/touch/touch-layout';
 import { drawnMarkers, overlaps } from './fixtures/drawn-markers';
@@ -12,7 +12,8 @@ import { FakeDocument, FakeElement } from './fixtures/fake-marker-dom';
  * touch layout of an iPhone 13, both ways up, for a guide marker and for a downed teammate, over
  * every bearing and a range of distances:
  * - pin (thing in the free picture, farther than 3 m): disc, a stem of at most 48 px, label; all
- *   inside the safe area and clear of every card and control;
+ *   inside the safe area and clear of every card and control. A thing in the picture but under
+ *   a control or card (#397 review D): the same, its disc moved off, a stem of at most 96 px;
  * - side (anything else farther): at the free picture's left or right side, the label always
  *   shown and whole, the disc and label clear of every card and control, the arrow outward;
  * - near (3 m or less, in the picture): no disc.
@@ -150,6 +151,10 @@ function sweep(p: (typeof PHONES)[number], make: (x: number, z: number) => Marke
       seen[form]++;
       if (form === 'near') {
         if (d > NEAR_M + 0.5) wrong.push(`${where}: near at ${d} m`);
+        // The same mark both ways up (#397 review): the ground ring, under the controls too;
+        // the outline only where the player's own figure hides it (ahead of them).
+        const off = Math.min(k, 48 - k) * (360 / 48);
+        if (el.dataset.ground === 'outline' && off >= 60) wrong.push(`${where}: outline`);
         continue;
       }
       const [m] = drawnMarkers(root, { w: LABEL_W, h: LABEL_H });
@@ -181,7 +186,8 @@ function sweep(p: (typeof PHONES)[number], make: (x: number, z: number) => Marke
             m.dot!.y - (m.disc.top + m.disc.bottom) / 2,
           ) -
           (m.disc.right - m.disc.left) / 2;
-        if (stem > STEM_MAX + 1) wrong.push(`${where}: stem ${Math.round(stem)} px`);
+        const most = el.dataset.moved === 'true' ? MOVED_STEM_MAX : STEM_MAX;
+        if (stem > most + 1) wrong.push(`${where}: stem ${Math.round(stem)} px`);
       } else {
         const cx = (m.disc.left + m.disc.right) / 2;
         const right = cx > p.width / 2;

@@ -31,6 +31,9 @@ export interface Mound {
   /** Whether any of it is this near a spot (m). */
   near(x: number, z: number, reach: number): boolean;
 }
+/** How high a tent's roof is (m), `a` and `b` from its middle: down from a ridge along its longer side. */
+export const roofOf = (w: number, h: number, d: number) => (a: number, b: number) =>
+  h * (1 - (1 - EAVES) * Math.min(1, w < d ? a / w : b / d));
 /** `at` stands at height `y`; `hold` is half its width, its height, half its depth. */
 export function moundOf(
   at: { x: number; z: number; yaw: number; size: number },
@@ -39,14 +42,13 @@ export function moundOf(
 ): Mound {
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
   const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const roof = roofOf(w, h, d);
   const top = (px: number, pz: number, none: number) => {
     const [x, z] = [px - at.x, pz - at.z];
     const [a, b] = [Math.abs(x * cos - z * sin), Math.abs(x * sin + z * cos)];
     const off = Math.hypot(Math.max(0, a - w), Math.max(0, b - d));
     if (off >= SKIRT) return none;
-    // Down from a ridge along its longer side.
-    const down = Math.min(1, w < d ? a / w : b / d);
-    const top = y + h * (1 - (1 - EAVES) * down);
+    const top = y + roof(a, b);
     const t = 1 - off / SKIRT;
     return Math.max(none, y + (top - y) * t * t * (3 - 2 * t));
   };

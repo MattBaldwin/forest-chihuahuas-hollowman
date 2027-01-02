@@ -233,7 +233,7 @@ export interface Observation {
    * creature never appears or disappears where a screen could show it, however dim). Someone down
    * still sees theirs.
    */
-  pointObserved(p: Vec3, range?: number): boolean;
+  pointObserved(p: Sighted, range?: number): boolean;
   /**
    * The same for a fighter already there, by its whole hit capsule: half behind a trunk it still
    * shows, so it may not disappear yet (#400).
@@ -242,9 +242,10 @@ export interface Observation {
   /**
    * Whether player `viewer` could see fighter `eid` now, by its hit capsule, by the same rule as
    * any observable (#465: what a crew member growls at is what its owner cannot see). Asked on
-   * demand: `eid` need not be watched. Someone down still sees. False if either is gone.
+   * demand: `eid` need not be watched. Someone down still sees. False if either is gone. With
+   * `halfAngle`, only within that many degrees either side of their look (#505: in the picture).
    */
-  sees(viewer: number, eid: number): boolean;
+  sees(viewer: number, eid: number, halfAngle?: number): boolean;
   readonly counters: ObservationCounters;
 }
 
@@ -313,11 +314,13 @@ export function createObservation(deps: ObservationDeps): Observation {
 
   return {
     counters,
-    sees(viewer, eid) {
+    sees(viewer, eid, halfAngle) {
       const v = viewerOf(viewer);
       const at = body(eid);
       if (!v || !at) return false;
-      return observes(v, at, config.maxRange, config, clear, deps.lightAt);
+      const cone =
+        halfAngle === undefined ? config : { ...config, viewHalfAngleDegrees: halfAngle };
+      return observes(v, at, config.maxRange, cone, clear, deps.lightAt);
     },
     watch(eid, o) {
       if (!hasComponent(world, eid, O)) addComponent(world, eid, O);

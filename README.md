@@ -217,7 +217,8 @@ after a while.
 
 Every blow the sim lands is shown from its events: sparks off a block or parry, a short spray of
 dark droplets off the struck side (with a few small marks where they land) on a hit, a severed part on a creature's killing blow (by its gore profile), a
-pool under a graphic death, and a short hit-stop and camera shake scaled by the damage. A
+pool under a graphic death, and a short hit-stop and camera shake scaled by the damage. Each blow is heard
+as what strikes on what is struck, by how hard; music and the forest give way to it for a moment. A
 player's blood, dismemberment and downed treatment follow the gore policy of their age band:
 **teen characters are never shown with graphic gore** (light spatter at most, and a fade when
 downed). Enemies are drawn as a hollowed stand-in until they have their own models.

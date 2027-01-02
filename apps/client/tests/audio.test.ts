@@ -1,9 +1,9 @@
 import { receiveEnemyEvents, resetEnemyState } from '../src/state/enemy-store';
 import { MusicCueType, SoundType, type SoundDef } from '@fch/content';
-import type { EntityState } from '@fch/protocol';
+import type { EntityState, SimEvent } from '@fch/protocol';
 import type { ClientGameState } from '../src/state/game-store';
 import { PerspectiveCamera, Vector3 } from 'three';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createStore, type StoreApi } from 'zustand/vanilla';
 import { gameContent } from '../src/content';
 import {
@@ -13,7 +13,7 @@ import {
   setVolume,
   volumeStore,
 } from '../src/audio/audio-settings';
-import { AudioEngine } from '../src/audio/engine';
+import { AudioEngine, guardCurve } from '../src/audio/engine';
 import { GameAudio } from '../src/audio/game-audio';
 import {
   clearingCrossing,
@@ -31,11 +31,13 @@ import {
   musicStateFor,
 } from '../src/audio/music';
 import { installAudioUnlock, UNLOCK_EVENTS } from '../src/audio/unlock';
+import { ECHO } from '../src/audio/rush-screams';
+import { playCue } from '../src/audio/cues';
 import { pickVariation } from '../src/audio/variation';
 import { LoopVoice, playOneShot } from '../src/audio/voices';
 import { INITIAL_GAME_STATE } from '../src/state/game-store';
 import { zones } from '../src/world';
-import type { FakeFilter, FakeGain, FakePanner } from './fixtures/fake-audio';
+import type { FakeFilter, FakeGain, FakePanner, FakeSource } from './fixtures/fake-audio';
 import { FakeAudioContext, FakeNode, FakeParam, fetchUrlBytes, flush } from './fixtures/fake-audio';
 
 /** A seeded stand-in for Math.random (mulberry32). */
@@ -88,11 +90,86 @@ describe('volume settings (#75)', () => {
     setVolume('MASTER', 0);
     expect(engine.busGain('MASTER')).toBe(0);
     // Every bus feeds master, which feeds the speakers.
-    const master = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
-    expect(master.connections[0]).toBe(ctx.destination);
-    for (const bus of ['MUSIC', 'SFX', 'AMBIENCE', 'VOCAL', 'UI'] as const) {
-      expect((engine.bus(bus) as unknown as FakeGain).connections[0]).toBe(master);
+    const next = (n: unknown) => (n as FakeNode).connections[0] as FakeGain;
+    const master = next(engine.bus('SFX'));
+    // (Through the guard against clipping, #487: down into its curve's range, and the curve.)
+    expect(next(next(next(master)))).toBe(ctx.destination);
+    for (const bus of ['VOCAL', 'UI'] as const) expect(next(engine.bus(bus))).toBe(master);
+    // Music and ambience through what gives way to a blow.
+    expect(next(engine.bus('MUSIC'))).toBe(next(engine.bus('AMBIENCE')));
+    expect(next(next(engine.bus('MUSIC')))).toBe(master);
+  });
+
+  it('leaves the mix as it is up to 0.8, and never lets it past full scale (#487)', () => {
+    const curve = guardCurve();
+    const span = 8;
+    const out = (x: number) => curve[Math.round(((x / span + 1) / 2) * (curve.length - 1))]!;
+    for (const x of [-0.75, -0.25, 0, 0.5, 0.75]) expect(out(x)).toBeCloseTo(x, 3);
+    for (let i = 1; i < curve.length; i++) expect(curve[i]!).toBeGreaterThanOrEqual(curve[i - 1]!);
+    // Three of the hardest blows in one picture, at full volume.
+    expect(out(3 * 0.85 * 10 ** (7 / 20))).toBeLessThan(1);
+  });
+
+  it('music and ambience give way to a blow at once, and are back in less than half a second (#487)', () => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    const way = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
+    engine.duck(0.5, 0.45);
+    expect(way.gain.value).toBe(0.5);
+    expect(way.gain.ramp).toEqual([1, 0.45]);
+    // A softer one meanwhile does not bring them back.
+    engine.duck(0.9, 0.45);
+    expect(way.gain.value).toBe(0.5);
+  });
+});
+
+describe('a sound from nowhere (#310)', () => {
+  const bad = [Number.NaN, Infinity, -Infinity];
+  it.each(bad)('a mix of %d leaves it as it was', (to) => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    const way = (engine.bus('MUSIC') as unknown as FakeGain).connections[0] as FakeGain;
+    engine.duck(to, 0.45);
+    engine.duck(0.5, to);
+    engine.hush(to, 1);
+    engine.hush(0.5, to);
+    expect(way.gain.value).toBe(1);
+    expect(way.gain.ramp).toBeNull();
+  });
+  it.each(bad)('the listener does not go to %d', (x) => {
+    const ctx = new FakeAudioContext();
+    const engine = engineWith(ctx);
+    engine.setListener(1, 2, 3, 0, 0, -1, 0, 1, 0);
+    for (let i = 0; i < 9; i++) {
+      const at = [7, 7, 7, 0, 0, -1, 0, 1, 0];
+      at[i] = x;
+      engine.setListener(...(at as Parameters<typeof engine.setListener>));
     }
+    expect(ctx.listener.positionX.value).toBe(1);
+  });
+  it('one-shots and loops leave it out', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const def = gameContent()
+      .all(SoundType)
+      .find((s) => s.spatial)!;
+    for (const x of bad)
+      for (const at of [{ x }, { y: x }, { z: x }, { gain: x }, { cutoff: x }])
+        await playOneShot(engine, def, at);
+    expect(ctx.sources).toHaveLength(0);
+    const loop = new LoopVoice(engine, def);
+    loop.target = 1;
+    loop.setPosition(1, 2, 3);
+    loop.update(0.1);
+    await flush();
+    for (const x of bad) {
+      loop.setPosition(x, 0, 0);
+      loop.setOcclusion(x, 1);
+      loop.target = x === -Infinity ? 1 : x;
+      loop.update(0.1);
+    }
+    expect(loop.playing).toBe(true);
   });
 });
 
@@ -379,6 +456,27 @@ describe('voices (#75)', () => {
     expect(rate).toBeGreaterThanOrEqual(low.rate! * (1 - low.pitchJitter));
     expect(rate).toBeLessThanOrEqual(low.rate! * (1 + low.pitchJitter));
   });
+
+  it('plays each take of a blow a little higher or lower, louder or softer, never twice running (#487)', async () => {
+    const ctx = new FakeAudioContext();
+    ctx.setState('running');
+    const engine = engineWith(ctx);
+    const blow = sound('sound.blow-stick-body-light');
+    const random = seeded(9);
+    const gains: number[] = [];
+    for (let i = 0; i < 40; i++) {
+      await playOneShot(engine, blow, { random });
+      const source = ctx.sources.at(-1)!;
+      expect(source.playbackRate.value).toBeGreaterThanOrEqual(0.97);
+      expect(source.playbackRate.value).toBeLessThanOrEqual(1.03);
+      gains.push(20 * Math.log10((source.connections[0] as FakeGain).gain.value) - blow.gainDb);
+    }
+    for (const db of gains) expect(Math.abs(db)).toBeLessThanOrEqual(1);
+    expect(Math.max(...gains) - Math.min(...gains)).toBeGreaterThan(1);
+    const takes = ctx.sources.map((s) => s.buffer);
+    for (let i = 1; i < takes.length; i++) expect(takes[i]).not.toBe(takes[i - 1]);
+    expect(new Set(takes).size).toBe(4);
+  });
 });
 
 describe('game audio bridge (#75)', () => {
@@ -399,8 +497,16 @@ describe('game audio bridge (#75)', () => {
     audio.update(step);
   };
 
+  let shown = true;
   beforeEach(() => {
+    shown = true;
     ctx = new FakeAudioContext();
+    // (The screams as long as they are in `tools/audio-library`.)
+    const takes = { a: 2.13, b: 2.75, c: 3.25, d: 3.75, e: 4.35, f: 4.55 } as Record<
+      string,
+      number
+    >;
+    ctx.lasts = (url) => takes[/rush-scream-(\w)/.exec(url)?.[1] ?? ''] ?? 30.02;
     ctx.setState('running');
     engine = engineWith(ctx);
     store = createStore<ClientGameState>()(() => ({
@@ -433,9 +539,54 @@ describe('game audio bridge (#75)', () => {
       store,
       fireRadius: 9,
       random: seeded(11),
+      shown: () => shown,
     });
   });
+
+  it('has every sound of a fight at hand, and the forest gives way to a blow (#487)', async () => {
+    // Not before the game is on the screen: nobody waits for them. A blow sounds like one meanwhile.
+    shown = false;
+    await run(0.5);
+    const blows = () => ctx.decoded.filter((u) => /-(light|chain|heavy|kill)-/.test(u));
+    expect(blows()).toEqual([]);
+    playCue('sound.blow-stick-body-light', 4000, 2, 0);
+    await flush();
+    expect(ctx.sources.at(-1)!.buffer).toMatchObject({ url: expect.stringContaining('blow-body') });
+    shown = true;
+    audio.update(1 / 30);
+    await flush();
+    for (let i = 0; i < 40; i++) await flush();
+    for (const strength of ['light', 'chain', 'heavy', 'kill'])
+      expect(ctx.decoded.filter((u) => u.includes(`stick-body-${strength}-`))).toHaveLength(4);
+    expect(ctx.decoded.some((u) => u.includes('body-falls'))).toBe(true);
+    const way = (engine.bus('AMBIENCE') as unknown as FakeGain).connections[0] as FakeGain;
+    const before = way.gain.value;
+    playCue('sound.weapon-whoosh', 0, 2, 0);
+    expect(way.gain.value).toBe(before);
+    // Close by all the way down; ten times as far, a tenth of it.
+    const { x, y, z } = camera.position;
+    playCue('sound.blow-stick-body-light', x + 40, y, z);
+    expect(way.gain.value).toBeCloseTo(0.95, 5);
+    playCue('sound.blow-stick-body-light', x + 2, y, z);
+    expect(way.gain.value).toBe(0.5);
+    await flush();
+  });
   afterEach(() => audio.dispose());
+
+  it('no cue ends the picture that asked for it, and it is told of once (#310)', async () => {
+    await run(0.5);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    playCue('sound.blow-stick-body-light', Number.NaN, 2, 0);
+    expect(warn).not.toHaveBeenCalled();
+    vi.spyOn(engine, 'duck').mockImplementation(() => {
+      throw new TypeError('no');
+    });
+    for (let i = 0; i < 3; i++)
+      expect(() => playCue('sound.blow-stick-body-light', 0, 2, 0)).not.toThrow();
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+    await flush();
+  });
 
   it('plays the zone and phase beds, crossfading into night', async () => {
     await run(0.1);
@@ -530,6 +681,207 @@ describe('game audio bridge (#75)', () => {
     const loaded = ctx.decoded.slice(decoded);
     expect(loaded.some((u) => u.includes('chihuahua-bark'))).toBe(true);
     expect(loaded.some((u) => u.includes('chihuahua-growl'))).toBe(true);
+  });
+
+  describe('the scream of one that starts to run at someone (#492)', () => {
+    const rush = (entityId: number, answer = false, x = 0, z = -20): SimEvent => ({
+      type: 'RUSH_STARTED',
+      tick: 3,
+      entityId,
+      enemyId: 'enemy.hollowed',
+      position: { x, z },
+      answer,
+      targetId: 1,
+    });
+    const say = async (...recentEvents: SimEvent[]) => {
+      store.setState({ recentEvents });
+      await flush();
+    };
+    const stands = (id: number, x: number, z: number) =>
+      store.setState({
+        entities: {
+          ...store.getState().entities,
+          [id]: { kind: 'ENEMY', transform: { x, y: 0, z, yaw: 0 } },
+        },
+      });
+    const screams = () =>
+      ctx.sources.filter((s) =>
+        (s.buffer as unknown as { url: string }).url.includes('rush-scream'),
+      );
+    const level = (s: FakeSource) => (s.connections[0] as FakeGain).gain;
+    const panner = (s: FakeSource) =>
+      ((s.connections[0] as FakeGain).connections[0] as FakeFilter).connections[0] as FakePanner;
+
+    beforeEach(async () => {
+      await run(0.1);
+      for (let i = 0; i < 20; i++) await flush();
+      for (const id of [7, 8, 9, 10]) stands(id, id - 8, -20);
+      audio.update(1 / 30);
+    });
+
+    it('is at hand once the game is shown, and starts with the event, at the creature', async () => {
+      expect(ctx.decoded.filter((u) => u.includes('rush-scream'))).toHaveLength(6);
+      await say(rush(7));
+      expect(screams()).toHaveLength(1);
+      const [scream] = screams();
+      expect(scream!.started).toEqual([0, 0]);
+      expect(panner(scream!).positionZ.value).toBe(-20);
+      // It comes along with its creature, and is louder for it.
+      stands(7, -1, -8);
+      audio.update(1 / 30);
+      expect(panner(scream!).positionZ.value).toBe(-8);
+      expect(engine.bus('VOCAL')).toBe(panner(scream!).connections[0]);
+    });
+
+    it('never plays a take twice running, and gives each creature a pitch of its own', async () => {
+      const rates: Record<number, number[]> = { 7: [], 8: [] };
+      for (let i = 0; i < 40; i++) {
+        const id = 7 + (i % 2);
+        await say({ ...rush(id, false, 0, -4), tick: 10 + i } as SimEvent);
+        const scream = screams().at(-1)!;
+        rates[id]!.push(scream.playbackRate.value);
+        scream.end();
+      }
+      const takes = screams().map((s) => s.buffer);
+      expect(takes).toHaveLength(40);
+      for (let i = 1; i < 40; i++) expect(takes[i]).not.toBe(takes[i - 1]);
+      expect(new Set(takes).size).toBe(6);
+      for (const own of Object.values(rates))
+        expect(Math.max(...own) - Math.min(...own)).toBeLessThan(0.035);
+      const mean = (r: number[]) => r.reduce((a, b) => a + b) / r.length;
+      expect(Math.abs(mean(rates[7]!) - mean(rates[8]!))).toBeGreaterThan(0.02);
+    });
+
+    it('is softer and shorter from one that answers, and never from more than three', async () => {
+      await say(rush(7));
+      await say(rush(8, true), rush(9, true), rush(10, true));
+      expect(screams()).toHaveLength(3);
+      const [lead, answer] = screams();
+      const loud = (s: FakeSource) => level(s).ramp?.[0] ?? level(s).value;
+      expect(loud(answer!) / loud(lead!)).toBeCloseTo(10 ** (-5 / 20), 1);
+      const left = (s: FakeSource) => s.buffer!.duration - ECHO - s.started![1]!;
+      expect(left(answer!)).toBeLessThan(1.3);
+      expect(left(lead!)).toBeGreaterThan(3);
+      // One that leads is always heard: the oldest makes room.
+      await say(rush(10));
+      expect(screams()).toHaveLength(4);
+      expect(lead!.stopped).toBe(true);
+      expect(answer!.stopped).toBe(false);
+    });
+
+    /** Runs at who listens from `z`, strikes, and lands the blow; each scream's cut against that, s. */
+    const runs = async (z: number, rate: number) => {
+      const dt = 1 / rate;
+      stands(7, 0, z);
+      const before = screams().length;
+      await say(rush(7, false, 0, z));
+      const scream = screams()[before]!;
+      let at = scream.started![1]!;
+      let cut = -1;
+      const arrives = (Math.abs(z) - 1.3) / 5.6 + 0.2;
+      const lands = arrives + 0.6;
+      for (let t = 0, struck = false; t < lands; t += dt) {
+        if (t > arrives && !struck) {
+          struck = true;
+          await say({
+            type: 'ATTACK_STARTED',
+            tick: 9,
+            entityId: 7,
+            attack: 'HEAVY',
+            windupMs: 600,
+            activeMs: 100,
+            recoveryMs: 300,
+          } as SimEvent);
+        }
+        stands(7, 0, -Math.max(1.3, Math.abs(z) - 5.6 * Math.max(0, t - 0.2)));
+        audio.update(dt);
+        at += dt * scream.playbackRate.value;
+        if (cut < 0 && at >= scream.buffer!.duration - ECHO) cut = t + dt;
+      }
+      expect(scream.stopped).toBe(false);
+      await say({ type: 'ENTITY_DAMAGED', tick: 12, entityId: 1, sourceId: 7, amount: 4 });
+      expect(scream.stopped).toBe(true);
+      scream.end();
+      return lands - (cut < 0 ? lands : cut);
+    };
+
+    it.each([60, 30, 20, 10])(
+      'is cut off as the blow lands, however long the run: %i a second',
+      async (rate) => {
+        for (const z of [-4, -7, -10, -14, -18, -21, -25])
+          for (let n = 0; n < 3; n++) {
+            const early = await runs(z, rate);
+            expect(early, `from ${-z} m`).toBeLessThan(0.35);
+          }
+      },
+    );
+
+    it('comes into its recording without a click when the run is short', async () => {
+      stands(7, 0, -6);
+      await say(rush(7, false, 0, -6));
+      const scream = screams().at(-1)!;
+      expect(scream.started![1]).toBeGreaterThan(0.3);
+      expect(level(scream).ramp).toEqual([expect.any(Number), 0.012]);
+    });
+
+    it.each(['ENTITY_DEFEATED', 'ENTITY_STAGGERED'] as const)('breaks off at %s', async (type) => {
+      await say(rush(7));
+      await say(rush(8, true));
+      const [it, other] = screams();
+      await say({ type, tick: 5, entityId: 7, sourceId: 1, durationMs: 300 } as SimEvent);
+      expect(it!.stopped).toBe(true);
+      // (Within four pictures.)
+      expect(level(it!).ramp).toEqual([0, 0.06]);
+      expect(other!.stopped).toBe(false);
+    });
+
+    it('breaks off when its creature is gone, and holds still while the game is paused', async () => {
+      await say(rush(7));
+      const [scream] = screams();
+      const rate = scream!.playbackRate.value;
+      store.setState({ paused: true });
+      for (let i = 0; i < 90; i++) audio.update(1 / 30);
+      expect(scream!.playbackRate.value).toBe(0);
+      store.setState({ paused: false });
+      audio.update(1 / 30);
+      expect(scream!.playbackRate.value).toBeGreaterThan(0.8 * rate);
+      expect(scream!.stopped).toBe(false);
+      const entities = { ...store.getState().entities };
+      delete entities[7];
+      store.setState({ entities });
+      audio.update(1 / 30);
+      expect(scream!.stopped).toBe(true);
+    });
+
+    it('is not played late, nor for a creature that has no scream', async () => {
+      const acquire = engine.acquire.bind(engine);
+      let come = () => {};
+      engine.acquire = (ref) => new Promise((done) => (come = () => void acquire(ref).then(done)));
+      await say(rush(7));
+      for (let i = 0; i < 20; i++) audio.update(1 / 30);
+      come();
+      await flush();
+      expect(screams()).toHaveLength(0);
+      engine.acquire = acquire;
+      await say({ ...rush(8), enemyId: 'enemy.rattler' } as SimEvent);
+      expect(screams()).toHaveLength(0);
+    });
+
+    it('the forest and the music fall quiet before it, for who stepped out only', async () => {
+      const way = (engine.bus('AMBIENCE') as unknown as FakeGain).connections[0] as FakeGain;
+      const set: [number, number][] = [];
+      way.gain.linearRampToValueAtTime = (to: number, when: number) => {
+        set.push([to, Number(when.toFixed(2))]);
+        return way.gain as never;
+      };
+      await say({ type: 'RUSH_HUSHED', tick: 3, entityId: 2, seconds: 0.6 });
+      expect(set).toEqual([]);
+      await say({ type: 'RUSH_HUSHED', tick: 3, entityId: 1, seconds: 0.6 });
+      expect(set).toEqual([
+        [0.2, 0.12],
+        [1, 0.87],
+      ]);
+    });
   });
 
   it('stabs when a thief takes something from camp, wherever the listener is (#50)', async () => {

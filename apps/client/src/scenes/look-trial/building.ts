@@ -57,6 +57,8 @@ export interface BuildingPlan {
   })[];
   /** Solid furniture: its box and how high it stands. */
   furniture: readonly (Box & { id: string; h: number; from?: number })[];
+  /** What belongs to some of that and stands beside it: drawn with it, but with a body of its own. */
+  loose?: readonly (Box & { id: string; h: number })[];
   /** What stands against it outside, on the ground. */
   yard?: readonly (Box & { id: string; h: number })[];
   /** What hangs there and lets everyone through. */
@@ -142,6 +144,12 @@ export const CABIN: BuildingPlan = {
     { id: 'generator', x: 3, z: -3.75, hx: 0.55, hz: 0.36, h: 0.9 },
     { id: 'chest', x: -4.5, z: 3.65, hx: 0.3, hz: 0.45, h: 0.5 },
   ],
+  loose: [
+    { id: 'stool', x: -2.95, z: 0.87, hx: 0.17, hz: 0.17, h: 0.46 },
+    { id: 'fallen-stool', x: -3.96, z: -0.84, hx: 0.25, hz: 0.28, h: 0.36 },
+    { id: 'firewood', x: -3.64, z: -3.7, hx: 0.19, hz: 0.22, h: 0.3 },
+    { id: 'can', x: 3.84, z: -3.85, hx: 0.17, hz: 0.09, h: 0.48 },
+  ],
   yard: [
     { id: 'barrel', x: 2.15, z: 4.75, hx: 0.3, hz: 0.3, h: 0.88 },
     { id: 'logs', x: 4.05, z: 4.62, hx: 0.55, hz: 0.24, h: 0.6 },
@@ -186,6 +194,8 @@ export interface Solid {
   wall?: readonly ['x' | 'z', number];
   /** On the outside of that wall, where nobody in the house sees it. */
   out?: true;
+  /** What of it stops a body, if it is more than a trim: corners, as in `points`. */
+  body?: number[];
   points: number[];
 }
 
@@ -361,6 +371,19 @@ export function solids(plan: BuildingPlan): Solid[] {
     out.push({ kind: 'floor', points: box(...a, ...b, -DEEP, floor / 2) });
   }
   return out;
+}
+
+/** All there is to bump into, of what `furnish` draws: the solids, and what stands loose. */
+export function bodiesOf(plan: BuildingPlan, drawn: readonly Solid[]): number[][] {
+  const loose = (plan.loose ?? []).map(({ x, z, hx, hz, h }) =>
+    [-hx, hx].flatMap((dx) =>
+      [-hz, hz].flatMap((dz) => [0, h].flatMap((y) => [x + dx, plan.floor + y, z + dz])),
+    ),
+  );
+  const own = drawn
+    .filter((s) => s.kind !== 'curtain')
+    .flatMap((s) => (s.kind === 'trim' ? (s.body ? [s.body] : []) : [s.points]));
+  return [...own, ...loose];
 }
 
 export const GREY = {

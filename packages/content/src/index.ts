@@ -33,10 +33,21 @@ export {
 export { default as NameFilterType, rot13, type NameFilterDef } from './types/name-filter';
 export {
   default as CombatFeedbackType,
+  checkBlowSounds,
   checkCombatFeedback,
   combatFeedbackFor,
   type CombatFeedbackDef,
 } from './types/combat-feedback';
+export {
+  blowSound,
+  BLOW_STRENGTHS,
+  BODIES,
+  STRIKES,
+  STRUCK,
+  type BlowStrength,
+  type Strikes,
+  type Struck,
+} from './schema/blows';
 export * from './appearance-fields';
 export {
   default as ItemType,
@@ -114,6 +125,7 @@ export {
   type ZoneVegetation,
 } from './types/zone';
 export { default as EnemyTableType, type EnemyTableDef } from './types/enemy-table';
+export { default as ScareType, SCARE_WAITS, type ScareDef, type ScareWait } from './types/scare';
 export {
   default as DeathRulesType,
   DEATH_LOSSES,

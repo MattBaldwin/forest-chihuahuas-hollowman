@@ -16,10 +16,16 @@ import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { CarvedIcon } from '../icons/CarvedIcon';
 import { useUnderCards } from '../screens/downed/fit-between';
+import { useNamingShown } from '../screens/chihuahuas/naming-shown';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
 import { setGuideAsks } from './guide-asks';
-import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
+import {
+  guideTargetName,
+  guideTargetWhere,
+  setGuidePoint,
+  subscribeGuideTarget,
+} from './guide-point';
 import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
@@ -30,6 +36,7 @@ import {
   nextLightHint,
   type LightHint,
   litStep,
+  litPromptKind,
   offStepUse,
   stepText,
   isAgain,
@@ -48,7 +55,7 @@ import {
   ownPackOut,
   type GuideProgress,
 } from './guide-model';
-import { hugWidth, lineCount } from './hug-words';
+import { hugWidth, lineCount, overhang } from './hug-words';
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
@@ -85,6 +92,8 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
   const woke = useWokeShown();
+  // The recruit's name card has the top while it is up (item 9 of the #397 follow-up).
+  const naming = useNamingShown();
   // In a fight no hint but the fire's warnings (#393): the rest come back when it is over.
   const fight = useThreat();
 
@@ -134,17 +143,15 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
 
   // While Use names something, the hint for it rather than how to walk, once they have walked a
   // little, used it, or stood still a while with Search or Gather lit (#397, the supervisor).
-  const litKind = useInteractionState((s) => s.prompt?.target?.kind ?? null);
+  // A thing that needs a tool the player lacks is not lit (#397, playing 13: "Chop the fallen
+  // hardwood first: press Chop" beside a hardwood with no hatchet): Use cannot do it.
+  const litKind = useInteractionState((s) => litPromptKind(s.prompt));
   // What Use names, for the line when it names something the step does not (must 5).
-  const litVerb = useInteractionState((s) => s.prompt?.verb ?? null);
-  const litName = useInteractionState((s) => s.prompt?.name ?? null);
-  const litNeeds = useInteractionState((s) => s.prompt?.missingTool ?? null);
+  const litVerb = useInteractionState((s) => (litPromptKind(s.prompt) ? s.prompt!.verb : null));
+  const litName = useInteractionState((s) => (litPromptKind(s.prompt) ? s.prompt!.name : null));
   const lit = useMemo(
-    () =>
-      litKind && litVerb && litName
-        ? { kind: litKind, verb: litVerb, name: litName, missingTool: litNeeds }
-        : null,
-    [litKind, litVerb, litName, litNeeds],
+    () => (litKind && litVerb && litName ? { kind: litKind, verb: litVerb, name: litName } : null),
+    [litKind, litVerb, litName],
   );
   const [idle, setIdle] = useState(false);
   useEffect(() => {
@@ -176,7 +183,9 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
   // step is not yet done (#393).
-  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight }) : false;
+  const showing = shown
+    ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight, naming })
+    : false;
   const pointing = shown && showing && !shown.done ? (shown.step.point ?? null) : null;
   // Before paint: the target's name is in the first frame of the step's words.
   useLayoutEffect(() => {
@@ -229,7 +238,7 @@ export function withButtonIcons(words: string): ReactNode {
       ? [part]
       : [
           <span key={i} className={styles.icon} role="img" aria-label="Inventory">
-            <CarvedIcon name="pack" size={17} />
+            <CarvedIcon name="pack" size={17} fitWidth />
           </span>,
           part,
         ],
@@ -245,12 +254,7 @@ export function GuideCard({
   step: GuideStepDef;
   done: boolean;
   /** What Use names now: a thing of another kind than the step's, the line names its button. */
-  lit?: {
-    readonly kind: string;
-    readonly verb: string;
-    readonly name: string;
-    readonly missingTool?: string | null;
-  } | null;
+  lit?: { readonly kind: string; readonly verb: string; readonly name: string } | null;
   /** The step is back after a later one was done: its `again` line. */
   again?: boolean;
 }) {
@@ -259,11 +263,14 @@ export function GuideCard({
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
+  // Out of the picture a while: which way it lies (#397 follow-up 1).
+  const whereNow = useCallback(() => guideTargetWhere(step.point), [step.point]);
+  const where = useSyncExternalStore(subscribeGuideTarget, whereNow, whereNow);
   // Until Use names the step's thing, what to do from here (#397 rule 6); a finished step keeps
   // the words it was ticked with.
   const words =
     offStepUse(step, done, lit) ??
-    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target);
+    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target, where);
   useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div
@@ -295,38 +302,48 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
-    const narrow = () => {
-      const text = el.querySelector<HTMLElement>(`.${styles.text}`);
-      if (!text) return;
+    const text = el.querySelector<HTMLElement>(`.${styles.text}`);
+    if (!text) return;
+    /** The words' line boxes now (a new range each time: new words replace its nodes). */
+    const rects = () => {
       const range = document.createRange();
       range.selectNodeContents(text);
-      const lines = () => lineCount(Array.from(range.getClientRects()));
+      return Array.from(range.getClientRects());
+    };
+    const pad = () => Number.parseFloat(getComputedStyle(el).paddingRight) || 0;
+    /** Whether a line of the words ends past the card's inner edge (by more than half a pixel). */
+    const out = () => overhang(el.getBoundingClientRect(), pad(), rects()) > 0.5;
+    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
+    const narrow = () => {
       const box = el.getBoundingClientRect();
-      const width = hugWidth(
-        { width: box.width, right: box.right },
-        Number.parseFloat(getComputedStyle(el).paddingRight) || 0,
-        Array.from(range.getClientRects()),
-      );
+      const width = hugWidth({ width: box.width, right: box.right }, pad(), rects());
       if (width === null) return;
-      // Only while its words keep their lines: narrower, balanced text re-wraps shorter, and
-      // narrowing after it again folded the card to a word a line (#397 rule 6, caught on the
-      // join before it went out).
-      const before = lines();
+      // Only while its words keep their lines and stay inside it: narrower, balanced text re-wraps
+      // shorter, and narrowing after it again folded the card to a word a line (#397 rule 6,
+      // caught on the join before it went out); and a line that did not re-wrap hung past the
+      // card's edge (#397 follow-up, on an iPhone).
+      const before = lineCount(rects());
       const was = el.style.width;
       el.style.width = `${width}px`;
-      if (lines() > before) el.style.width = was;
+      if (lineCount(rects()) > before || out()) el.style.width = was;
     };
     /** From its full width again: new words, or a new screen size. */
     const fit = () => {
       el.style.width = '';
       narrow();
     };
+    /**
+     * After any change of size, the card's or its words': words past its edge (set for other
+     * words, or laid out late) fit it afresh; otherwise it only narrows. Runs after layout and
+     * before paint, so no picture shows the words outside the card.
+     */
+    const check = () => (out() ? fit() : narrow());
     fit();
-    // Laid out later (shown, its font come): narrowed then. Narrowing never widens it, so this
-    // settles at once.
-    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(narrow);
+    // Laid out later (shown, its font come): checked then. Narrowing never widens it and a fit
+    // from full width leaves nothing outside, so this settles at once.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
     seen?.observe(el);
+    seen?.observe(text);
     addEventListener('resize', fit);
     return () => {
       seen?.disconnect();

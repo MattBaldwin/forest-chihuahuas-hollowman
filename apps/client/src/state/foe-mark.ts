@@ -49,6 +49,79 @@ export function edgeMark(
   };
 }
 
+/** Half an arrow's drawn size, and the room round it (CSS px). */
+const ARROW = 10;
+const ROOM = 4;
+/** It looks for a clear place in steps of this (CSS px). */
+const STEP = 6;
+
+interface Box {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** How far in from the side an arrow stands (CSS px). */
+export const arrowX = (side: -1 | 1, width: number): number =>
+  side > 0 ? width - FROM_THE_SIDE : FROM_THE_SIDE;
+
+/**
+ * The height of an arrow at `x`: `at` while it is on none of `boxes` (cards, buttons, labels; a list of
+ * each) and clear of the arrow at `taken` on its side (NaN: none). Else the first such place from about
+ * the player's shoulders upwards; NaN for nowhere.
+ */
+export function clearAtEdge(
+  x: number,
+  at: number,
+  height: number,
+  boxes: readonly (readonly Box[])[],
+  taken: number,
+): number {
+  const half = ARROW + ROOM;
+  const lowest = Math.round(LOWEST * height);
+  const highest = HIGHEST * height;
+  const clear = (y: number): boolean => {
+    if (Math.abs(taken - y) < 2 * half) return false;
+    for (const list of boxes)
+      for (const b of list)
+        if (x - half < b.right && x + half > b.left && y - half < b.bottom && y + half > b.top)
+          return false;
+    return true;
+  };
+  if (at >= highest && at <= lowest && clear(at)) return at;
+  for (let y = lowest; y >= highest; y -= STEP) if (clear(y)) return y;
+  return Number.NaN;
+}
+
+/* The arrows to those out of the picture (`FoesBehind`, `EdgeArrows`): two places. */
+const arrows: (FoeMarkPoint | null)[] = [null, null];
+const arrowListeners = new Set<(place: number, p: FoeMarkPoint | null) => void>();
+
+/** The game scene: where the arrow in this place points from, or null for none. */
+export function setFoeArrow(place: number, p: FoeMarkPoint | null): void {
+  const was = arrows[place] ?? null;
+  const same =
+    p === was ||
+    (p !== null &&
+      was !== null &&
+      p.edge === was.edge &&
+      Math.round(p.x) === Math.round(was.x) &&
+      Math.round(p.y) === Math.round(was.y));
+  if (same) return;
+  arrows[place] = p;
+  for (const l of arrowListeners) l(place, p);
+}
+
+export const foeArrow = (place: number): FoeMarkPoint | null => arrows[place] ?? null;
+
+/** Called with each place's arrow as it changes (and at once); returns the unsubscribe. */
+export function onFoeArrow(fn: (place: number, p: FoeMarkPoint | null) => void): () => void {
+  arrowListeners.add(fn);
+  arrows.forEach((p, place) => fn(place, p));
+  return () => arrowListeners.delete(fn);
+}
+
 let point: FoeMarkPoint | null = null;
 const listeners = new Set<(p: FoeMarkPoint | null) => void>();
 

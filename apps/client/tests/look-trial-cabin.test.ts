@@ -1,14 +1,16 @@
 import { FLAT_GROUND, initPhysics, PhysicsWorld, type StaticPrimitive } from '@fch/sim';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { CABIN, solids } from '../src/scenes/look-trial/building';
+import { bodiesOf, CABIN, solids } from '../src/scenes/look-trial/building';
+import { furnish } from '../src/scenes/look-trial/furnish';
 
 const TICK = 1 / 20;
-const primitives: StaticPrimitive[] = solids(CABIN)
-  .filter((s) => s.kind !== 'curtain')
-  .map(({ points }) => ({
-    shape: { type: 'HULL', points },
-    position: { x: 0, y: 0, z: 0 },
-  }));
+const plain = solids(CABIN);
+const drawn = furnish(CABIN, plain);
+const bodies = bodiesOf(CABIN, drawn.solids);
+const primitives: StaticPrimitive[] = bodies.map((points) => ({
+  shape: { type: 'HULL', points },
+  position: { x: 0, y: 0, z: 0 },
+}));
 type At = readonly [number, number];
 
 /** Walks the points one after another, straight on. How near it came to the last, and its height. */
@@ -72,6 +74,58 @@ describe('the cabin to go into (#485)', () => {
       ] as const)
         for (const speed of [3.6, 6.4]) expect(walk(way, speed).off, d.id).toBeLessThan(0.15);
     }
+  });
+
+  it('has every doorway open at an angle as well, and along either side of it', () => {
+    for (const d of CABIN.doorways) {
+      const [a, b] = sides(d);
+      const [ux, uz] = [(b[0] - a[0]) / 1.5, (b[1] - a[1]) / 1.5];
+      // Both ways, from up to 0.45 m beside its middle to as much on the other side.
+      for (const [p, q] of [
+        [a, b],
+        [b, a],
+      ] as const)
+        for (const s of [-0.45, 0.45])
+          expect(
+            walk([
+              [p[0] - uz * s, p[1] + ux * s],
+              [d.x, d.z],
+              [q[0] + uz * s, q[1] - ux * s],
+            ]).off,
+            `${d.id} ${s}`,
+          ).toBeLessThan(0.15);
+    }
+  });
+
+  it('draws nothing from the knee up that one walks through', () => {
+    const all = bodies.map((points) =>
+      [0, 1, 2].map((k) => {
+        const v = points.filter((_, i) => i % 3 === k);
+        return [Math.min(...v), Math.max(...v)] as const;
+      }),
+    );
+    // The floor is under everything: behind a thing is only what stands as high as a knee itself.
+    const boxes = all.filter((b) => b[1]![1] > CABIN.floor + 0.25);
+    drawn.parts.forEach((part, k) => {
+      if (drawn.solids[k]!.kind === 'curtain') return;
+      const p = part.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const at = [p.getX(i), p.getY(i), p.getZ(i)];
+        if (at[1]! < CABIN.floor + 0.25 || at[1]! > CABIN.floor + 1.7) continue;
+        const gap = Math.min(
+          ...boxes
+            .filter((b) => b[1]![0] < at[1]! + 0.2)
+            .map((b) =>
+              Math.hypot(...[0, 2].map((a) => Math.max(b[a]![0] - at[a]!, at[a]! - b[a]![1], 0))),
+            ),
+        );
+        // Within: a handle, a coat on its hook, ivy. Over: a blanket that hangs from a bed.
+        expect(
+          gap,
+          `${k} ${drawn.solids[k]!.id ?? ''} ${at.map((v) => v.toFixed(2)).join()}`,
+        ).toBeLessThan(0.23);
+      }
+    });
   });
 
   it('is entered from the ground before its door, onto its floor', () => {

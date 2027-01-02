@@ -1,3 +1,5 @@
+import { COVER_MIN_HEIGHT, COVER_MIN_WIDTH, createScares, type Scares } from './scare/scares';
+import { findPath } from './ai/nav/path';
 import {
   type StatusEffect,
   DAMAGE_TYPES,
@@ -37,6 +39,7 @@ import {
   ChihuahuaType,
   NameFilterType,
   EnemyType,
+  ScareType,
   ItemType,
   ProgressionType,
   CampfireType,
@@ -78,7 +81,7 @@ import { createAiRuntime, type AiCounters, type AiStateView } from './ai/runtime
 import { createSpawner } from './ai/spawner';
 import { wayOut } from './ai/way-out';
 import { createMercy } from './ai/mercy';
-import { isTargetable } from './ai/targets';
+import { hostile, isTargetable } from './ai/targets';
 import {
   combatPhase,
   idleCombat,
@@ -125,7 +128,7 @@ import { createResourcePools } from './inventory/resources';
 import { crouchedHeight, DEFAULT_MOVEMENT, type MovementConfig } from './movement';
 import { DEFAULT_CHARACTER, PhysicsWorld } from './physics/physics-world';
 import { initPhysics, type InitPhysicsOptions } from './physics/rapier';
-import { FLAT_GROUND, type StaticWorldData } from './physics/static-world';
+import { FLAT_GROUND, type StaticPrimitive, type StaticWorldData } from './physics/static-world';
 import {
   DEFAULT_OBSERVATION,
   createObservation,
@@ -144,6 +147,9 @@ import {
   type SimWorld,
   type SystemDef,
 } from './systems/types';
+
+/** The most nav cells a scare's way to its player may cost to find (#505). */
+const SCARE_PATH_NODES = 6000;
 
 export interface SimOptions {
   seed: Seed;
@@ -254,6 +260,29 @@ export interface SimOptions {
    * the content's `mark-rules` `waves.atLeast` (#394: a first game's night is never empty).
    */
   nightWaveAtLeast?: number;
+  /**
+   * Staged scares (#491): a real enemy lying in wait where a player will come on it, paced per
+   * player (`scare/scares.ts`). Off unless asked for (a rough cut). A list keeps only those scares
+   * (their ids), to try one by itself.
+   */
+  scares?: boolean | readonly string[];
+  /**
+   * In place of both, night by night (#482): `byNight[0]` on night one, the next on night two, the
+   * last on every night after, and `halfNightExtra` more join half-way through each night.
+   */
+  nightWaveLadder?: { readonly byNight: readonly number[]; readonly halfNightExtra: number };
+  /**
+   * Whether the content's `mark-rules` `waves.packs` come in this game's nights (#486): a pack now
+   * and then between the wave's attacks. Default: no.
+   */
+  nightWavePacks?: boolean;
+  /** In place of the content's `mark-rules` `waves.replace` (#482): the killed are replaced. */
+  nightWaveReplace?: {
+    readonly afterSeconds: readonly [number, number];
+    readonly firstNightSlower: number;
+    readonly notInLastSeconds: number;
+    readonly mostTimes: number;
+  };
   /**
    * Whether this game has crafting (#307). Defaults to the session preset it starts with
    * (`session-preset.crafting`). Off: `CRAFT` is refused and no recipe is known or learnt.
@@ -938,7 +967,87 @@ export function createSim(options: SimOptions): Sim {
   const statuses = createStatuses(c, () => tick, DT);
   // Made below, once the light and the pack exist; the AI reads its zone only while running.
   let campfire: CampfireRuntime | undefined;
+  // The crew keeps its owner's pace (#465): the last tick each player landed a blow on a foe or
+  // parried one.
+  const paceOpenedAt = new Map<number, number>();
+  /** The opening each player's crew last bit on: one bite an opening. */
+  const paceSpentOn = new Map<number, { on: number; bites: number; at: number }>();
+  /** Since when each player has had a foe on them with no opening; and openings that came alone. */
+  const paceFoughtSince = new Map<number, number>();
+  const paceUnopened = new Map<number, number>();
+  const foes = (a: number, b: number) =>
+    Combat.faction[a] !== undefined &&
+    Combat.faction[b] !== undefined &&
+    Combat.faction[a] !== Combat.faction[b];
+  const opensPace = (player: number, other: number | null) => {
+    if (other === null || Player.connected[player] === undefined || !foes(player, other)) return;
+    paceOpenedAt.set(player, tick);
+  };
+  // A blow its owner lands opens a bite; one they take does not (their crew springs to their
+  // defence instead, without damage: the AI's `defend`).
+  events.on('ENTITY_DAMAGED', (e) => opensPace(e.sourceId ?? -1, e.entityId));
+  events.on('ATTACK_PARRIED', (e) => opensPace(e.entityId, e.sourceId));
+  // Kinds of enemy this game has shown (#491: the first one), and how many of each: a staged one
+  // taken away unseen is not counted (#505: it may be put ahead again, still the first).
+  const kindsMet = new Map<string, number>();
+  // Staged scares (#491), once made: told when one bursts, asked which kinds it holds back.
+  let scaresNow: Scares | null = null;
   const ai = createAiRuntime({
+    scareBurst: (eid, scareId, player, distance) => {
+      scaresNow?.burst(scareId);
+      events.emit({
+        type: 'SCARE_BURST',
+        tick,
+        scareId,
+        entityId: eid,
+        playerId: player,
+        distance: Math.round(distance * 100) / 100,
+      });
+    },
+    crewPace: (leader, fought) => {
+      const rules = preset.chihuahuaEncounters.crew.inWorld;
+      const window = rules.biteWindowSeconds;
+      // A foe on its owner and no opening for a while: one opens by itself, for one bite.
+      const last = paceOpenedAt.get(leader);
+      if (!fought) paceFoughtSince.delete(leader);
+      else if (!paceFoughtSince.has(leader)) paceFoughtSince.set(leader, tick);
+      const since = Math.max(last ?? -1, paceFoughtSince.get(leader) ?? tick);
+      if (
+        fought &&
+        rules.biteUnopenedSeconds > 0 &&
+        tick - since >= Math.round(rules.biteUnopenedSeconds / DT)
+      ) {
+        paceOpenedAt.set(leader, tick);
+        paceUnopened.set(leader, tick);
+      }
+      const opened = paceOpenedAt.get(leader);
+      // No limit, or its owner down: every tick is an opening (it bites as it can).
+      if (window <= 0 || !!downed?.isDowned(leader)) {
+        return { bites: true, openedAt: tick, feintsPerSecond: rules.feintsPerSecondHeld };
+      }
+      const bites =
+        opened !== undefined &&
+        tick - opened <= Math.round(window / DT) &&
+        !(
+          paceSpentOn.get(leader)?.on === opened &&
+          (paceSpentOn.get(leader)?.bites ?? 0) >=
+            (paceUnopened.get(leader) === opened ? 1 : rules.bitesPerOpening)
+        ) &&
+        // Its bites come apart, not in one rush.
+        !(
+          paceSpentOn.get(leader)?.on === opened &&
+          tick - (paceSpentOn.get(leader)?.at ?? -Infinity) < Math.round(rules.biteGapSeconds / DT)
+        );
+      return { bites, openedAt: opened ?? -1, feintsPerSecond: rules.feintsPerSecondHeld };
+    },
+    spendCrewPace: (leader, openedAt) => {
+      const spent = paceSpentOn.get(leader);
+      paceSpentOn.set(leader, {
+        on: openedAt,
+        bites: spent?.on === openedAt ? spent.bites + 1 : 1,
+        at: tick,
+      });
+    },
     world,
     c,
     observation,
@@ -951,6 +1060,7 @@ export function createSim(options: SimOptions): Sim {
     fireZone: () => campfire?.zone() ?? null,
     fireRing: () => campfire?.ring() ?? null,
     foesPreferOwnerWithin: preset.chihuahuaEncounters.crew.inWorld.foesPreferOwnerWithin,
+    foesOnOwnerAtLeast: preset.chihuahuaEncounters.crew.inWorld.foesOnOwnerAtLeast,
     fireStrikers: (x, z) => {
       if (!campfire) return null;
       const f = campfire.state();
@@ -1933,6 +2043,7 @@ export function createSim(options: SimOptions): Sim {
     spawnEnemy(enemyId, at, yaw = 0) {
       const def = content.get(EnemyType, enemyId);
       if (!def) throw new Error(`spawnEnemy: no enemy "${enemyId}"`);
+      kindsMet.set(enemyId, (kindsMet.get(enemyId) ?? 0) + 1);
       return spawnBody(def, at, yaw, 'ENEMY');
     },
 
@@ -2130,7 +2241,8 @@ export function createSim(options: SimOptions): Sim {
         (zones.get(zoneId)?.enemyTables ?? [])
           .map((id) => content.get(EnemyTableType, id))
           .filter((t) => t !== undefined),
-      enemy: (enemyId) => content.get(EnemyType, enemyId),
+      // A kind a first-of-its-kind scare still waits to show is held back (#491, #505).
+      enemy: (enemyId) => (scaresNow?.holds(enemyId) ? undefined : content.get(EnemyType, enemyId)),
       walkable: (x, z, maxDepth) => ai.grid.walkableAt(x, z, maxDepth),
       watched: (x, z) => ai.watched({ x, y: (physics.groundHeightAt(x, z) ?? 0) + 1, z }),
       insideFire: (x, z, bodyRadius) => fireBars(campfire?.zone() ?? null, true, x, z, bodyRadius),
@@ -2256,17 +2368,27 @@ export function createSim(options: SimOptions): Sim {
   }
 
   if (pace) {
+    /** When each one sent off was last seen at all (#400): he goes only once unseen a whole tick. */
+    const seenAt = new Map<number, number>();
     ai.useSpawner((t) => {
+      for (const eid of spawnedByZone)
+        if (ai.has(eid) && ai.leaving(eid) && observation.observedBy(eid).size > 0)
+          seenAt.set(eid, t);
       if (t % SERVER_TICK_HZ !== 0) return;
       for (const eid of gone) if (!spawnedByZone.has(eid)) gone.delete(eid);
+      for (const eid of seenAt.keys()) if (!spawnedByZone.has(eid)) seenAt.delete(eid);
       // One sent off and still on his way (#400) is gone for good once nobody can see him, at any
       // distance and in any phase (one sent off at dusk does not linger into the night): the
       // walkable ground ends before the spawner's own despawn range, so he would otherwise keep
       // the day's one place. Struck, he is no longer leaving and stays.
       for (const eid of [...spawnedByZone]) {
         if (!ai.has(eid) || !ai.leaving(eid)) continue;
-        // All of him: half behind a trunk, he is still in view.
+        // All of him, lit or not: half behind a trunk, he is still in view.
         if (observation.bodyObserved(eid)) continue;
+        // Nor while any of him was seen this tick or the last: the last picture a player has must
+        // not hold him (up on a stone or a log, an edge of him shows over what hides that point).
+        if ((seenAt.get(eid) ?? -Infinity) >= t - 1) continue;
+        seenAt.delete(eid);
         gone.delete(eid);
         spawnedByZone.delete(eid);
         sim.despawnCombatant(eid);
@@ -2300,6 +2422,20 @@ export function createSim(options: SimOptions): Sim {
     const waveRules = {
       ...markRules.waves,
       ...(options.nightWaveAtLeast === undefined ? {} : { atLeast: options.nightWaveAtLeast }),
+      ...(options.nightWaveLadder === undefined
+        ? {}
+        : {
+            atLeastByNight: [...options.nightWaveLadder.byNight],
+            halfNightExtra: options.nightWaveLadder.halfNightExtra,
+          }),
+      ...(options.nightWaveReplace === undefined
+        ? {}
+        : {
+            replace: {
+              ...options.nightWaveReplace,
+              afterSeconds: [...options.nightWaveReplace.afterSeconds] as [number, number],
+            },
+          }),
     };
     const upPlayers = () => {
       const out: { eid: number; x: number; z: number; up: boolean }[] = [];
@@ -2350,6 +2486,16 @@ export function createSim(options: SimOptions): Sim {
       rng: rootRng.fork('night-waves'),
       dt: DT,
       phase: () => clock.state.phase,
+      night: () => clock.state.day,
+      nightShare: () => {
+        const { startedAtMs, endsAtMs } = clock.state;
+        return endsAtMs > startedAtMs
+          ? (tick * TICK_MS - startedAtMs) / (endsAtMs - startedAtMs)
+          : 0;
+      },
+      nightLeft: () => Math.max(0, (clock.state.endsAtMs - tick * TICK_MS) / 1000),
+      nightSeconds: () => Math.max(0, (tick * TICK_MS - clock.state.startedAtMs) / 1000),
+      packsOn: options.nightWavePacks === true,
       enabled: spawnsOn,
       camp,
       players: () => upPlayers().filter((p) => p.up),
@@ -2370,6 +2516,8 @@ export function createSim(options: SimOptions): Sim {
       exists: (eid) => ai.has(eid),
       position: (eid) =>
         ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+      peaceEnds: () => ai.peaceEnds(),
+      anyDown: () => upPlayers().some((p) => !p.up),
     });
     ai.useSpawner(waves.spawner);
   }
@@ -2406,6 +2554,7 @@ export function createSim(options: SimOptions): Sim {
           spawnedByZone.delete(eid);
           sim.despawnCombatant(eid);
         },
+        sentAway: (eid, tick) => waves?.sentAway(eid, tick),
       }),
     );
   }
@@ -2671,14 +2820,112 @@ export function createSim(options: SimOptions): Sim {
     yaw: (eid) => Transform.yaw[eid] ?? 0,
     alertTo: (eid) => ai.alertTo(eid),
     glimpsed: (eid) => ai.glimpsed(eid),
+    edgeWatch: (eid) => ai.edgeWatch(eid),
     ownerSees: (owner, eid) => observation.sees(owner, eid),
     fighting: (eid) => {
       const state = ai.view(eid)?.state;
       return state === 'CHASE' || state === 'ATTACK';
     },
     lead: (eid, owner, follow) => ai.lead(eid, owner, follow),
+    order: (eid, order) => ai.order(eid, order),
+    camp: () => campfire?.zone() ?? null,
+    isThreat: (owner, foe) =>
+      isTargetable(c, foe) &&
+      hostile(c, owner, foe) &&
+      ai.crewMayFight(foe) &&
+      Combat.state[foe]?.action !== 'DEFEATED',
+    playerIdOf: (eid) => Player.playerId[eid],
   });
   crewMembers = companions;
+  Object.assign(intentHandlers, companions.intents);
+  if (options.scares) {
+    const trunks = (staticData.primitives ?? []).flatMap((p) => {
+      const upright = !p.rotation || Math.abs(p.rotation.x) + Math.abs(p.rotation.z) < 0.05;
+      const r = p.shape.type === 'CYLINDER' || p.shape.type === 'CAPSULE' ? p.shape.radius : null;
+      if (r !== null) return upright ? [{ x: p.position.x, z: p.position.z, r }] : [];
+      // Rocks and props (#505), by size and not by name: high and wide enough from every side.
+      return p.shape.type === 'HULL' ? hullCover(p, (x, z) => physics.groundHeightAt(x, z)) : [];
+    });
+    const lit = (x: number, z: number, r: number) =>
+      fireBars(campfire?.zone() ?? null, true, x, z, r);
+    const scares = createScares({
+      rng: rootRng.fork('scares'),
+      hz: SERVER_TICK_HZ,
+      scares: content
+        .all(ScareType)
+        .filter((s) => !Array.isArray(options.scares) || options.scares.includes(s.id)),
+      trunks,
+      players: () =>
+        [...players.values()]
+          .filter((eid) => Player.connected[eid] === true && isTargetable(c, eid))
+          .map((eid) => ({
+            eid,
+            x: Transform.x[eid] as number,
+            z: Transform.z[eid] as number,
+            yaw: (Look.yaw[eid] ?? Transform.yaw[eid] ?? 0) as number,
+            health: (Health.current[eid] ?? 0) / Math.max(1e-6, Health.max[eid] ?? 1),
+            fighting: ai.enemyIds().some(({ entity }) => {
+              const v = ai.view(entity);
+              return v?.target === eid && (v.state === 'CHASE' || v.state === 'ATTACK');
+            }),
+            atFire: lit(Transform.x[eid] as number, Transform.z[eid] as number, 3),
+          })),
+      phase: () => clock.state.phase,
+      body: (enemyId) => content.require(EnemyType, enemyId).body,
+      // The whole of its body out of sight (#491: never in the picture).
+      seen: (x, z, enemyId) => {
+        const { radius, height } = content.require(EnemyType, enemyId).body;
+        const y = (physics.groundHeightAt(x, z) ?? 0) + height / 2;
+        return ai.watched({ x, y, z, radius, top: height / 2 });
+      },
+      kindOf: (eid) => (ai.has(eid) ? (ai.view(eid)?.enemyId ?? null) : null),
+      standable: (x, z) => ai.grid.walkableAt(x, z, 0),
+      // Found on the nav grid, as its chase would be (#505).
+      reachable: (x, z, toX, toZ, enemyId) =>
+        findPath(
+          ai.grid,
+          { x, z },
+          { x: toX, z: toZ },
+          content.require(EnemyType, enemyId).ai.maxWadeDepth,
+          SCARE_PATH_NODES,
+        )?.complete === true,
+      inFirelight: (x, z) => lit(x, z, 0.5),
+      everSpawned: (enemyId) => (kindsMet.get(enemyId) ?? 0) > 0,
+      day: () => clock.state.day,
+      position: (eid) =>
+        ai.has(eid) ? { x: Transform.x[eid] as number, z: Transform.z[eid] as number } : null,
+      waiting: (eid) => ai.has(eid) && ai.view(eid)?.state === 'WAIT',
+      spawn: (enemyId, x, z, yaw) => sim.spawnEnemy(enemyId, { x, z }, yaw),
+      lieInWait: (eid, def, player, cover) =>
+        ai.lieInWait(eid, {
+          cover,
+          scareId: def.id,
+          player,
+          within: def.within,
+          whenLit: def.whenLit,
+          beatMs: def.beatMs,
+          picture: def.picture ?? null,
+          ...(def.fairMs === undefined ? {} : { fairMs: def.fairMs }),
+        }),
+      remove: (eid) => {
+        // Taken away unseen: as if it had not been.
+        const kind = ai.has(eid) ? (ai.view(eid)?.enemyId ?? null) : null;
+        if (kind !== null) kindsMet.set(kind, Math.max(0, (kindsMet.get(kind) ?? 0) - 1));
+        sim.despawnCombatant(eid);
+      },
+      started: (scareId, eid, player, at) =>
+        events.emit({
+          type: 'SCARE_STARTED',
+          tick,
+          scareId,
+          entityId: eid,
+          playerId: player,
+          position: at,
+        }),
+    });
+    scaresNow = scares;
+    ai.useSpawner((t) => scares.tick(t));
+  }
   // Trials first: a duel's yield is a win before encounters see a retreat.
   ai.useSpawner((t) => {
     recruitment.step(t);
@@ -2686,4 +2933,59 @@ export function createSim(options: SimOptions): Sim {
     companions.step(t);
   });
   return sim;
+}
+
+/**
+ * A solid shape as cover for a staged scare (#505), or nothing if it is too low or too narrow: its
+ * middle, the radius round it a body stands outside, and its narrowest width over eight
+ * directions.
+ */
+function hullCover(
+  p: StaticPrimitive,
+  groundAt: (x: number, z: number) => number | null,
+): { x: number; z: number; r: number; w: number }[] {
+  if (p.shape.type !== 'HULL') return [];
+  const q = p.rotation ?? { x: 0, y: 0, z: 0, w: 1 };
+  const pts: { x: number; y: number; z: number }[] = [];
+  const v = p.shape.points;
+  for (let i = 0; i + 2 < v.length; i += 3) {
+    const [px, py, pz] = [v[i]!, v[i + 1]!, v[i + 2]!];
+    // Rotate by the unit quaternion: v + 2w(q×v) + 2q×(q×v).
+    const cx = q.y * pz - q.z * py;
+    const cy = q.z * px - q.x * pz;
+    const cz = q.x * py - q.y * px;
+    pts.push({
+      x: p.position.x + px + 2 * (q.w * cx + (q.y * cz - q.z * cy)),
+      y: p.position.y + py + 2 * (q.w * cy + (q.z * cx - q.x * cz)),
+      z: p.position.z + pz + 2 * (q.w * cz + (q.x * cy - q.y * cx)),
+    });
+  }
+  if (pts.length === 0) return [];
+  const mx = pts.reduce((n, a) => n + a.x, 0) / pts.length;
+  const mz = pts.reduce((n, a) => n + a.z, 0) / pts.length;
+  const top = Math.max(...pts.map((a) => a.y));
+  const r = Math.max(...pts.map((a) => Math.hypot(a.x - mx, a.z - mz)));
+  // The ground round it, not under it: straight down at its middle finds its own top.
+  const around = [0, 1, 2, 3].map((k) => {
+    const a = (k * Math.PI) / 2;
+    return groundAt(mx + Math.cos(a) * (r + 0.5), mz + Math.sin(a) * (r + 0.5));
+  });
+  const known = around.filter((y): y is number => y !== null);
+  const ground = known.length > 0 ? Math.min(...known) : Math.min(...pts.map((a) => a.y));
+  if (top - ground < COVER_MIN_HEIGHT) return [];
+  let w = Infinity;
+  for (let k = 0; k < 8; k++) {
+    const a = (k * Math.PI) / 8;
+    const [dx, dz] = [Math.cos(a), Math.sin(a)];
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (const pt of pts) {
+      const d = pt.x * dx + pt.z * dz;
+      lo = Math.min(lo, d);
+      hi = Math.max(hi, d);
+    }
+    w = Math.min(w, hi - lo);
+  }
+  if (w < COVER_MIN_WIDTH) return [];
+  return [{ x: mx, z: mz, r, w }];
 }
