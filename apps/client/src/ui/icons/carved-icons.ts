@@ -733,3 +733,11 @@ export const CARVED_INK: Readonly<Record<CarvedName, { top: number; bottom: numb
       return [n, { top: Math.min(...ys), bottom: Math.max(...ys) }];
     }),
   ) as Record<CarvedName, { top: number; bottom: number }>;
+
+/**
+ * A carved glyph as an `<svg>` string in `currentColor` (for the world markers, which are built
+ * without React: #397 follow-up 3). Static markup from this file only.
+ */
+export function carvedSvg(name: CarvedName, size: number): string {
+  return `<svg viewBox="0.5 0.5 23 23" width="${size}" height="${size}" aria-hidden="true" focusable="false" data-glyph-name="${name}"><path d="${CARVED[name]}" fill="currentColor"/></svg>`;
+}

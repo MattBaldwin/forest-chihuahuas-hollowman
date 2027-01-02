@@ -11,6 +11,7 @@ import {
 import { gameStore } from '../../state/game-store';
 import { interactionStore } from '../../state/interaction-store';
 import { markerShown } from '../../comms/named-hold';
+import { useIcon, type TouchIcon } from '../../input/touch/touch-layout';
 
 /**
  * Where the guide points while its step shows (#393, the supervisor: "point the way", a small
@@ -55,6 +56,8 @@ interface Target {
   readonly top: number;
   /** How wide it is on the ground, metres: ringed there while in view (#397 rule 7). */
   readonly ground: number;
+  /** The glyph Use shows for it: its marker's disc shows it on the screen edge (follow-up 3). */
+  readonly glyph: TouchIcon;
 }
 let chosen: Target | null = null;
 /** Since when the chosen target has been out of the picture, ms (null: in it, or no view). */
@@ -331,6 +334,7 @@ function target(p: GuidePoint, x: number, z: number, y: number, now: number): Ta
           name: resolveText(def.name),
           top: nodeHeight(site.size, def.form),
           ground: site.size / 2,
+          glyph: useIcon('RESOURCE_NODE', def.form, def.tool?.required ? def.tool.kind : undefined),
         }
       : null;
   }
@@ -355,6 +359,7 @@ function target(p: GuidePoint, x: number, z: number, y: number, now: number): Ta
           name: resolveText(def.name),
           top: CONTAINER_HEIGHT,
           ground: CONTAINER_GROUND_RADIUS,
+          glyph: useIcon('CONTAINER'),
         }
       : null;
   }
@@ -369,6 +374,7 @@ function target(p: GuidePoint, x: number, z: number, y: number, now: number): Ta
     name: FIRE_NAME,
     top: FIRE_FLAME_TOP,
     ground: fireGround,
+    glyph: useIcon('CAMPFIRE'),
   };
 }
 
@@ -404,6 +410,7 @@ export function guideMarker(now = performance.now()): MarkerEntry | null {
     receivedAt: 0,
     look: {
       icon: 'WAYPOINT',
+      edgeGlyph: at.glyph,
       name: at.name,
       color: GUIDE_COLOR,
       who: '',

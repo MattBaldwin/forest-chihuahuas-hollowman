@@ -6,7 +6,8 @@ import { acceptContentWarning } from '../support/players';
  * #397 follow-up 1 (the supervisor, 12-left): the guide names the near crate in view, else says
  * where its target lies. Before a spawned supply crate, backed off it: the line names the crate in
  * the picture. The camera turned away from it: within a moment the words say which way it lies,
- * or name a crate now in the picture, and the marker always names what the words name.
+ * or name a crate now in the picture, and the marker always names what the words name. On the
+ * edge its disc shows the Search glyph (follow-up 3).
  */
 
 test.beforeEach(() => resetDiagnostics());
@@ -95,6 +96,19 @@ for (const [way, device] of [
       await page.waitForTimeout(900);
       now = await line(page);
       note(`${way}: words seen turning: ${JSON.stringify([...seen, now])}`);
+      // #397 follow-up 3: on the edge the gold disc shows what Use will do there (Search), its
+      // arrow built as every other's; never an empty circle with a shaft through it.
+      const edge = page.locator('[data-ping-type="status.guide"][data-edge="true"]');
+      await expect(edge).toHaveCount(1, { timeout: 5_000 });
+      const disc = await edge.evaluate((el) => {
+        const shown = Array.from(el.querySelectorAll<SVGElement>('svg')).filter((svg) => {
+          const r = svg.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        return shown.map((svg) => svg.dataset.glyphName ?? 'pin');
+      });
+      note(`${way}: the edge disc shows ${JSON.stringify(disc)}`);
+      expect(disc, 'the edge disc shows the Search glyph alone').toEqual(['search']);
       const named = /Go to the (.+?) to search it/.exec(now)?.[1] ?? '';
       expect(
         WHERE.test(now) || (named !== '' && named !== 'supply crate'),
