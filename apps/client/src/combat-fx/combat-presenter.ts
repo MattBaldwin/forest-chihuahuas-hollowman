@@ -329,6 +329,8 @@ const SKIN = 0.16;
 /** The part of a swing that leaves a smear, in its phases. */
 const TRAIL_FROM = 0.45;
 const TRAIL_TO = 2.1;
+/** Nearer than this to the bones of a trunk (m) a weapon is in it. */
+const IN_A_TRUNK = 0.15;
 const weaponPoint = new Vector3();
 const guardFrom = new Vector3();
 const guardTo = new Vector3();
@@ -1681,6 +1683,7 @@ export class CombatPresenter {
         this.options.applyLook?.(trail.mesh);
       }
       if (!cutting) trail.heard = false;
+      if (strikes && character?.wields) this.brush(id, character, trail, ids);
       if (!cutting && !trail.active) continue;
       if (cutting && character) {
         // The air is heard as the strike sets off, once a swing.
@@ -1691,6 +1694,34 @@ export class CombatPresenter {
         sampleTrail(trail, character, dt);
       }
       trail.update(dt);
+    }
+  }
+
+  /**
+   * A weapon that goes through the place of somebody it is not meant for, on its way to another, pushes them
+   * aside, once a swing. It went through a body, and the body did not know (#310). The sim has hit nobody.
+   */
+  private brush(
+    id: EntityId,
+    character: CharacterView,
+    trail: SwingTrail,
+    ids: Iterable<EntityId>,
+  ): void {
+    const aim = character.strikesAt;
+    if (aim === undefined || trail.brushed === character.swingsBegun) return;
+    if (!character.weaponAt(0, boneFrom) || !character.weaponAt(1, boneTo)) return;
+    for (const other of ids) {
+      if (other === id || other === aim) continue;
+      const them = this.options.fighter(other);
+      const trunk = them?.character?.trunk;
+      if (!trunk || them.defeated) continue;
+      if (stickToBones(trunk, boneFrom, boneTo, weaponPoint, core) > IN_A_TRUNK) continue;
+      // (Across the view of whoever swings it, as a blow that lands; one from above, away from them.)
+      dir.subVectors(trunk.hips.getWorldPosition(core), character.root.getWorldPosition(travel)).setY(0).normalize();
+      const across = character.sweeps;
+      if (across === 0) them.character!.brushed(dir.x, dir.z, 0);
+      else them.character!.brushed(-dir.z * across, dir.x * across, -across);
+      trail.brushed = character.swingsBegun;
     }
   }
 

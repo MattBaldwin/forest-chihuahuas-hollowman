@@ -204,6 +204,12 @@ describe('struck by a fist', () => {
           { ahead: 1.8, right: 1.2 },
         ],
       )),
+      ...(await play([0.4, 0.72, 1.04, 2.2, 2.52, 2.84, 3.6, 3.95, 4.3, 5, 5.35], 7, [
+        { ahead: 1.6, right: 0 },
+      ])),
+      ...(await play([0.87, 1.19, 1.51, 2.67, 2.99, 3.31, 4.07, 4.42, 4.77, 5.47], 7, [
+        { ahead: 1.6, right: 0 },
+      ])),
     ].filter((h) => h.fells && h.high < 1.36);
     expect(felled.length, 'so many felled bent double').toBeGreaterThan(2);
     for (const { motion, high, at } of felled) {

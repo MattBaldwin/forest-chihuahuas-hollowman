@@ -74,6 +74,8 @@ export class SwingTrail {
   readonly mesh: InstancedMesh;
   /** This swing's rush of air has been heard. */
   heard = false;
+  /** The swing (`CharacterView.swingsBegun`) whose weapon last brushed past somebody. */
+  brushed = -1;
   private readonly rows = new Float32Array(SAMPLES * FIELDS);
   private count = 0;
   private readonly positions: BufferAttribute;

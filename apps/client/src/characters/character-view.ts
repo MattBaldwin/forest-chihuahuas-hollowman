@@ -216,6 +216,8 @@ const WINDING_GIVES = 1.15;
 const WINDS_UP = 0.35;
 /** A blow that does not stagger throws the arms by this much of what one does that does. */
 const THROWN = 0.6;
+/** What a weapon gives a body that it only goes by, of the strength of a blow. */
+const BRUSHED = 0.5;
 /** A body struck on its way into a claw gives the rest of it within so long (s), or not at all. */
 const OWED_FOR = 0.4;
 /** ... by this much of it: the hips have gone already. */
@@ -1039,6 +1041,24 @@ export class CharacterView {
 
   /** Which way the last blow turned it (see `struck`). */
   private turnedBy = 0;
+
+  /**
+   * A weapon on its way to somebody else, along world (x, z), goes by through where it stands: it is pushed
+   * aside a little, and no harm done. (Reeling from a blow it has better reasons to move.)
+   */
+  brushed(x: number, z: number, twist: number): void {
+    if (this.fallsBack !== null || this.jolt?.active || this.step?.active) return;
+    this.jolt?.hit(x, z, BRUSHED, twist);
+    if (this.step) this.step.groundAt = this.groundAt;
+    this.step?.hit(x, z, BRUSHED, twist);
+    // (As for a fist: the hips give in a blow of its own as well, and its claw still gets there.)
+    this.byAFist = true;
+  }
+
+  /** Something is in its hand that it strikes with, and no fist. */
+  get wields(): boolean {
+    return this.weaponLength > 0 && !(this.blows?.active === true && this.blows.bare);
+  }
 
   /** It caught the blow just shown on its guard (`strength` 0..1). */
   caught(strength: number): void {
