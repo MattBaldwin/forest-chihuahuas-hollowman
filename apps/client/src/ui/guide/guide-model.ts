@@ -419,9 +419,11 @@ export function isAgain(
  * supply crate): `{target|word}` becomes the target's name, in lower case mid-sentence ("the
  * supply crate"), or `word` until one is chosen.
  */
-export function withTarget(text: string, name: string | null): string {
+export function withTarget(text: string, name: string | null, where: string | null = null): string {
+  // Where it lies follows its name when it is out of the picture (#397 follow-up 1: "Go to the
+  // supply crate behind you to search it").
   return text.replace(/\{target(?:\|([^}]*))?\}/g, (_, fallback: string | undefined) =>
-    name ? name.toLowerCase() : (fallback ?? ''),
+    name ? (where ? `${name.toLowerCase()} ${where}` : name.toLowerCase()) : (fallback ?? ''),
   );
 }
 

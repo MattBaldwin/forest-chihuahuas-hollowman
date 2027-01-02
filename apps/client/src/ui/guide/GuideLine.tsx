@@ -20,7 +20,12 @@ import { useNamingShown } from '../screens/chihuahuas/naming-shown';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
 import { setGuideAsks } from './guide-asks';
-import { guideTargetName, setGuidePoint, subscribeGuideTarget } from './guide-point';
+import {
+  guideTargetName,
+  guideTargetWhere,
+  setGuidePoint,
+  subscribeGuideTarget,
+} from './guide-point';
 import { shownAfter, type Shown } from './guide-model';
 import {
   NO_PROGRESS,
@@ -258,11 +263,14 @@ export function GuideCard({
   // The words name what the marker points at (#393), kept as long as the marker keeps it.
   const nameNow = useCallback(() => guideTargetName(step.point), [step.point]);
   const target = useSyncExternalStore(subscribeGuideTarget, nameNow, nameNow);
+  // Out of the picture a while: which way it lies (#397 follow-up 1).
+  const whereNow = useCallback(() => guideTargetWhere(step.point), [step.point]);
+  const where = useSyncExternalStore(subscribeGuideTarget, whereNow, whereNow);
   // Until Use names the step's thing, what to do from here (#397 rule 6); a finished step keeps
   // the words it was ticked with.
   const words =
     offStepUse(step, done, lit) ??
-    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target);
+    withTarget(stepText(step, again, done ? undefined : (lit?.kind ?? null)), target, where);
   useHugWords(ref, `${step.id}:${done ? 1 : 0}:${words}`);
   return (
     <div

@@ -214,6 +214,7 @@ import {
   viewAngle,
 } from '../ui/screens/chihuahuas/growl-sign';
 import { selectFoeClose, selectFoeTarget, selectThreat } from '../ui/touch/touch-context';
+import { setGuideView } from '../ui/guide/guide-point';
 import { fightUse, quietInFight } from '../camera/fight-quiet';
 import { fuelAction, inFreeView, UseViewHold } from '../camera/use-in-view';
 import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
@@ -454,6 +455,8 @@ export function createGameScene({
     poser?.poseBody();
     return body;
   };
+  /** Scratch for the guide's view of the world (#397 follow-up 1). */
+  const guideAt = new Vector3();
   /** Where a downed body's chest is drawn, on the ground under it; null with no body drawn. */
   const downedChest = (id: number): { x: number; y: number; z: number } | null => {
     const body = views.get(id)?.character?.body;
@@ -1825,6 +1828,22 @@ export function createGameScene({
         o.castShadow = o.name === 'deadfall';
       });
       scene.add(terrain.root);
+      // The guide names the crate in view, else says where its target lies (#397 follow-up 1).
+      setGuideView({
+        inFrame: (x, y, z) => {
+          guideAt.set(x, y, z).project(camera.camera);
+          return guideAt.z < 1 && Math.abs(guideAt.x) <= 1 && Math.abs(guideAt.y) <= 1;
+        },
+        forward: () => {
+          camera.camera.getWorldDirection(guideAt);
+          return { x: guideAt.x, z: guideAt.z };
+        },
+        halfWidthDeg: () => {
+          const c = camera.camera;
+          const half = Math.atan(Math.tan(((c.fov / 2) * Math.PI) / 180) * c.aspect);
+          return (half * 180) / Math.PI;
+        },
+      });
       pings = new ScenePings({
         host: renderer.domElement.parentElement ?? document.body,
         camera: camera.camera,
@@ -3168,6 +3187,7 @@ export function createGameScene({
       setTagSpot(null);
       setUseWhere(null);
       setPlayerBox(null);
+      setGuideView(null);
       setLightShown(false);
       setFoeMark(null);
       for (let place = 0; place < MOST_TOLD; place++) setFoeArrow(place, null);
