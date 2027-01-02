@@ -51,9 +51,11 @@ for (const [way, device] of [
       await acceptContentWarning(page);
       await page.getByTestId('menu-single-player').tap();
       await expect(page.getByTestId('touch-jump')).toBeVisible({ timeout: 90_000 });
+      note(`${way}: in the game`);
       await expect(page.getByTestId('touch-block')).toHaveAttribute('data-visible', 'true', {
         timeout: 60_000,
       });
+      note(`${way}: the foe is up`);
       // Sample every frame while the look is dragged round.
       await page.evaluate(() => {
         const w = window as unknown as {
@@ -138,7 +140,11 @@ for (const [way, device] of [
       const size = page.viewportSize()!;
       const x0 = size.width * 0.72;
       const y0 = size.height * 0.35;
-      for (let i = 0; i < 70; i++) {
+      // Seventy small looks, or as many as fit in 100 s: on a heavy build (the playable) frames
+      // come slower and the full sweep outran the test's time.
+      const sweepEnd = Date.now() + 100_000;
+      let looks = 0;
+      for (let i = 0; i < 70 && Date.now() < sweepEnd; i++, looks++) {
         await cdp.send('Input.dispatchTouchEvent', {
           type: 'touchStart',
           touchPoints: [{ x: x0, y: y0, id: 2 }],
@@ -179,7 +185,7 @@ for (const [way, device] of [
         if (meets(f.mark, column)) bad.push(`frame ${i}: ${JSON.stringify(f)}`);
       }
       note(
-        `${way}: ${frames.length} frames, the foe behind the player in ${behind}, the diamond in ${shown}, ${bad.length} on or over the player`,
+        `${way}: ${looks} looks, ${frames.length} frames, the foe behind the player in ${behind}, the diamond in ${shown}, ${bad.length} on or over the player`,
       );
       for (const k of [0, 150, 300, 450, 600, 750])
         if (frames[k]) note(`${way}: frame ${k}: ${JSON.stringify(frames[k])}`);
