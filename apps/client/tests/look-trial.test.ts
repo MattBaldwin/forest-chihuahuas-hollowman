@@ -657,7 +657,9 @@ describe('look trial: trees the camera comes up to', () => {
       return Math.min(...out.map((v) => v.z));
     };
     // Behind it, in it, before it with the player's back to it, beside it, both before it.
-    expect(left([0, 2.6], [0, -1.6])).toBe(0);
+    expect(left([0, 2.6], [0, -1.8])).toBe(0);
+    // Right against it a little of it stays, or they would run against nothing.
+    expect(left([0, 2.6], [0, -1.6])).toBe(0.25);
     expect(left([0, 0.5], [0, -3])).toBe(0);
     expect(left([0, 5.4], [0, 1.7])).toBe(1);
     expect(left([2.4, 2.6], [2.4, -1.6])).toBe(1);
@@ -798,7 +800,10 @@ describe('look trial: the menu choice and the walk', () => {
     const trees = grove();
     const left = leaveTraces(trees, TRAIL_LINE);
     expect(left).toEqual(leaveTraces(trees, TRAIL_LINE));
-    expect(new Set(left.map((o) => o.kind)).size).toBe(Object.keys(TRACES).length);
+    expect(new Set(left.map((o) => o.kind)).size).toBe(
+      // (All but what only comes with something else.)
+      Object.keys(TRACES).filter((k) => k !== 'chairPost').length,
+    );
     left.forEach((a, i) => {
       expect(trailDistance(a.x, a.z)).toBeGreaterThan(2.3);
       for (const t of trees) expect(Math.hypot(t.x - a.x, t.z - a.z)).toBeGreaterThan(0.85);
