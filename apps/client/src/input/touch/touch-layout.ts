@@ -679,6 +679,21 @@ export const USE_NAME_SLIDE = 2;
 /** Slid, the room the name above Use keeps from the other buttons, px. */
 export const USE_NAME_SLIDE_GAP = 6;
 
+/** The tail under the name above Use keeps this far from the name's ends (its corners), px. */
+export const USE_NAME_TAIL_INSET = 12;
+
+/**
+ * Where the tail under the name above Use stands (#397 follow-up 8: slid inward, "Camp fire" above
+ * FEED read as LIGHT's name): its middle, px from the name's outer side (the side flush with Use's
+ * outer side before the slide), over Use's middle, kept `USE_NAME_TAIL_INSET` from either end.
+ * `shift` is the slide (`UseNamePlace.shift`), `useWidth` Use's width, `nameWidth` the name's.
+ */
+export function useNameTail(shift: number, useWidth: number, nameWidth: number): number {
+  const over = useWidth / 2 - Math.abs(shift);
+  const far = Math.max(USE_NAME_TAIL_INSET, nameWidth - USE_NAME_TAIL_INSET);
+  return Math.min(far, Math.max(USE_NAME_TAIL_INSET, over));
+}
+
 const crosses = (a: NameBox, b: NameBox): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 

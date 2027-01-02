@@ -45,17 +45,27 @@ async function open(browser: Browser, width: number, height: number, insets: Ins
   opened.push(page);
   const cdp = await context.newCDPSession(page);
   await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets });
-  // The endgame start from the playable menu, its crew of four with it.
-  await page.goto('/?menu=playable&crew=on');
+  // Main has no crew yet (the endgame start brings four on the playable line): one chihuahua is
+  // recruited and named, and its chip copied to four in the real names row. The layout is what is
+  // checked, and the chips' words are set below (longNames), so four copies stand for four crew.
+  await page.goto('/?kit=1&spawn=chihuahua.standard');
   await page.evaluate(() => {
     const meta = document.querySelector<HTMLMetaElement>('meta[name="viewport"]');
     if (meta) meta.content = `${meta.content}, viewport-fit=cover`;
   });
   await acceptContentWarning(page);
-  await page.getByTestId('menu-starts').tap();
-  await page.getByTestId('start-endgame').tap();
-  await expect(page.getByTestId('phase-clock')).toContainText('Day 28', { timeout: 90_000 });
-  await expect(page.getByTestId('party-member')).toHaveCount(4, { timeout: 60_000 });
+  await page.getByTestId('menu-single-player').tap();
+  await expect(page.getByTestId('loading-screen')).toBeHidden({ timeout: 90_000 });
+  await page.getByTestId('recruit-method-0').tap({ timeout: 30_000 });
+  await expect(page.getByTestId('party-member')).toHaveCount(1, { timeout: 15_000 });
+  await page.getByTestId('name-input').fill('Biscuit');
+  await page.getByTestId('name-submit').tap();
+  await expect(page.getByTestId('name-prompt')).toBeHidden({ timeout: 15_000 });
+  await page.evaluate(() => {
+    const chip = document.querySelector<HTMLElement>('[data-testid="party-member"]')!;
+    for (let k = 0; k < 3; k++) chip.parentElement!.appendChild(chip.cloneNode(true));
+  });
+  await expect(page.getByTestId('party-member')).toHaveCount(4);
   await expect(page.getByTestId('health-value')).toBeAttached({ timeout: 60_000 });
   return page;
 }

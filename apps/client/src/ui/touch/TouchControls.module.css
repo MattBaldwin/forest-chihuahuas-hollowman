@@ -427,6 +427,28 @@
   left: 0;
 }
 
+/* #397 follow-up 8: slid inward above Use, "Camp fire" stood by LIGHT and read as its name. A
+   small tail from the name's foot points down at Use's middle (`useNameTail`), in the name's own
+   edge colour (amber, or the plain edge while the guide lights something gold). Straight down,
+   over Use: never a pointer off to the thing in the world. */
+.button .useName[data-place='above']::after {
+  content: '';
+  position: absolute;
+  top: calc(100% + 0.5px);
+  right: var(--use-name-tail, 50%);
+  translate: 50% 0;
+  border-top: 6px solid;
+  border-top-color: inherit;
+  border-right: 5px solid transparent;
+  border-left: 5px solid transparent;
+}
+
+[data-mirror='true'] .button .useName[data-place='above']::after {
+  right: auto;
+  left: var(--use-name-tail, 50%);
+  translate: -50% 0;
+}
+
 .button[data-primary='true'][data-hot='true'] .caption {
   color: rgb(255 196 92 / 95%);
 }

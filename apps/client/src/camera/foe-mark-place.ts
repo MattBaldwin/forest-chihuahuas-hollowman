@@ -152,3 +152,57 @@ export function easeLift(current: number, target: number, dtS: number): number {
   const next = current + (target - current) * k;
   return Math.abs(next - target) < 0.25 ? target : next;
 }
+
+/** How high over the player's head the column a diamond keeps out of reaches, px. */
+export const OVER_HEAD = 60;
+
+/** The column over the player a diamond keeps out of: their outline, and up to `OVER_HEAD`. */
+export function overColumn(player: PlayerShape) {
+  return {
+    left: Math.min(player.body.left, player.head.x - player.head.r),
+    right: Math.max(player.body.right, player.head.x + player.head.r),
+    top: player.head.y - player.head.r - OVER_HEAD,
+    bottom: player.body.bottom,
+  };
+}
+
+/**
+ * #397 follow-up 2: whether a diamond at `spot` stands on or over the player (meets their column,
+ * grown by `pad` px, for hysteresis). Over the player it reads as their own mark, whether the
+ * foe's head is hidden or just peeks beside or over theirs.
+ */
+export function overPlayer(spot: { x: number; y: number }, player: PlayerShape, pad = 0): boolean {
+  const c = overColumn(player);
+  return (
+    spot.x + DIAMOND_TIP > c.left - pad &&
+    spot.x - DIAMOND_TIP < c.right + pad &&
+    spot.y + DIAMOND_TIP > c.top - pad &&
+    spot.y - DIAMOND_TIP < c.bottom + pad
+  );
+}
+
+/** How far a side-placed diamond's edge stands off the player's outline, px. */
+export const SIDE_CLEAR = 6;
+
+/**
+ * #397 follow-up 2 (the supervisor: "foe behind the player: move the diamond sideways to the
+ * visible part of the foe"; the lift above still sat over the player's own head, 10 and 20
+ * sideways). With the foe's head covered by the player's figure: the diamond goes just over the
+ * highest part of the foe that shows beside the player (`parts`: its bones on screen, CSS px),
+ * moved out until it clears the player's outline. Null when no part shows: then no diamond (the
+ * lit crosshair and Attack say a blow lands).
+ */
+export function sideSpot(
+  parts: readonly { readonly x: number; readonly y: number }[],
+  player: PlayerShape,
+): { x: number; y: number } | null {
+  const shown = parts.filter((p) => !within(p, player, 2));
+  if (shown.length === 0) return null;
+  const top = shown.reduce((a, b) => (b.y < a.y ? b : a));
+  const { left, right } = overColumn(player);
+  const mid = (left + right) / 2;
+  const reach = DIAMOND_TIP + SIDE_CLEAR;
+  let x = top.x;
+  if (x > left - reach && x < right + reach) x = x < mid ? left - reach : right + reach;
+  return { x, y: top.y - DIAMOND_TIP - SIDE_CLEAR };
+}

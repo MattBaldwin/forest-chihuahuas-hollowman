@@ -31,6 +31,7 @@ import {
   stickHome,
   nameBesideUseWidth,
   placeUseName,
+  useNameTail,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -873,6 +874,14 @@ function UseName({
         const shift = at.place === 'ABOVE' && at.shift ? `${at.shift}px` : '';
         if (el.style.getPropertyValue('--use-name-shift') !== shift)
           el.style.setProperty('--use-name-shift', shift);
+        // Above Use, a tail from its foot over Use's middle, so the name reads as Use's and
+        // never as the next button's (#397 follow-up 8).
+        const tail =
+          at.place === 'ABOVE'
+            ? `${Math.round(useNameTail(at.shift ?? 0, use.right - use.left, el.offsetWidth))}px`
+            : '';
+        if (el.style.getPropertyValue('--use-name-tail') !== tail)
+          el.style.setProperty('--use-name-tail', tail);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');
