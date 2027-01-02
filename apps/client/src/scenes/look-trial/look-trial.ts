@@ -68,7 +68,7 @@ import {
   Shoulder,
   STAND_OFF,
 } from './boom';
-import { type Hold, Openings } from './openings';
+import { type Hold, Openings, type Shape, shapeOf } from './openings';
 import {
   broadleaf,
   clover,
@@ -494,7 +494,14 @@ export class LookTrial {
       // Nor does a chair with someone in it: they would be left sitting on air.
       // Marked before the scatter gets them: it draws copies of what a shape has by then.
       if (!s.glass && !taken)
-        this.hold({ x, z, yaw, size }, whole([...fitted, s.black], s.cloth, size));
+        this.hold(
+          { x, z, yaw, size },
+          whole([...fitted, s.black], s.cloth, size),
+          shapeOf(
+            [s.wood, s.cloth].filter((g) => g !== undefined),
+            0.3,
+          ),
+        );
       // All of it goes through the scatter, single pieces too: drawn both ways, timber and canvas
       // would each need two shader programs.
       for (const [geometry, plain, dark, m] of [
@@ -574,7 +581,7 @@ export class LookTrial {
       // On its side: upright, a flashlight stands a second boot of shadow up behind it.
       [boot(), 2.45, -4.3, 1.1, 1.42, 0],
     ] as const) {
-      this.hold({ x, z, yaw, size: 1 }, whole([geometry]));
+      this.hold({ x, z, yaw, size: 1 }, whole([geometry]), shapeOf([geometry], 0.3));
       // One instance, untinted: the scatter draws the same material instanced, and a plain mesh
       // of it would link a program of its own (Low had 42 for 40). White leaves its colour as it is.
       const mesh = new InstancedMesh(geometry, props, 1);
@@ -793,9 +800,10 @@ export class LookTrial {
         all.push({ ...f, tint: f.tint ?? 0, kind: 7, r: 1.7 });
     for (const t of all) kinds[t.kind]!.at.push(t);
     const stand = (t: Placed & { kind: number }) => {
-      const [stem, high] = [GIRTH[t.kind]! * t.size, YOUNG[t.kind]! * t.size];
-      if (high === Infinity) this.openings.tree(t.x, t.z, stem);
-      else this.openings.young(t.x, t.z, drawnHeight(t.x, t.z), 1.2 * t.size, high, stem);
+      const { x, z, size } = t;
+      const [stem, high] = [GIRTH[t.kind]! * size, YOUNG[t.kind]! * size];
+      if (high === Infinity) this.openings.tree(x, z, stem);
+      else this.openings.young(x, z, drawnHeight(x, z), 1.2 * size, high, stem, THICK * size);
     };
     for (const t of all) if (t.kind < 5) stand(t);
     const plant = (k: (typeof kinds)[number]) => {
@@ -863,7 +871,7 @@ export class LookTrial {
       });
       for (const t of k.at) {
         stand({ ...t, kind: last });
-        this.posts.push({ x: t.x, z: t.z, r: 0.2 * t.size, h: 7 * t.size });
+        this.posts.push({ x: t.x, z: t.z, r: THICK * t.size, h: 7 * t.size });
       }
       plant(k);
     }.bind(this);
@@ -949,16 +957,21 @@ export class LookTrial {
   private readonly mounds: Mound[] = [];
   private readonly glances = new Glances();
   private readonly openings = new Openings();
-  private hold(at: Placed, hold: Hold, head?: readonly [number, number, number]): void {
+  private hold(
+    at: Placed,
+    hold: Hold,
+    shape: Shape,
+    head?: readonly [number, number, number],
+  ): void {
     const y = drawnHeight(at.x, at.z);
     // Tents and huts: what would hide a player from the waist up. No rock is that high.
     // Over a tent the camera looks; it only goes in a fight, where the camera does not rise.
-    if (!isBig(at.size, hold)) this.openings.prop(at, y, hold, head);
+    if (!isBig(at.size, hold)) this.openings.prop(at, y, hold, head, shape);
     else {
       if (hold[1] * at.size < LOOKS_OVER) {
         this.mounds.push(moundOf(at, y, hold));
         this.openings.tent(at, y, hold);
-      } else this.openings.big(at, y, hold);
+      } else this.openings.big(at, y, hold, shape);
     }
     if (hold[1] * at.size > 0.8 && Math.min(hold[0], hold[2]) * at.size > 0.5) {
       const off = isBig(at.size, hold) && hold[1] * at.size > HEAD_HIGH ? STAND_OFF : 0;
@@ -994,7 +1007,7 @@ export class LookTrial {
       Object.entries(TRACES).map(([k, make]) => [k, make()]),
     ) as Record<TraceKind, Trace>;
     const outlines = Object.fromEntries(
-      Object.entries(shapes).map(([k, t]) => [k, footprint([t.shape], TALL)]),
+      Object.entries(shapes).map(([k, t]) => [k, footprint([t.plan ?? t.shape], TALL)]),
     ) as Record<TraceKind, Footprint>;
     const all = leaveTraces(this.grown, TRAIL_LINE, undefined, this.standing, outlines);
     // In some of the gaps of the closed edge there is one thing to look at, out of reach.
@@ -1004,6 +1017,17 @@ export class LookTrial {
       all.push({ kind, x, z, yaw: Math.atan2(-nx, -nz) + 0.5 * Math.sin(i * 2.3) });
     });
     yield* this.firs(all);
+    const beside = new Set<string>();
+    for (const { kind, x, z, yaw } of [...all])
+      for (const [other, a, b] of shapes[kind].with ?? []) {
+        beside.add(other);
+        all.push({
+          kind: other as TraceKind,
+          x: x + a * Math.cos(yaw) + b * Math.sin(yaw),
+          z: z - a * Math.sin(yaw) + b * Math.cos(yaw),
+          yaw,
+        });
+      }
     for (const [kind, t] of Object.entries(shapes)) {
       yield;
       const hold = whole([t.shape, t.far, t.shade, t.glass, t.flame, t.spark], t.body ?? t.shape);
@@ -1015,7 +1039,8 @@ export class LookTrial {
           size: 1,
           tint: 0.32 * Math.sin(o.x * 7.1 + o.z * 3.7),
         }));
-      for (const o of at) this.hold(o, hold, t.lamp);
+      const shape = shapeOf([t.body ?? t.shape], isBig(1, hold) ? 0.5 : 0.3);
+      for (const o of at) this.hold(o, hold, shape, t.lamp);
       // What lies along the ground is fitted to it, spot by spot.
       const fit = (g: BufferGeometry, o: Placed) => (t.lies ? settle(g.clone(), o, t.lies) : g);
       const sets = t.lies ? at.map((o) => [o]) : [at];
@@ -1064,17 +1089,20 @@ export class LookTrial {
           this.scatter(m, levels, set, { cell: 1, reach: 3.6 });
         }
       // Grass grows up to a post, through the soil round its foot.
-      const f = footprint([t.body && !t.lies ? t.body : t.shape]);
+      const f = footprint([t.body && !t.lies ? t.body : (t.plan ?? t.shape)]);
       for (const { x, z, yaw } of at) {
-        this.footprints.add(f, x, z, yaw);
-        this.left.push({ x, z, clear: t.clear });
+        // What comes with something else stands on the ground that one keeps clear.
+        if (!beside.has(kind)) {
+          this.footprints.add(f, x, z, yaw);
+          this.left.push({ x, z, clear: t.clear });
+          this.posts.push({ x, z, r: t.solid, h: hold[1], shaped: true });
+        }
         for (const [a, b] of t.feet ?? [])
           this.slight.push({
             x: x + a * Math.cos(yaw) + b * Math.sin(yaw),
             z: z - a * Math.sin(yaw) + b * Math.cos(yaw),
             r: 0.05,
           });
-        this.posts.push({ x, z, r: t.solid, h: hold[1], shaped: true });
         if (!t.lamp) continue;
         const [a, y, b] = t.lamp;
         this.lanterns.push(
@@ -2296,6 +2324,8 @@ function solid(g: BufferGeometry, mark = 1): BufferGeometry {
   const n = g.getAttribute('position').count;
   return g.setAttribute('aHold', new BufferAttribute(new Float32Array(n).fill(mark), 1));
 }
+/** As thick as this (m, by its size) a young tree stops somebody: its boughs count. */
+const THICK = 0.2;
 /** How far a stone goes with the slope it lies on. */
 const ROCK_TILT = 0.8;
 /** Where the top points of what goes with the slope by a share of `much`. */
