@@ -187,8 +187,11 @@ export class BodyRests {
   private readonly beyond: readonly Part[][];
   /** All that it lies on: no head, no legs. */
   private readonly trunk: Part[] = [];
-  /** How high its hips were (m), how fast they came down, the fastest so far (m/s), and how high over the ground (m). */
-  private readonly drop = new Float64Array([NaN, 0, 0, 0]);
+  /**
+   * How high its hips were (m), how fast they came down, the fastest so far (m/s), how high over the
+   * ground (m), and how much further they could have fallen (m).
+   */
+  private readonly drop = new Float64Array([NaN, 0, 0, 0, 0]);
   /** How far the body is moved for it, up positive (m). */
   private readonly by = new Float64Array(1);
 
@@ -483,6 +486,7 @@ export class BodyRests {
     )
       this.landed[0] = this.landed[0]! + dt;
     this.drops(ground);
+    this.follows(model, ground, dt);
     // (No elbow in the ground either; the hand stays down.)
     for (let i = 0; this.landed[0]! > 0 && i < this.arms.length; i++) {
       const { joints, shin, skin } = this.arms[i]!;
@@ -539,11 +543,30 @@ export class BodyRests {
         this.up(this.legs, ground);
       }
     }
+    drop[4] = Number.isNaN(was) ? 0 : Math.max(0, -early);
     const now = high + Math.max(0, early);
     drop[1] = Number.isNaN(was) || dt <= 0 ? 0 : Math.max(0, (was - now) / dt);
     drop[0] = now;
     drop[2] = Math.max(drop[2]!, drop[1]!);
     drop[3] = now - under;
+  }
+
+  /**
+   * It lay on a shoulder as its arm was still in the ground: brought up, that one took the shoulder along, and
+   * all of it hung over the ground for a picture. It comes down after it, no faster than it falls.
+   */
+  private follows(model: Object3D, ground: Ground, dt: number): void {
+    const { drop } = this;
+    const over = Math.min(drop[4]!, above(this.parts, ground));
+    if (!(over > 0.002) || dt <= 0) return;
+    const by = over / (model.parent?.getWorldScale(at).y ?? 1);
+    this.by[0] = this.by[0]! - by;
+    model.position.y -= by;
+    model.updateWorldMatrix(false, true);
+    drop[0] = drop[0]! - over;
+    drop[1] = drop[1]! + over / dt;
+    drop[2] = Math.max(drop[2]!, drop[1]!);
+    drop[3] = drop[3]! - over;
   }
 
   /** Moves it up or down until the lowest of these parts of it is on the ground. */

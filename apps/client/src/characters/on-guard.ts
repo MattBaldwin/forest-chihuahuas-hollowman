@@ -69,6 +69,11 @@ export class OnGuard {
     if (state[0]! >= STANDS - AFTER_HOLD) state[0] = STANDS - AFTER_HOLD;
   }
 
+  /** A blow of its own has the body: it comes back to this little by little, not in one picture. */
+  waits(): void {
+    this.state[2] = 0;
+  }
+
   /** `free`: it stands, with nothing else for its legs to do. */
   update(dt: number, free: boolean): void {
     const { state, rig } = this;

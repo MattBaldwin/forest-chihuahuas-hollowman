@@ -1425,7 +1425,9 @@ export class CharacterView {
       this.jolt?.update(dt > 0 ? dt : real * this.gives);
       this.blows!.steady(dt, this.jolt?.active === true);
       this.settleOnGround(input, dt, real, layer, airborne);
-      this.step?.waits();
+      this.step?.waits(real);
+      this.guard?.waits();
+      this.plant?.see();
       // What holds the other moves to a pace goes on from here once they are back.
       this.pace?.see();
       this.headPace?.update(real, true, 1, false);
@@ -1653,7 +1655,13 @@ export class CharacterView {
       }
       return true;
     }
-    if (was) this.joins.request(JOIN.locomotion, 1, false, false, false, NO_HURRY);
+    if (was) {
+      this.joins.request(JOIN.locomotion, 1, false, false, false, NO_HURRY);
+      if (input.speed < WALKS) {
+        this.step?.forgets();
+        this.plant?.watch();
+      }
+    }
     return false;
   }
 
@@ -1728,6 +1736,7 @@ export class CharacterView {
         const steps = own ? this.blows!.stepsWith : (this.step?.stepsWith ?? -1);
         const lasts = steps < 0 ? 0 : own ? this.blows!.stepsFor(steps) : this.step!.stepsFor;
         const thrown = own || steps < 0 ? 0 : this.step!.stepsAt;
+        this.plant.groundAt = this.groundAt;
         this.plant.update(
           real,
           ground,

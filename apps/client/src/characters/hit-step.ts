@@ -115,6 +115,9 @@ const SINKS = 1.2;
 /** How fast it lets go when the body has something else to do (1/s). */
 const LET_GO = 14;
 
+/** In a blow of its own for so long after it was struck (s), it has nothing left to catch. */
+const FOUGHT_ON = 0.3;
+
 /** Ground that differs by this much (m) from one side of it to the other, so far off (m), is a bank. */
 const BANK = 0.02;
 const AROUND = 0.3;
@@ -171,6 +174,8 @@ export class HitStep {
   private readonly over = [false, false];
   private t = Number.POSITIVE_INFINITY;
   private weight = 0;
+  /** How long a blow of its own has had the body since (s). */
+  private waited = 0;
   /** Where the body was a frame ago. */
   private readonly was = new Vector3();
   /** It walked or ran as the blow landed. */
@@ -216,6 +221,7 @@ export class HitStep {
     this.heavy = 0;
     this.again = again;
     this.t = FIRST;
+    this.waited = 0;
     this.own[2] = 0;
     this.root?.getWorldPosition(this.was);
     this.weight = 1;
@@ -261,9 +267,18 @@ export class HitStep {
    * on the way in put them back 0.7 m to where they had stood then, for one picture, as the blow was
    * broken off by the next.
    */
-  waits(): void {
+  waits(dt: number): void {
     if (!this.active) return;
+    this.waited += dt;
     for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.stood[i]!);
+  }
+
+  /**
+   * It comes out of a blow and its guard of itself. Going on with that for `FOUGHT_ON` and more it was not
+   * knocked out of it: the step to catch itself came seconds later, and for nothing.
+   */
+  forgets(): void {
+    if (this.waited > FOUGHT_ON) this.t = Number.POSITIVE_INFINITY;
   }
 
   /** The blow just landed was a heavy one: it staggers. */

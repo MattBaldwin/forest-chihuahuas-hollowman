@@ -8,6 +8,7 @@
  * On the skeleton, over all that poses it. Allocates nothing per frame.
  */
 import { Vector3 } from 'three';
+import type { GroundAt } from './ground-contact';
 import type { LegRig } from './leg-rig';
 
 /** After a blow it watches the feet for this long (s), then until neither is held. */
@@ -41,6 +42,11 @@ const SINK = 0.12;
 const WALKING = 1.2;
 /** ... and go down and up again no faster than this (m/s). */
 const SINKS = 0.9;
+
+/** A foot waits this long (s) for the other one to land, and no longer. */
+const PATIENT = 0.25;
+/** Pictures this far apart (s) are too few to take turns in. */
+const SELDOM = 0.06;
 
 /** What a foot does: goes with the pose, stands, or steps. */
 const WITH = 0;
@@ -85,6 +91,18 @@ export class FootPlant {
     this.time[2] = 0;
   }
 
+  /** Something else has the legs, and this is where it has drawn the feet. */
+  see(): void {
+    if (this.active) return;
+    this.rig.hips.updateWorldMatrix(true, true);
+    for (let i = 0; i < 2; i++) this.rig.legs[i]![2].getWorldPosition(this.at[i]!);
+  }
+
+  /** It lets go of them now, standing: from where `see` last had them each steps home, one at a time. */
+  watch(): void {
+    this.time[2] = 0;
+  }
+
   /** It is off the ground, or falling: nothing to stand on. */
   drop(): void {
     this.time[2] = Number.POSITIVE_INFINITY;
@@ -93,9 +111,14 @@ export class FootPlant {
     this.time[5] = 0;
   }
 
+  /** The ground's height under each foot: by that under the body the upper one on a slope was always in the air. */
+  groundAt: GroundAt = null;
+  /** An ankle no higher than this is down, for each foot (m). */
+  private readonly lows = [0, 0];
+
   /** Foot `i` is on its way, or was drawn off the ground. */
-  private flies(i: number, low: number): boolean {
-    return this.does[i] === STEPS || this.at[i]!.y > low;
+  private flies(i: number): boolean {
+    return this.does[i] === STEPS || this.at[i]!.y > this.lows[i]!;
   }
 
   /** Over the pose, once a frame. `ground`: its height under the body; `size`: against a person; `speed`: at which it walks
@@ -117,17 +140,24 @@ export class FootPlant {
     const { rig, at, from, does, time } = this;
     time[2] = time[2]! + dt;
     rig.hips.updateWorldMatrix(true, true);
-    const low = ground + LOW * size;
     const runs = Math.max(0, speed - RUNNING);
     const fastest = Math.min(FASTEST + runs, FASTEST_RUNNING) * size * dt;
     const deepest = SINK * size * Math.max(0, 1 - speed / WALKING);
     let sink = 0;
     let holds = false;
-    for (let i = 0; i < 2; i++) rig.legs[i]![2].getWorldPosition(rig.goal(i));
+    // (One thrown back by a heavy blow, or off in a dodge, has no time for turns: held, its foot shot after the body.)
+    // (Nor has one drawn so seldom: a picture more in the air is a tenth of a second.)
+    const turns = !strikes && catches <= FASTEST && speed < WALKING && dt < SELDOM;
+    for (let i = 0; i < 2; i++) {
+      const goal = rig.goal(i);
+      rig.legs[i]![2].getWorldPosition(goal);
+      this.lows[i] = (this.groundAt?.(goal.x, goal.z) ?? ground) + LOW * size;
+    }
     for (let i = 0; i < 2; i++) {
       const goal = rig.goal(i);
       const was = at[i]!;
       const gap = flat(goal, was);
+      const low = this.lows[i]!;
       if (does[i] === WITH) {
         // (The other one is on its way: this one may not leave the ground now.)
         const lifts = goal.y > low;
@@ -135,7 +165,7 @@ export class FootPlant {
         const flown = was.y > low || lifts;
         // (Struck in a lunge the first one has far to come back: the next one's turn came by the clock,
         // and both boots flew.)
-        const early = i === steps && !strikes && was.y <= low && this.flies(1 - i, low);
+        const early = turns && i === steps && was.y <= low && this.flies(1 - i);
         const thrown = i === steps && catches > 0 && gap > (flown ? catches : CREEPS) * size * dt;
         if (
           !thrown &&
@@ -156,10 +186,11 @@ export class FootPlant {
       if (does[i] === STEPS && i === steps && !catches && this.lifts[i]! > 0) does[i] = STANDS;
       if (does[i] === STANDS) {
         // Never both off the ground at once.
-        const other = this.flies(1 - i, low);
+        // (A pose may keep the other up for good: nobody stands pinned for that.)
+        const other = this.flies(1 - i) && !(turns && time[i]! > PATIENT);
         by.copy(was);
         const short = rig.beyond(rig.legs[i]!, by) > deepest;
-        if (i === steps && (strikes || !other || was.y > low)) {
+        if (i === steps && (!turns || !other || was.y > low)) {
           does[i] = STEPS;
           time[i] = dt;
           time[3 + i] = Math.max(dt, lasts);

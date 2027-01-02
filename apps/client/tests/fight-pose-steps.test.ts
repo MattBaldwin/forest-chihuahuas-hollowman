@@ -15,25 +15,32 @@ interface Moment {
   arm: number;
   /** ... and a sole's, against the way the body stands. */
   sole: number;
+  /** How far the hips went since the last picture, and how high they are (m). */
+  hips: number;
+  height: number;
   /** How far the slower of both feet went over the ground (m). */
   both: number;
 }
 
-async function fight(weapon: string | null, seconds = 5.5): Promise<Moment[]> {
+async function fight(
+  weapon: string | null,
+  { seconds = 5.5, taps = CHAIN, foes = ONE, health = 35 } = {},
+): Promise<Moment[]> {
   let now = 0;
   const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
   const stage = await fightStage({
     fps: FPS,
     foe: 'enemy.hollowed',
-    foes: ONE,
+    foes,
     weapon,
-    health: 35,
+    health,
     assist: true,
     trial: true,
     light: false,
     hands: true,
   });
   const arms = new Map<string, Quaternion>();
+  const middles = new Map<number, Vector3>();
   const feet = new Map<string, { at: Vector3; way: Quaternion }>();
   const all: Moment[] = [];
   const press = (at: number, f: number, button: 'jump' | 'attackLight') => {
@@ -42,13 +49,16 @@ async function fight(weapon: string | null, seconds = 5.5): Promise<Moment[]> {
   };
   for (let f = -5 * FPS; f < seconds * FPS; f++) {
     press(-5 * FPS, f, 'jump');
-    for (const t of CHAIN) press(Math.round(t * FPS), f, 'attackLight');
+    for (const t of taps) press(Math.round(t * FPS), f, 'attackLight');
     now += 1000 / FPS;
     stage.step();
     for (const { id, view } of stage.seen()) {
       const { root, character } = view;
       root.updateWorldMatrix(true, true);
       const hips = root.getObjectByName('Hips')!.getWorldQuaternion(new Quaternion()).invert();
+      const middle = root.getObjectByName('Hips')!.getWorldPosition(new Vector3());
+      const gone = middle.distanceTo(middles.get(id) ?? middle);
+      middles.set(id, middle);
       const turns = ['LowerArmL', 'HandL'].map((name) => {
         const way = root.getObjectByName(name)!.getWorldQuaternion(new Quaternion());
         way.premultiply(hips);
@@ -74,6 +84,8 @@ async function fight(weapon: string | null, seconds = 5.5): Promise<Moment[]> {
           mine: id === stage.me,
           blow: character!.swing !== null && character!.swing !== undefined,
           arm: Math.max(...turns),
+          hips: gone,
+          height: middle.y,
           sole: Math.max(...moved.map((m) => m.turn)),
           both: Math.min(...moved.map((m) => m.goes)),
         });
@@ -84,7 +96,7 @@ async function fight(weapon: string | null, seconds = 5.5): Promise<Moment[]> {
   return all;
 }
 
-const worst = (of: Moment[], what: 'arm' | 'sole' | 'both') =>
+const worst = (of: Moment[], what: 'arm' | 'sole' | 'both' | 'hips') =>
   of.reduce((a, b) => (b[what] > a[what] ? b : a));
 
 describe('from one picture to the next (#310)', () => {
@@ -108,4 +120,20 @@ describe('from one picture to the next (#310)', () => {
     const at = worst(all, 'both');
     expect(at.both, `picture ${at.picture}`).toBeLessThan(0.05);
   });
+
+  // (A hit taken in its own blow waited for that and its guard to be over, and then threw him back.)
+  it.each([null, 'item.stick', 'item.rock'])(
+    'comes out of its guard with no blow to catch, and foot by foot (%s)',
+    async (held) => {
+      const foes = [{ ahead: 14, right: 0 }];
+      const all = await fight(held, { seconds: 5.7, taps: [0.4, 2.2], foes });
+      const ends = all.filter((m) => m.mine && !m.blow && m.picture > 2.2 * FPS + 30);
+      expect(ends.length).toBeGreaterThan(60);
+      const both = worst(ends, 'both');
+      expect(both.both, `picture ${both.picture}`).toBeLessThan(0.03);
+      const hips = worst(ends, 'hips');
+      expect(hips.hips, `picture ${hips.picture}`).toBeLessThan(0.05);
+      expect(Math.min(...ends.map((m) => m.height))).toBeGreaterThan(0.74);
+    },
+  );
 });

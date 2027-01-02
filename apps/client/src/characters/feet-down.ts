@@ -18,7 +18,7 @@ const STEPS_FOR = 0.16;
 /** ... and in so long once it walks: let go at once, the foot sprang after the body. */
 const GOES_FOR = 0.12;
 /** Or so long for each radian its sole has to turn (s): a quarter turn is no faster than a step. */
-const TURNS_FOR = 0.15;
+const TURNS_FOR = 0.1;
 const LIFT = 0.05;
 /** Less than this (m) is not worth a step: it goes as the foot stands. */
 const NEAR = 0.02;
