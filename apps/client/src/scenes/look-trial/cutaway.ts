@@ -13,6 +13,7 @@ import {
   type BuildingPlan,
   DOOR,
   drawnUp,
+  reeledIn,
   hung,
   narrowed,
   type Room,
@@ -178,12 +179,20 @@ export class Sight {
     const inWay = new Set<number>();
     const drawn = this.solids.map(({ kind, half: of, wall: on }, i) => {
       const box = this.boxes[i]!;
-      // The next room's floor stays, a step outside an open wall does not.
-      if (kind === 'floor') return !open.some(([a, b, k]) => nearest(box, a, b) > k - WALL);
+      // The next room's floor stays, and a step outside goes with the ground round it: where the
+      // picture starts. Gone before, the ground under it lay bare.
+      if (kind === 'floor') return true;
       if (of && above === of) return false;
       // The roof is one over all rooms, but what hangs under it in the next one goes with the wall.
       if (kind === 'roof') return true;
-      if (on && past.some(([a, b, k]) => (on[0] === 'x' ? a : b) * on[1] > k - 1e-6)) return false;
+      if (on) {
+        // Only a wall across the same way: one in the middle of the house would take all others along.
+        const gone = past.some(([a, b, k]) => {
+          const way = on[0] === 'x' ? a : b;
+          return way !== 0 && way * on[1] > k - 1e-6;
+        });
+        if (gone) return false;
+      }
       // Wholly on the camera's side of a wall that is not there.
       if (past.some(([a, b, k]) => nearest(box, a, b) > k - WALL)) return false;
       if (!this.tall.has(i) || this.clear(i, chest, eye)) return true;
@@ -390,6 +399,8 @@ interface Rafter {
   first: number;
   at: Float32Array;
   up: number;
+  /** Or not a rafter but something on a rope, and how low that hangs. */
+  rope?: { hangs: NonNullable<Solid['hangs']>; end: number };
 }
 
 /** Which part of the picture something is drawn in. */
@@ -453,7 +464,18 @@ export class Cutaway {
     for (const [i, g] of parts.entries()) {
       const { array, count } = g.getAttribute('position');
       const x = solids[i]!.rafter;
+      const { hangs } = solids[i]!;
       if (x !== undefined) this.rafters.push({ x, first, at: Float32Array.from(array), up: 0 });
+      else if (hangs) {
+        const end = Math.min(...array.filter((_, k) => k % 3 === 1));
+        this.rafters.push({
+          x: hangs[0],
+          first,
+          at: Float32Array.from(array),
+          up: 0,
+          rope: { hangs, end },
+        });
+      }
       first += count;
     }
     this.at = { ...at, c: Math.cos(at.yaw), s: Math.sin(at.yaw) };
@@ -569,7 +591,8 @@ export class Cutaway {
     const { geometry } = this.meshes[0]!.mesh;
     const to = geometry.getAttribute('position') as BufferAttribute;
     for (const r of this.rafters) {
-      const up = eye ? drawnUp(plan, r.x, eye) : 0;
+      let up = 0;
+      if (eye) up = r.rope ? reeledIn(r.rope.hangs, r.rope.end, eye) : drawnUp(plan, r.x, eye);
       if (up === r.up) continue;
       r.up = up;
       for (let k = 0; k < r.at.length; k += 3) {

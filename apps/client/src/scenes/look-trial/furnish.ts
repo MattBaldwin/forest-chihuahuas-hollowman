@@ -177,6 +177,10 @@ class Maker {
   }
 }
 
+/** Whether a spot is in a room or right before one of its walls (m). */
+const near = (r: BuildingPlan['rooms'][number], x: number, z: number) =>
+  Math.abs(x - r.x) < r.hx + 0.01 && Math.abs(z - r.z) < r.hz + 0.7;
+
 /** A rope laid along these points, bent and not broken at them. */
 function rope(m: Maker, at: [number, number, number][], radius: number, k: Color): void {
   const line = new CatmullRomCurve3(
@@ -718,8 +722,8 @@ const curtain: Make = (m, { x, y, z, hx, h }) => {
   for (const side of [1, -1])
     sheetOf(
       m.b,
-      side > 0 ? 84 : 32,
-      side > 0 ? 10 : 7,
+      side > 0 ? 60 : 24,
+      side > 0 ? 8 : 4,
       // Two sides of one cloth, in one place: of each only its front is drawn.
       (s, v) => at(side > 0 ? s : 1 - s, v),
       (s, v) => {
@@ -929,8 +933,8 @@ const bed: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
   };
   cloth(
     m,
-    44,
-    16,
+    40,
+    12,
     // Turned so that its outer side is the one whose face it is.
     (s, v) => lay(fx * fz > 0 ? 1 - s : s, v),
     (q, v, side) => {
@@ -945,6 +949,15 @@ const bed: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
             (side > 0 ? 1 : 0.55),
         );
     },
+  );
+  // Turned over and sewn where it ends.
+  m.pipe(
+    Array.from({ length: 15 }, (_, i): [number, number, number, number] => [
+      ...(lay(0.004, i / 14).toArray() as [number, number, number]),
+      0.015,
+    ]),
+    wool.clone().multiplyScalar(0.85),
+    5,
   );
   m.as('plain');
   // At its foot somebody small slept: a basket, its cushion worn hollow, a tin bowl.
@@ -1179,7 +1192,7 @@ const generator: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
       stop(0.02 - i * 0.03, 0.29, 0, i % 2 ? 0.145 : 0.158),
     ).concat([stop(-0.43, 0.29, 0, 0.12), stop(-0.435, 0.29, 0, 0.001)]),
     c('#4a5b57'),
-    18,
+    14,
   );
   m.as('iron');
   // The tank.
@@ -1233,6 +1246,20 @@ const generator: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
   );
   m.board(P(-0.17, 0.455, b - 0.03), P(-0.07, 0.455, b - 0.03), 0.03, 0.03, c('#a8392c'), front);
   m.board(P(0.455, 0.4, 0.05), P(0.455, 0.4, 0.15), 0.03, 0.03, c('#1c1a19'));
+  // The crank it is started with, its grip painted for who has to find it in the dark.
+  const turn = (w: number, t: number, k: number) => stop(0.17 + k * 0.17, 0.3 + k * 0.13, b + w, t);
+  m.pipe(
+    [turn(-0.2, 0.03, 0), turn(-0.05, 0.03, 0), turn(-0.05, 0.016, 0), turn(0.05, 0.016, 0)]
+      .concat([turn(0.07, 0.016, 0.12), turn(0.07, 0.016, 0.9), turn(0.09, 0.013, 1)])
+      .concat([turn(0.19, 0.013, 1)]),
+    c('#8d9092'),
+    7,
+  );
+  m.pipe(
+    [turn(0.1, 0.001, 1), turn(0.101, 0.024, 1), turn(0.215, 0.026, 1), turn(0.22, 0.001, 1)],
+    c('#d9a21e'),
+    9,
+  );
   // Beside it a can of fuel, pressed with a cross.
   const olive = c('#5b6340');
   const q = (u: number, t: number, w: number) => P(-hx - 0.3 + u, t, -0.1 + w);
@@ -1379,7 +1406,71 @@ function fuses(plan: BuildingPlan, m: Maker): Solid['wall'] {
   m.as('plain');
   return [alongX ? 'z' : 'x', line];
 }
+/** A rain barrel: staves, two hoops, and the lid on it. */
+const barrel: Make = (m, { x, y, z, hx, h }) => {
+  const r = hx - 0.01;
+  const belly = (t: number) => r * (0.86 + 0.14 * Math.sin(Math.PI * t));
+  m.turned(
+    x,
+    y,
+    z,
+    [
+      [0, h - 0.035],
+      [belly(1) - 0.02, h - 0.035],
+      [belly(1) - 0.02, h],
+      [belly(1), h],
+      [belly(0.75), 0.75 * h],
+      [belly(0.5), 0.5 * h],
+      [belly(0.25), 0.25 * h],
+      [belly(0), 0],
+    ],
+    WOOD.grey,
+    14,
+  );
+  m.as('wood', true);
+  for (const t of [0.17, 0.83])
+    m.turned(
+      x,
+      y,
+      z,
+      [
+        [belly(t + 0.05) - 0.005, (t + 0.025) * h],
+        [belly(t + 0.025) + 0.007, (t + 0.024) * h],
+        [belly(t - 0.025) + 0.007, (t - 0.024) * h],
+        [belly(t - 0.05) - 0.005, (t - 0.025) * h],
+      ],
+      RUST,
+      14,
+    );
+  m.as('plain', true);
+};
+
+/** Firewood against the wall, its sawn ends out. */
+const logs: Make = (m, { x, y, z, hx, hz, h, fz }) => {
+  const r = h / 6.4;
+  for (const [row, n] of [5, 4, 3].entries())
+    for (let i = 0; i < n; i++) {
+      const k = m.rng.float(0.86, 1.06);
+      const at = (d: number) =>
+        V(
+          x + (i - (n - 1) / 2) * (hx / 2.55) + m.rng.float(-0.01, 0.01),
+          y + r + row * r * 1.72,
+          z + fz * d,
+        );
+      m.sawn(
+        at(-hz),
+        at(hz - m.rng.float(0, 0.07)),
+        circle(r * 1.06 * k, 7),
+        [WOOD.dark.clone().multiplyScalar(m.rng.float(0.6, 0.85))],
+        [m.tone(WOOD.pale, 0.1)],
+      );
+    }
+  m.as('wood', true);
+};
+
 const MAKES: Record<string, Make | undefined> = {
+  barrel,
+  logs,
   table,
   stove,
   shelf,
@@ -1405,6 +1496,7 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
           const d = line + s * (w.t / 2 + off);
           return alongX ? V(mid + u, floor + y, d) : V(d, floor + y, mid + u);
         };
+        const hang = q;
         const p = q(0, 1, 0.3);
         const room = plan.rooms.findIndex(
           (r) => Math.abs(p.x - r.x) < r.hx && Math.abs(p.z - r.z) < r.hz,
@@ -1489,41 +1581,62 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
           }
         m.as('wood', !inside);
         out.push({ m, kind: 'trim', wall: [alongX ? 'z' : 'x', line] });
-        if (inside && outer && o.sill === 0) {
-          // Its door stands open against the wall.
-          const d = new Maker(rng, Math.max(0, room));
+        if (!inside && outer && o.sill === 0) {
+          // Its door stands open, out to the wood, and hangs by its lower hinge.
+          const d = new Maker(
+            rng,
+            Math.max(
+              0,
+              plan.rooms.findIndex((r) => near(r, mid, line)),
+            ),
+          );
+          const [turn, sunk] = [0.23, 0.075];
+          // `t` from its hinges along it, `y` up, `off` before its face.
+          const q = (t: number, y: number, off: number) =>
+            hang(
+              -a - 0.07 - t * Math.cos(turn) - y * sunk + off * Math.sin(turn),
+              y - t * sunk + 0.07,
+              0.06 + t * Math.sin(turn) + off * Math.cos(turn),
+            );
           const n = 6;
+          const wide = o.w - 0.04;
           for (let i = 0; i < n; i++)
             d.board(
-              q(-a - 0.1 - ((i + 0.5) * o.w) / n, 0.02, 0.07),
-              q(-a - 0.1 - ((i + 0.5) * o.w) / n, o.top - 0.03, 0.07),
-              o.w / n - 0.005,
+              q(((i + 0.5) * wide) / n, 0, 0),
+              q(((i + 0.5) * wide) / n, o.top - 0.04, 0),
+              wide / n - 0.006,
               0.04,
               c('#6f8378'),
               face,
+              0,
             );
-          for (const t of [0.3, 1.05, 1.8])
-            d.board(
-              q(-a - 0.12, t, 0.102),
-              q(-a - o.w - 0.06, t, 0.102),
-              0.12,
-              0.026,
-              c('#5f7268'),
-              face,
-            );
-          d.as('wood');
-          for (const t of [0.3, 1.8])
-            d.board(q(-a - 0.02, t, 0.12), q(-a - 0.5, t, 0.12), 0.04, 0.008, IRON, face);
+          for (const t of [0.28, 1.75])
+            d.board(q(0.02, t, 0.03), q(wide - 0.02, t, 0.03), 0.13, 0.026, c('#5f7268'), face, 0);
+          // The brace that did not hold it up.
+          d.board(
+            q(0.06, 1.66, 0.03),
+            q(wide - 0.08, 0.36, 0.03),
+            0.11,
+            0.024,
+            c('#5f7268'),
+            face,
+            0,
+          );
+          d.as('wood', true);
+          d.board(q(-0.05, 0.28, 0.05), q(0.44, 0.28, 0.05), 0.04, 0.008, IRON, face, 0);
+          // The upper one has come off the post and hangs from the door.
+          d.board(q(0.03, 1.75, 0.05), q(0.44, 1.75, 0.05), 0.04, 0.008, IRON, face, 0);
+          d.board(q(0.04, 1.77, 0.05), q(-0.02, 1.6, 0.09), 0.04, 0.008, IRON, face, 0);
           d.pipe(
             [
-              [...q(-a - o.w, 1.02, 0.11).toArray(), 0.012],
-              [...q(-a - o.w, 1.02, 0.17).toArray(), 0.026],
-              [...q(-a - o.w, 1.02, 0.19).toArray(), 0.001],
+              [...q(wide - 0.08, 1.0, 0.03).toArray(), 0.012],
+              [...q(wide - 0.08, 1.0, 0.09).toArray(), 0.026],
+              [...q(wide - 0.08, 1.0, 0.11).toArray(), 0.001],
             ] as [number, number, number, number][],
             c('#9a7b3c'),
-            10,
+            8,
           );
-          d.as('plain');
+          d.as('plain', true);
           out.push({ m: d, kind: 'trim', wall: [alongX ? 'z' : 'x', line] });
         }
       }
@@ -1539,6 +1652,7 @@ interface Part {
   wall?: Solid['wall'];
   half?: 1 | -1;
   rafter?: number;
+  hangs?: Solid['hangs'];
 }
 
 /** Wood drawn by where it is, in one colour: what the camera's own faces show of it meets it. */
@@ -1664,7 +1778,8 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         (f) => f.x > a && f.x < b && Math.abs(f.z) < f.hz && f.h > 0.6 && f.h < 1,
       );
       const [x, y] = [table?.x ?? a + 0.42 * (b - a), underRoof(plan, 0) - 1.28];
-      m.pipe(
+      const hung = new Maker(rng, roomOf(x, 0));
+      hung.pipe(
         [
           [x, y + 0.3, 0, 0.007],
           [x, y + 1.05, 0, 0.007],
@@ -1672,8 +1787,9 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         c('#8d7a55'),
         5,
       );
-      lantern(m, x, y, 0);
-      m.as('plain');
+      lantern(hung, x, y, 0);
+      hung.as('plain');
+      out.push({ m: hung, kind: 'trim', light: true, hangs: [x, 0] });
     }
     out.push({ m, kind: 'trim' });
   }
@@ -1686,7 +1802,11 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
     for (const e of [-1, 1])
       for (let i = 0; i < n; i++) {
         const z = h.z - h.hz + ((i + 0.5) * 2 * h.hz) / n;
-        const long = rng.float(0.04, 0.34);
+        const long = Math.min(rng.float(0.04, 0.34), 1.4 * h.hx);
+        // Where it goes on into the next one there is no edge.
+        const on = (q: typeof h) =>
+          Math.abs(h.x + e * (h.hx + 0.02) - q.x) < q.hx && Math.abs(z - q.z) < q.hz;
+        if (plan.roof.holes!.some(on)) continue;
         const y = underRoof(plan, z) + 0.03;
         m.broken(
           V(h.x + e * (h.hx + 0.02), y, z),
@@ -2044,10 +2164,125 @@ function papers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   }
 }
 
+/**
+ * On a wall with nothing on it: a faded picture, askew; a gap with boards nailed over it, none
+ * straight; and a shelf with what was not worth taking.
+ */
+function bare(plan: BuildingPlan, rng: Rng, out: Part[]): void {
+  const bed = plan.furniture.find((f) => f.id === 'bed');
+  const room = plan.rooms.findIndex(
+    (r) => bed && near(r, bed.x, bed.z) && Math.abs(bed.z - r.z) < r.hz,
+  );
+  const r = plan.rooms[room];
+  if (!bed || !r) return;
+  // The wall across from its head.
+  const s = bed.x < r.x ? 1 : -1;
+  const line = r.x + s * r.hx;
+  const t = plan.walls.find((w) => [w.from[0], w.to[0]].every((x) => Math.abs(x - line) < 0.01))!.t;
+  const m = new Maker(rng, room);
+  const at = (z: number, y: number, off: number) =>
+    V(line - s * (t / 2 + off), plan.floor + y, r.z + z);
+  const face = V(s, 0, 0);
+  // A lake under a hill, bleached by many summers.
+  const [z0, y0, askew] = [-1.05, 1.56, 0.1];
+  const [cos, sin] = [Math.cos(askew), Math.sin(askew)];
+  const on = (a: number, b: number, off: number) =>
+    at(z0 + a * cos - b * sin, y0 + a * sin + b * cos, off);
+  const [w, h] = [0.3, 0.21];
+  for (const e of [-1, 1]) {
+    m.board(
+      on(e * w, -h - 0.025, 0.016),
+      on(e * w, h + 0.025, 0.016),
+      0.05,
+      0.03,
+      WOOD.dark,
+      face,
+      0,
+    );
+    m.board(on(-w, e * h, 0.014), on(w, e * h, 0.014), 0.05, 0.026, WOOD.dark, face, 0);
+  }
+  for (const [z, y, lean] of [
+    [0.35, 1.12, 0.07],
+    [0.3, 1.33, -0.05],
+    [0.38, 1.55, 0.16],
+  ] as const)
+    m.board(
+      at(z - 0.5, y - lean, 0.014),
+      at(z + 0.45, y + lean, 0.014),
+      0.16,
+      0.026,
+      WOOD.pale,
+      face,
+    );
+  const [a, b, high] = [1.15, 1.95, 1.5];
+  m.board(at(a, high, 0.1), at(b, high, 0.1), 0.2, 0.026, WOOD.dark);
+  for (const z of [a + 0.12, b - 0.12])
+    m.board(
+      at(z, high - 0.2, 0.015),
+      at(z, high - 0.01, 0.15),
+      0.035,
+      0.03,
+      WOOD.dark,
+      undefined,
+      0,
+    );
+  m.as('wood');
+  for (const [lo, hi, k] of [
+    [-1, -0.35, '#7d8a80'],
+    [-0.35, 0.1, '#6f7657'],
+    [0.1, 1, '#b8ac8a'],
+  ] as const)
+    m.board(
+      on(-w, h * ((lo + hi) / 2), 0.004),
+      on(w, h * ((lo + hi) / 2), 0.004),
+      h * (hi - lo),
+      0.003,
+      c(k),
+      face,
+      0,
+    );
+  // The hill's back.
+  for (const [p, tall, wide] of [
+    [-0.1, 0.075, 0.2],
+    [0.12, 0.045, 0.24],
+  ] as const)
+    m.board(
+      on(p, 0.1 * h, 0.007),
+      on(p, 0.1 * h + tall, 0.007),
+      wide,
+      0.002,
+      c('#6f7657'),
+      face,
+      0,
+    );
+  for (const [z, rad, h, k] of [
+    [a + 0.16, 0.05, 0.13, '#7f97a0'],
+    [a + 0.31, 0.042, 0.17, '#8a5a34'],
+    [b - 0.2, 0.06, 0.1, '#6e3f25'],
+  ] as const) {
+    const o = at(z, high + 0.013, 0.1);
+    m.turned(
+      o.x,
+      o.y,
+      o.z,
+      [
+        [0, h],
+        [rad * 0.8, h],
+        [rad, h * 0.86],
+        [rad, 0],
+      ],
+      c(k),
+      12,
+    );
+  }
+  m.as('plain');
+  out.push({ m, kind: 'trim', wall: ['x', line] });
+}
+
 /** What lies about: under a hole what fell through it, by a door what was taken off there. */
 function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   const { floor } = plan;
-  for (const h of plan.roof.holes ?? []) {
+  for (const h of plan.roof.holes?.slice(0, 1) ?? []) {
     const room = plan.rooms.findIndex(
       (r) => Math.abs(h.x - r.x) < r.hx && Math.abs(h.z - r.z) < r.hz,
     );
@@ -2145,7 +2380,7 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   const [rx, rz] = [r.x + 0.55, r.z + 1.35];
   sheetOf(
     m.b,
-    24,
+    26,
     28,
     (u, v) => {
       const a = -u * Math.PI * 2;
@@ -2287,6 +2522,24 @@ function dressed(plan: BuildingPlan, solid: Solid, g: BufferGeometry): void {
             q - Math.sign(q - (min.getComponent(k) + max.getComponent(k)) / 2) * 0.003,
           );
         }
+    // An end is there only beside an opening and at the house's corners. Anywhere else the next
+    // piece goes on from it, and seen edge on it came through the boards as a hairline.
+    const along = thin ? 0 : 2;
+    const line = centre;
+    const outer = Math.max(
+      ...plan.walls.flatMap((w) => [w.from, w.to]).map((e) => Math.abs(e[along ? 1 : 0])),
+    );
+    const beside = plan.walls
+      .filter((w) => [w.from, w.to].every((e) => Math.abs(e[thin ? 1 : 0] - line) < 0.01))
+      .flatMap((w) => (w.openings ?? []).map((o) => ({ ...o, mid: w.from[along ? 1 : 0] + o.at })));
+    for (let i = 0; i < p!.count; i++) {
+      if (Math.abs(n!.getComponent(i, along)) < 0.5) continue;
+      const q = p!.getComponent(i, along);
+      if (Math.abs(q) > outer + 0.05) continue;
+      const o = beside.find((b) => Math.abs(Math.abs(q - b.mid) - b.w / 2) < 0.01);
+      const [lo, hi] = o ? [plan.floor + o.sill, plan.floor + o.top] : [0, 0];
+      p!.setY(i, Math.min(hi, Math.max(lo, p!.getY(i))));
+    }
   }
   if (solid.kind === 'roof') {
     // The same. And a piece's ends are there only where a hole or the open air shows them: seen edge
@@ -2352,24 +2605,23 @@ export function furnish(
   const solids = [...all];
   const parts = all.map((s, i) => {
     const make = s.id && MAKES[s.id];
-    const box = [...plan.furniture, ...plan.curtains].find((f) => f.id === s.id);
+    const yard = plan.yard?.find((f) => f.id === s.id);
+    const box = yard ?? [...plan.furniture, ...plan.curtains].find((f) => f.id === s.id);
     if (!make || !box) {
       dressed(plan, s, grey[i]!);
       const g = grey[i]!;
       g.setIndex([...Array(g.getAttribute('position').count).keys()]);
       return g;
     }
-    const room = plan.rooms.findIndex(
-      (r) => Math.abs(box.x - r.x) < r.hx && Math.abs(box.z - r.z) < r.hz,
-    );
+    const room = plan.rooms.findIndex((r) => near(r, box.x, box.z));
     const r = plan.rooms[room]!;
     const m = new Maker(rng(s.id!), room);
     make(m, {
       ...box,
-      y: plan.floor,
+      y: yard ? 0 : plan.floor,
       h: box.h,
       fx: box.x < r.x ? 1 : -1,
-      fz: box.z < r.z ? 1 : -1,
+      fz: box.z < r.z !== !!yard ? 1 : -1,
     });
     return finish(m);
   });
@@ -2380,13 +2632,16 @@ export function furnish(
   outside(plan, rng('outside'), extra);
   cobwebs(plan, rng('cobwebs'), extra);
   papers(plan, rng('papers'), extra);
+  bare(plan, rng('bare'), extra);
   const task = new Maker(
     rng('fuses'),
     plan.rooms.findIndex((r) => r.id === plan.socket.room),
   );
   extra.push({ kind: 'trim', wall: fuses(plan, task)!, m: task });
-  const stands: BufferGeometry[] = parts.filter((_, i) =>
-    ['furniture', 'curtain'].includes(all[i]!.kind),
+  const stands: BufferGeometry[] = parts.filter(
+    (_, i) =>
+      ['furniture', 'curtain'].includes(all[i]!.kind) &&
+      !plan.yard?.some((f) => f.id === all[i]!.id),
   );
   for (const { m, light, ...of } of extra) {
     const g = finish(m);

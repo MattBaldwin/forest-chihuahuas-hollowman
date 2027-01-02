@@ -57,6 +57,8 @@ export interface BuildingPlan {
   })[];
   /** Solid furniture: its box and how high it stands. */
   furniture: readonly (Box & { id: string; h: number; from?: number })[];
+  /** What stands against it outside, on the ground. */
+  yard?: readonly (Box & { id: string; h: number })[];
   /** What hangs there and lets everyone through. */
   curtains: readonly (Box & { id: string; h: number; from: number })[];
   /** Where to stand to do the task, and where what it needs may lie, `y` above the floor. */
@@ -137,6 +139,10 @@ export const CABIN: BuildingPlan = {
     { id: 'generator', x: 3.3, z: -3.75, hx: 0.55, hz: 0.36, h: 0.9 },
     { id: 'chest', x: -4.5, z: 3.65, hx: 0.3, hz: 0.45, h: 0.5 },
   ],
+  yard: [
+    { id: 'barrel', x: 2.15, z: 4.75, hx: 0.3, hz: 0.3, h: 0.88 },
+    { id: 'logs', x: 4.05, z: 4.62, hx: 0.55, hz: 0.24, h: 0.6 },
+  ],
   curtains: [{ id: 'curtain', x: -2.4, z: -3.5, hx: 0.75, hz: 0.04, h: 2.1, from: 0.05 }],
   socket: { room: 'store', x: 3.3, z: -3, yaw: 0 },
   pieces: [
@@ -151,7 +157,12 @@ export const CABIN: BuildingPlan = {
     ridge: 4.5,
     over: 0.5,
     t: 0.14,
-    holes: [{ x: -1.15, z: -1.75, hx: 0.5, hz: 0.6 }],
+    // The first is the middle of it; the others lie against it, each a board or two wide.
+    holes: [
+      { x: -1.15, z: -1.64, hx: 0.5, hz: 0.6 },
+      { x: -0.52, z: -1.76, hx: 0.13, hz: 0.24 },
+      { x: -1.77, z: -2.12, hx: 0.12, hz: 0.12 },
+    ],
   },
   floor: 0.16,
 };
@@ -164,6 +175,8 @@ export interface Solid {
   half?: 1 | -1;
   /** A rafter: where along the ridge it is (m). */
   rafter?: number;
+  /** Something on a rope from the ridge: where (m). */
+  hangs?: readonly [x: number, z: number];
   /** Which wall it is fixed to, and goes with: along x or z, and where that wall stands. */
   wall?: readonly ['x' | 'z', number];
   points: number[];
@@ -201,6 +214,18 @@ export function drawnUp(
   eye: { x: number; y: number; z: number },
 ): number {
   return eased(AMONG, underRoof(plan, eye.z) - eye.y) * eased(ASIDE, Math.abs(eye.x - x));
+}
+/** So near a thing on a rope the lens makes room for it, and from there it is wholly up (m), */
+const ROPE = [1.9, 0.75] as const;
+/** for an eye no further than this under its end (m). */
+const UNDER = [0.9, 0.3] as const;
+/** How far something that hangs from the ridge down to `end` is drawn up, for an eye there. */
+export function reeledIn(
+  [x, z]: readonly [number, number],
+  end: number,
+  eye: { x: number; y: number; z: number },
+): number {
+  return eased(ROPE, Math.hypot(eye.x - x, eye.z - z)) * eased(UNDER, end - eye.y);
 }
 /** A little before it is wholly up it is gone, or a line would stay on the boards. */
 const GONE = 1.05;
@@ -301,7 +326,7 @@ export function solids(plan: BuildingPlan): Solid[] {
     for (const cut of cuts) {
       const holes = (roof.holes ?? []).filter((h) => h.z * s > 0 && h.x > from && h.x < cut);
       for (const h of holes.sort((a, b) => a.x - b.x)) {
-        sheet(from, h.x - h.hx, 0, edge);
+        if (h.x - h.hx - from > 1e-6) sheet(from, h.x - h.hx, 0, edge);
         sheet(h.x - h.hx, h.x + h.hx, 0, h.z - s * h.hz);
         sheet(h.x - h.hx, h.x + h.hx, h.z + s * h.hz, edge);
         from = h.x + h.hx;
@@ -315,6 +340,7 @@ export function solids(plan: BuildingPlan): Solid[] {
     { id, x, z, hx, hz, h, from = 0 }: BuildingPlan['furniture'][number],
   ) => out.push({ kind, id, points: box(x - hx, x + hx, z - hz, z + hz, floor + from, floor + h) });
   for (const f of plan.furniture) stands('furniture', f);
+  for (const f of plan.yard ?? []) stands('furniture', { ...f, from: -floor, h: f.h - floor });
   for (const f of plan.curtains) stands('curtain', f);
   // A step before the door.
   const door = plan.doorways.find((d) => d.rooms[1] === null)!;

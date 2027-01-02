@@ -887,6 +887,12 @@ export const PEG_UV = 100;
 export const HUNG_UV = 120;
 /** The uv that marks a vertex as indoors: plain, and out of the moonlight. */
 export const ROOM_UV = -50.5;
+/**
+ * The sun through a window, on boards in the dark: in the wood's own gold it was a lamp's orange, as
+ * if somebody had a light on in there.
+ */
+const PALE_SUN =
+  'directLight.color = mix( directLight.color, dot( directLight.color, vec3( 0.2126, 0.7152, 0.0722 ) ) * vec3( 0.94, 1.0, 1.02 ), ltDay )';
 /** In a house: only what comes in by its windows and a torch of one's own is light (#485). */
 export const HOUSE_UV = -150.5;
 /** And what of its rooms is only in the picture (`shell`): no sun on that at all. */
@@ -1229,7 +1235,7 @@ export function trialMaterial(
           .replace(
             'getDirectionalLightInfo( directionalLight, directLight );',
             (s) =>
-              `${s}${rooms(o) ? ` directLight.color *= step( - 200.0, vLtUv.x )${o.house ? ' * ltSunny' : ''}; vec3 ltSun = directLight.color;` : ''}`,
+              `${s}${rooms(o) ? ` directLight.color *= step( - 200.0, vLtUv.x )${o.house ? ` * ltSunny; ${PALE_SUN}` : ''}; vec3 ltSun = directLight.color;` : ''}`,
           )
           // In a house the shade is whole: none of the sun or the moon comes through the roof.
           .replace(/getShadow\( directionalShadowMap\[ i \][^;]*;/, (s) =>

@@ -214,7 +214,9 @@ export function shell(
       Solid['kind'],
     ];
     const gone = past.has(s > 0 ? 'x+' : 'x-');
-    const x = gone ? (s > 0 ? X1 : X0) : (s > 0 ? x1 : x0) - s * (t + OFF);
+    // Right before the wall it goes on from, whichever that is: off it, its boards would not meet.
+    const half = (k: Solid['kind']) => (k === 'inner' ? thin : t) + OFF;
+    const x = gone ? (s > 0 ? X1 : X0) : (s > 0 ? x1 : x0) - s * half(kindX);
     const cuts = [...new Set([Z0, z0, 0, z1, Z1])].filter((z) => z >= Z0 && z <= Z1);
     cuts.sort((a, b) => a - b);
     for (let i = 1; i < cuts.length; i++) {
@@ -234,7 +236,7 @@ export function shell(
       );
     }
     const open = past.has(s > 0 ? 'z+' : 'z-');
-    const z = open ? (s > 0 ? Z1 : Z0) : (s > 0 ? z1 : z0) - s * (t + OFF);
+    const z = open ? (s > 0 ? Z1 : Z0) : (s > 0 ? z1 : z0) - s * half(kindZ);
     // Above the wall that is there as well, if its half of the roof is not.
     const over = underRoof(plan, z) - 0.05;
     for (const [a, b, from] of open

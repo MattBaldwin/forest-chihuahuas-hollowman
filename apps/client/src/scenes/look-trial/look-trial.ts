@@ -658,7 +658,7 @@ export class LookTrial {
     const cutaway = new Cutaway(CABIN, all, parts, mesh, at);
     cutaway.goesOn = goesOn;
     this.cutaways.push(cutaway);
-    this.slabs.push({ x, z, yaw, w: 5.2, d: 4.55, h: 4.5, shaped: true, hollow: true });
+    this.slabs.push({ x, z, yaw, w: 5.2, d: 5.1, h: 4.5, shaped: true, hollow: true });
   }
 
   /** Keeps plants out from under a shape people put down. `lies`: that shape as it lies there. */

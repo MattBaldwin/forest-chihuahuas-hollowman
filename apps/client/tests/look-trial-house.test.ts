@@ -102,6 +102,13 @@ describe('a furnished building (#485)', () => {
       const g = made.parts[i]!;
       g.computeBoundingBox();
       const { min, max } = g.boundingBox!;
+      if (CABIN.yard?.some((f) => f.id === s.id)) {
+        // On the ground before its wall, clear of it, and no further out than the doorstep.
+        expect(Math.abs(min.y), s.id).toBeLessThan(0.01);
+        expect(min.z, s.id).toBeGreaterThan(z + 0.12);
+        expect(max.z, s.id).toBeLessThan(z + 0.9);
+        return;
+      }
       expect(min.y, s.id).toBeGreaterThan(CABIN.floor - 0.01);
       expect(Math.max(max.x, -min.x), s.id).toBeLessThan(x - 0.05);
       expect(Math.max(max.z, -min.z), s.id).toBeLessThan(z - 0.05);
@@ -160,7 +167,8 @@ describe('a furnished building (#485)', () => {
     for (const x of [hole!.x - hole!.hx, hole!.x + hole!.hx]) {
       const left = roof.filter((b) => b.min.z < 0 && b.max.x > x - 0.01 && b.max.x < x + 0.01);
       const right = roof.filter((b) => b.min.z < 0 && b.min.x > x - 0.01 && b.min.x < x + 0.01);
-      expect(left.length + right.length).toBe(3);
+      // The next hole's two on one side, its own two on the other.
+      expect(left.length + right.length).toBe(4);
       for (const b of left) expect(b.max.x).toBeGreaterThan(x + 0.002);
       for (const b of right) expect(b.min.x).toBeLessThan(x - 0.002);
     }
@@ -177,6 +185,41 @@ describe('a furnished building (#485)', () => {
     expect(max.x).toBeLessThan(hole!.x + hole!.hx + 0.03);
     expect(min.z).toBeGreaterThan(hole!.z - hole!.hz - 0.01);
     expect(max.z).toBeLessThan(hole!.z + hole!.hz + 0.01);
+  });
+
+  it('shows no end of a wall where the next piece goes on from it', () => {
+    const jambs = CABIN.walls.flatMap((w) =>
+      (w.openings ?? []).flatMap((o) => {
+        const k = w.from[0] === w.to[0] ? 2 : 0;
+        const mid = w.from[k / 2]! + o.at;
+        return [-1, 1].map((e) => ({ k, at: mid + (e * o.w) / 2, line: w.from[1 - k / 2]! }));
+      }),
+    );
+    let ends = 0;
+    for (const [i, s] of made.solids.entries()) {
+      if (s.kind !== 'wall' && s.kind !== 'inner') continue;
+      const g = made.parts[i]!;
+      g.computeBoundingBox();
+      const size = g.boundingBox!.getSize(new Vector3());
+      const k = size.x > size.z ? 0 : 2;
+      const line = g.boundingBox!.getCenter(new Vector3()).getComponent(2 - k);
+      for (let t = 0; t < g.getIndex()!.count; t += 3) {
+        const [[a, b, c], [n]] = corners(g, t) as [[Vector3, Vector3, Vector3], [Vector3]];
+        if (Math.abs(n.getComponent(k)) < 0.5) continue;
+        if (b.clone().sub(a).cross(c.clone().sub(a)).length() < 1e-6) continue;
+        const at = a.getComponent(k);
+        if (Math.abs(at) > (k ? 4.3 : 5.05)) continue;
+        ends++;
+        expect(
+          jambs.some(
+            (j) => j.k === k && Math.abs(j.at - at) < 0.01 && Math.abs(j.line - line) < 0.01,
+          ),
+          `${k} ${at} ${line}`,
+        ).toBe(true);
+      }
+    }
+    // Two triangles at least to each side of each opening.
+    expect(ends).toBeGreaterThanOrEqual(2 * jambs.length);
   });
 
   it('draws the rafters round the lens up into the boards, bit by bit, and lets them hang again', () => {
@@ -223,6 +266,45 @@ describe('a furnished building (#485)', () => {
     camera.position.set(0, y - 0.8, z);
     house.update(camera, { x: 1, y: 1.3, z: 0 }, 10);
     expect(at.array).toEqual(before);
+  });
+
+  it('draws the lamp up as well before the lens can run into it', () => {
+    const { solids: all, parts } = furnish(CABIN, solids(CABIN));
+    const mesh = new InstancedMesh(mergeGeometries(parts), new MeshBasicMaterial(), 1);
+    const house = new Cutaway(CABIN, all, parts, mesh, { x: 0, y: 0, z: 0, yaw: 0 });
+    const i = all.findIndex((s) => s.hangs);
+    const [x, z] = all[i]!.hangs!;
+    const at = mesh.geometry.getAttribute('position');
+    const first = parts.slice(0, i).reduce((n, g) => n + g.getAttribute('position').count, 0);
+    const { count } = parts[i]!.getAttribute('position');
+    const low = () => Math.min(...Array.from({ length: count }, (_, k) => at.getY(first + k)));
+    const end = low();
+    const camera = new PerspectiveCamera(60, 0.5, 0.1, 50);
+    let last = end;
+    for (let n = 0; n <= 100; n++) {
+      const off = 2.5 - n * 0.025;
+      camera.position.set(x, end + 0.2, z + off);
+      house.update(camera, { x, y: 1.3, z: z - 1 }, n / 30);
+      if (off > 1.9) expect(low()).toBe(end);
+      if (off < 0.75) expect(low()).toBeGreaterThan(underRoof(CABIN, 0) - 0.1);
+      expect(Math.abs(low() - last)).toBeLessThan(0.05);
+      last = low();
+    }
+  });
+
+  it('keeps what hangs on a wall across when a wall in the middle of the house is out of it', () => {
+    const { solids: all } = furnish(CABIN, solids(CABIN));
+    const sight = new Sight(CABIN, all);
+    const bedroom = CABIN.rooms.findIndex((r) => r.id === 'bedroom');
+    const { past, drawn } = sight.view(
+      bedroom,
+      { x: 3.9, y: 1.3, z: 1.2 },
+      { x: 1.6, y: 3, z: -0.35 },
+    );
+    expect([...past]).toEqual(['z-']);
+    const east = all.flatMap((s, i) => (s.wall?.[0] === 'x' && s.wall[1] === 5 ? [drawn[i]] : []));
+    expect(east.length).toBeGreaterThan(1);
+    expect(east.filter((d) => d).length).toBeGreaterThan(1);
   });
 
   it('shows in a room no rafter of the next one whose wall is out of the picture', () => {
