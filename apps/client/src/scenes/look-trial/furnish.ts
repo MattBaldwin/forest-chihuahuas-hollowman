@@ -3,9 +3,11 @@ import { type BufferGeometry, CatmullRomCurve3, Color, Vector3 } from 'three';
 import { Builder, plank, sheetOf, tube } from './builder';
 import {
   type BuildingPlan,
+  DOOR,
   greyBuilding,
   inRooms,
   RAFTER,
+  RIDGE,
   type Solid,
   spaced,
   underRoof,
@@ -63,6 +65,17 @@ class Maker {
     for (let i = v; i < v + 8 * 4 * 3; i++) b.normal[i] = -b.normal[i]!;
     for (let i = t; i < t + 8 * 6; i += 3)
       [b.index[i], b.index[i + 1]] = [b.index[i + 1]!, b.index[i]!];
+    if (bevel > 0) return;
+    // Square: its four corners have no faces of their own.
+    const P = (i: number) => V(...(b.position.slice(i * 3, i * 3 + 3) as [number, number, number]));
+    const kept: number[] = [];
+    for (let i = t; i < b.index.length; i += 3) {
+      const of = b.index.slice(i, i + 3);
+      const [o, p, q] = of.map(P) as [Vector3, Vector3, Vector3];
+      if (p.sub(o).cross(q.sub(o)).lengthSq() > 1e-16) kept.push(...of);
+    }
+    b.index.length = t;
+    b.index.push(...kept);
   }
   /** A board that broke off at its far end, in splinters. */
   broken(a: Vector3, z: Vector3, w: number, h: number, k: Color) {
@@ -171,17 +184,27 @@ function rope(m: Maker, at: [number, number, number][], radius: number, k: Color
     false,
     'centripetal',
   );
-  const n = Math.ceil(line.getLength() / 0.018) + 2;
+  const n = Math.ceil(line.getLength() / 0.026) + 2;
   const ends = Array.from({ length: n + 1 }, (_, i): [number, number, number, number] => {
     const p = line.getPoint(i / n);
     // Twisted of strands: a little thicker and thinner along it.
     return [p.x, p.y, p.z, radius * (1 + 0.1 * Math.sin(i * 2.1))];
   });
   ends[0]![3] = ends[n]![3] = 0.001;
-  m.pipe(ends, k, 7);
+  m.pipe(ends, k, 5);
 }
 
-type At = { x: number; y: number; z: number; hx: number; hz: number; h: number };
+type At = {
+  x: number;
+  y: number;
+  z: number;
+  hx: number;
+  hz: number;
+  h: number;
+  /** Which way the room lies from it, along x and along z: its other sides are to the walls. */
+  fx: 1 | -1;
+  fz: 1 | -1;
+};
 type Make = (m: Maker, at: At) => void;
 
 /** A section to saw (`Maker.sawn`), going round it. */
@@ -275,7 +298,7 @@ const table: Make = (m, { x, y, z, hx, hz, h }) => {
         [0, 0],
       ],
       tin,
-      20,
+      14,
     );
   m.turned(
     x + 0.62,
@@ -357,9 +380,17 @@ const stove: Make = (m, { x, y, z, hx, hz }) => {
       );
   const field = (q: (u: number, t: number, off: number) => Vector3, n: Vector3, wide: number) => {
     const [l, h0, h1] = [wide - 0.07, y + 0.3, y + 0.73];
-    for (const t of [h0, h1]) m.board(q(-l, t, 0.006), q(l, t, 0.006), 0.03, 0.02, black, n);
-    for (const u of [-l, l]) m.board(q(u, h0, 0.006), q(u, h1, 0.006), 0.03, 0.02, black, n);
-    m.board(q(-l + 0.09, y + 0.515, 0.002), q(l - 0.09, y + 0.515, 0.002), 0.24, 0.016, black, n);
+    for (const t of [h0, h1]) m.board(q(-l, t, 0.006), q(l, t, 0.006), 0.03, 0.02, black, n, 0);
+    for (const u of [-l, l]) m.board(q(u, h0, 0.006), q(u, h1, 0.006), 0.03, 0.02, black, n, 0);
+    m.board(
+      q(-l + 0.09, y + 0.515, 0.002),
+      q(l - 0.09, y + 0.515, 0.002),
+      0.24,
+      0.016,
+      black,
+      n,
+      0,
+    );
   };
   for (const a of [-1, 1]) field((u, t, off) => V(x + a * (w + off), t, z + u), V(a, 0, 0), d);
   field((u, t, off) => V(x + u, t, z - d - off), V(0, 0, -1), w);
@@ -464,7 +495,7 @@ const stove: Make = (m, { x, y, z, hx, hz }) => {
       [0, 0],
     ],
     blue,
-    24,
+    16,
   );
   m.pipe(
     [
@@ -489,7 +520,7 @@ const stove: Make = (m, { x, y, z, hx, hz }) => {
   m.as('iron');
   // Firewood beside it: sawn through, some with their bark on, some split.
   const bark = c('#4b3a2c');
-  const rings = ['#9a7146', '#c9a06a', '#b58a55', '#d0aa74', '#bb9059', '#8d6a45'].map(c);
+  const rings = ['#9a7146', '#c9a06a', '#b58a55', '#8d6a45'].map(c);
   const thick = 0.062;
   for (const [i, n] of [4, 3, 2].entries())
     for (let k = 0; k < n; k++) {
@@ -505,7 +536,7 @@ const stove: Make = (m, { x, y, z, hx, hz }) => {
             const a = Math.PI + (q / 7) * Math.PI;
             return [Math.cos(a) * r, Math.sin(a) * r * 1.1 + r * 0.3];
           })
-        : circle(r, 12).map(([p, q]): [number, number] => {
+        : circle(r, 10).map(([p, q]): [number, number] => {
             const a = Math.atan2(q, p) + turn;
             const l = Math.hypot(p, q) * (1 + 0.05 * Math.sin(3 * a));
             return [Math.cos(a) * l, Math.sin(a) * l];
@@ -569,7 +600,7 @@ const shelf: Make = (m, { x, y, z, hx, hz, h }) => {
             0.15,
             jars[m.rng.int(0, jars.length - 1)]!.clone().multiplyScalar(0.7),
             V(1, 0, 0),
-            0.05,
+            0,
           );
           u += w + 0.004;
         }
@@ -591,7 +622,7 @@ const shelf: Make = (m, { x, y, z, hx, hz, h }) => {
             [0, 0],
           ],
           m.tone(k, 0.15),
-          12,
+          9,
         );
         u += 2 * r + m.rng.float(0.012, 0.09);
       } else u += m.rng.float(0.08, 0.2);
@@ -687,8 +718,8 @@ const curtain: Make = (m, { x, y, z, hx, h }) => {
   for (const side of [1, -1])
     sheetOf(
       m.b,
-      96,
-      14,
+      side > 0 ? 84 : 32,
+      side > 0 ? 10 : 7,
       // Two sides of one cloth, in one place: of each only its front is drawn.
       (s, v) => at(side > 0 ? s : 1 - s, v),
       (s, v) => {
@@ -734,11 +765,11 @@ const curtain: Make = (m, { x, y, z, hx, h }) => {
   m.as('wood');
   for (let i = 0; i <= hooks; i++) {
     const px = x + (i / hooks - 0.5) * wide * 0.985;
-    const ring: [number, number, number, number][] = Array.from({ length: 11 }, (_, k) => {
-      const a = (k / 10) * Math.PI * 2;
+    const ring: [number, number, number, number][] = Array.from({ length: 9 }, (_, k) => {
+      const a = (k / 8) * Math.PI * 2;
       return [px, rod - 0.022 + Math.cos(a) * 0.042, z + Math.sin(a) * 0.036, 0.0045];
     });
-    m.pipe(ring, c('#5a5148'), 5);
+    m.pipe(ring, c('#5a5148'), 4);
   }
   m.as('iron');
   const hemp = c('#a58d62');
@@ -773,7 +804,591 @@ const curtain: Make = (m, { x, y, z, hx, h }) => {
   }
   m.as('plain');
 };
-const MAKES: Record<string, Make | undefined> = { table, stove, shelf, chest, curtain };
+/** A cloth drawn from both sides, of each only its front: and coarser from behind, where few look. */
+function cloth(
+  m: Maker,
+  nu: number,
+  nv: number,
+  at: (u: number, v: number) => Vector3,
+  color: (u: number, v: number, side: 1 | -1) => Color,
+): void {
+  for (const side of [1, -1] as const) {
+    const q = (s: number) => (side > 0 ? s : 1 - s);
+    sheetOf(
+      m.b,
+      side > 0 ? nu : Math.ceil(nu / 3),
+      side > 0 ? nv : Math.ceil(nv / 2),
+      (s, v) => at(q(s), v),
+      (s, v) => color(q(s), v, side),
+      (s, v) => [q(s), v],
+    );
+  }
+}
+
+/** An iron bedstead, its blanket half off it: under it is room, and dark. */
+const bed: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
+  // `u` from its head to its foot, `w` from the wall to the room.
+  const P = (u: number, t: number, w: number) => V(x + fx * u, y + t, z + fz * w);
+  const stop = (u: number, t: number, w: number, r: number) =>
+    [...P(u, t, w).toArray(), r] as [number, number, number, number];
+  const paint = c('#8f9a92');
+  const [a, b] = [hx - 0.03, hz - 0.03];
+  for (const e of [-1, 1]) {
+    const high = e < 0 ? 1.12 : 0.86;
+    for (const d of [-1, 1]) {
+      m.pipe([stop(e * a, 0, d * b, 0.021), stop(e * a, high, d * b, 0.021)], paint, 10);
+      const q = P(e * a, high - 0.005, d * b);
+      m.turned(
+        q.x,
+        q.y,
+        q.z,
+        [
+          [0, 0.06],
+          [0.02, 0.052],
+          [0.03, 0.03],
+          [0.02, 0.008],
+          [0.012, 0],
+        ],
+        c('#9a7b3c'),
+        10,
+      );
+    }
+    for (const t of [high - 0.06, 0.42])
+      m.pipe([stop(e * a, t, -b, 0.014), stop(e * a, t, b, 0.014)], paint, 8);
+    for (let i = 1; i < 5; i++) {
+      const w = -b + (i / 5) * 2 * b;
+      m.pipe([stop(e * a, 0.42, w, 0.009), stop(e * a, high - 0.06, w, 0.009)], paint, 5);
+    }
+  }
+  for (const d of [-1, 1]) m.board(P(-a, 0.36, d * b), P(a, 0.36, d * b), 0.022, 0.05, paint);
+  m.as('iron');
+  for (let i = 0; i < 7; i++) {
+    const u = -a + 0.14 + (i * (2 * a - 0.28)) / 6;
+    m.board(P(u, 0.37, -b), P(u, 0.37, b), 0.09, 0.02, WOOD.dark, undefined, 0);
+  }
+  m.as('wood');
+  // A mattress that has lain long, a pillow with the dent still in it.
+  const top = h - 0.06;
+  m.board(
+    P(-a + 0.02, 0.47, 0),
+    P(a - 0.02, 0.47, 0),
+    2 * hz - 0.1,
+    0.18,
+    c('#a79a7e'),
+    undefined,
+    0.3,
+  );
+  const soft = (o: Vector3, l: number, w: number, t: number, k: Color, dent: number) =>
+    sheetOf(
+      m.b,
+      14,
+      9,
+      (u, v) => {
+        const [i, j] = [-u * Math.PI * 2, (v - 0.5) * Math.PI];
+        const q = (s: number, e: number) => Math.sign(s) * Math.abs(s) ** e;
+        const [p, r] = [
+          q(Math.cos(i), 0.5) * Math.cos(j) ** 0.6,
+          q(Math.sin(i), 0.5) * Math.cos(j) ** 0.6,
+        ];
+        const d = dent * Math.exp(-(p * p + r * r) * 3) * (v > 0.5 ? 1 : 0);
+        return V(o.x + p * l, o.y + Math.sin(j) * t * (1 - d), o.z + r * w);
+      },
+      (_, v) => k.clone().multiplyScalar(0.72 + 0.28 * v),
+      (u, v) => [u, v],
+    );
+  soft(P(-a + 0.26, top + 0.05, -0.02), 0.19, 0.32, 0.075, c('#b9ad92'), 0.6);
+  const wool = c('#7a2f26');
+  const band = c('#b9a67c');
+  const reach = [-0.34, a - 0.03] as const;
+  const lay = (s: number, v: number) => {
+    const u = reach[0] + s * (reach[1] - reach[0]);
+    // From the wall across the top, over the edge and down, further down towards its foot.
+    const over = 2 * hz - 0.1;
+    const drop = 0.2 + 0.16 * s + 0.07 * Math.sin(s * 7) + 0.03 * Math.sin(s * 23);
+    const l = v * (over + drop) - over;
+    const crease =
+      0.016 * Math.sin(s * 19 + v * 5) +
+      0.014 * Math.sin(s * 8 - v * 11) +
+      0.008 * Math.sin(v * 31 + s * 9);
+    const back = 0.05 * Math.exp(-((s / 0.06) ** 2));
+    const fall = 0.055;
+    if (l < 0) {
+      const edge = Math.max(0, l + fall) / fall;
+      return P(
+        u + 0.03 * Math.sin(v * 9) * (1 - s),
+        top + 0.052 + crease + back - 0.016 * edge ** 2,
+        l + b + 0.03,
+      );
+    }
+    const wave = 0.022 * Math.sin(s * 34 + 2 * v) * Math.min(1, l * 8);
+    return P(
+      u + 0.03 * Math.sin(v * 9) * (1 - s),
+      top + 0.036 + crease * 0.5 - l,
+      b + 0.05 + wave + back * 0.6,
+    );
+  };
+  cloth(
+    m,
+    44,
+    16,
+    // Turned so that its outer side is the one whose face it is.
+    (s, v) => lay(fx * fz > 0 ? 1 - s : s, v),
+    (q, v, side) => {
+      const s = fx * fz > 0 ? 1 - q : q;
+      const stripe = Math.abs(s - 0.8) < 0.035 || Math.abs(s - 0.9) < 0.018;
+      const low = Math.max(0, v - 0.75) * 4;
+      return (stripe ? band : wool)
+        .clone()
+        .multiplyScalar(
+          (0.88 + 0.12 * Math.sin(s * 34 + 2 * v) * low) *
+            (1 - 0.3 * low * low) *
+            (side > 0 ? 1 : 0.55),
+        );
+    },
+  );
+  m.as('plain');
+  // At its foot somebody small slept: a basket, its cushion worn hollow, a tin bowl.
+  const o = P(hx + 0.42, 0, -hz + 0.32);
+  const cane = c('#a07a45');
+  for (let i = 0; i < 3; i++)
+    m.pipe(
+      Array.from({ length: 19 }, (_, k): [number, number, number, number] => {
+        const t = (k / 18) * Math.PI * 2;
+        const r = 1 + i * 0.035;
+        // Lower in front, to get in.
+        return [
+          o.x + Math.cos(t) * 0.27 * r,
+          o.y + 0.03 + i * (0.05 - 0.02 * Math.max(0, fz * Math.sin(t)) ** 2),
+          o.z + Math.sin(t) * 0.21 * r,
+          0.032 * (1 + 0.08 * Math.sin(k * 2.6 + i)),
+        ];
+      }),
+      m.tone(cane, 0.1),
+      6,
+    );
+  m.as('wood');
+  soft(V(o.x, o.y + 0.045, o.z), 0.235, 0.18, 0.05, c('#8f4638'), 0.7);
+  m.turned(
+    o.x + fx * 0.46,
+    o.y,
+    o.z + fz * 0.1,
+    [
+      [0, 0.01],
+      [0.062, 0.012],
+      [0.078, 0.045],
+      [0.084, 0.045],
+      [0.096, 0.004],
+      [0, 0],
+    ],
+    c('#7f97a0'),
+    18,
+  );
+  m.as('plain');
+};
+
+/** Two doors with slats to see out between; one doesn't close. */
+const wardrobe: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
+  const P = (u: number, t: number, w: number) => V(x + fx * u, y + t, z + fz * w);
+  const front = V(0, 0, fz);
+  const k = c('#8f6038');
+  const [foot, top] = [0.1, h - 0.07];
+  for (const e of [-1, 1]) {
+    for (const d of [-1, 1]) {
+      m.board(
+        P(e * (hx - 0.03), 0, d * (hz - 0.05)),
+        P(e * (hx - 0.03), top, d * (hz - 0.05)),
+        0.055,
+        0.055,
+        k,
+        front,
+      );
+      m.board(
+        P(e * (hx - 0.022), foot, d * (hz / 2 - 0.022)),
+        P(e * (hx - 0.022), top, d * (hz / 2 - 0.022)),
+        hz - 0.055,
+        0.022,
+        k,
+        V(1, 0, 0),
+        0.1,
+      );
+    }
+  }
+  for (const u of [-3, -1, 1, 3])
+    m.board(
+      P((u * (hx - 0.04)) / 4, foot, -hz + 0.03),
+      P((u * (hx - 0.04)) / 4, top, -hz + 0.03),
+      (hx - 0.04) / 2 - 0.004,
+      0.02,
+      k,
+      front,
+      0,
+    );
+  m.board(P(-hx + 0.03, foot, 0), P(hx - 0.03, foot, 0), 2 * hz - 0.06, 0.03, k);
+  m.board(P(-hx + 0.02, top, 0), P(hx - 0.02, top, 0), 2 * hz - 0.03, 0.03, k);
+  m.board(
+    P(-hx - 0.015, top + 0.035, 0),
+    P(hx + 0.015, top + 0.035, 0),
+    2 * hz + 0.03,
+    0.045,
+    k,
+    undefined,
+    0.35,
+  );
+  m.board(
+    P(-hx + 0.02, foot - 0.02, hz - 0.03),
+    P(hx - 0.02, foot - 0.02, hz - 0.03),
+    0.07,
+    0.03,
+    k,
+    front,
+  );
+  const wide = hx - 0.035;
+  const knobs: Vector3[] = [];
+  for (const e of [-1, 1] as const) {
+    // From its hinge at the side to the middle, turned out a little.
+    const turn = e > 0 ? 0.2 : 0.015;
+    const D = (l: number, t: number, off = 0) =>
+      P(
+        e * (hx - 0.032 - l * Math.cos(turn)) + e * off * Math.sin(turn) * -1,
+        t,
+        hz - 0.012 + l * Math.sin(turn) + off * Math.cos(turn),
+      );
+    const n = new Vector3().subVectors(D(0, 1, 1), D(0, 1)).normalize();
+    const [lo, hi] = [foot + 0.03, top - 0.025];
+    for (const l of [0.035, wide - 0.04]) m.board(D(l, lo), D(l, hi), 0.07, 0.026, k, n);
+    for (const t of [lo + 0.04, lo + 0.72, hi - 0.035])
+      m.board(D(0.06, t), D(wide - 0.07, t), 0.075, 0.024, k, n);
+    for (const l of [0.29, 0.71])
+      m.board(
+        D(wide * l, lo + 0.06, -0.004),
+        D(wide * l, lo + 0.7, -0.004),
+        wide * 0.42,
+        0.014,
+        k,
+        n,
+      );
+    const slats = 11;
+    for (let i = 0; i < slats; i++) {
+      const t = lo + 0.79 + (i * (hi - lo - 0.87)) / (slats - 1);
+      // Leaning: from outside above one looks at them, from inside out between them.
+      m.board(
+        D(0.06, t),
+        D(wide - 0.07, t),
+        0.058,
+        0.011,
+        k,
+        n
+          .clone()
+          .multiplyScalar(0.75)
+          .add(V(0, 0.66, 0)),
+        0,
+      );
+    }
+    knobs.push(D(wide - 0.045, lo + 0.86, 0.01), D(wide - 0.045, lo + 0.86, 0.05));
+  }
+  m.as('wood');
+  for (const i of [0, 2])
+    m.pipe(
+      [
+        [...knobs[i]!.toArray(), 0.008],
+        [...knobs[i + 1]!.toArray(), 0.018],
+        [...knobs[i + 1]!.clone().add(front.clone().multiplyScalar(0.008)).toArray(), 0.004],
+      ] as [number, number, number, number][],
+      c('#9a7b3c'),
+      10,
+    );
+  m.as('iron');
+};
+
+/** An engine and what it turns, in a frame of pipe, a tank on top; its sockets to the room. */
+const generator: Make = (m, { x, y, z, hx, hz, h, fx, fz }) => {
+  const P = (u: number, t: number, w: number) => V(x + fx * u, y + t, z + fz * w);
+  const stop = (u: number, t: number, w: number, r: number) =>
+    [...P(u, t, w).toArray(), r] as [number, number, number, number];
+  const front = V(0, 0, fz);
+  const pipe = c('#2f3b3d');
+  const [a, b, r] = [hx - 0.03, hz - 0.03, 0.017];
+  for (const e of [-1, 1]) {
+    // Each end one bent pipe.
+    const ring: [number, number, number, number][] = [];
+    for (const [sw, st] of [
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+      [-1, -1],
+    ] as const)
+      for (let i = 0; i <= 3; i++) {
+        const t = Math.atan2(st, sw) - Math.PI / 4 + (i * Math.PI) / 6;
+        ring.push(
+          stop(
+            e * a,
+            h / 2 + st * (h / 2 - 0.1) + Math.sin(t) * 0.08,
+            sw * (b - 0.08) + Math.cos(t) * 0.08,
+            r,
+          ),
+        );
+      }
+    ring.push([...ring[0]!]);
+    m.pipe(ring, pipe, 8);
+  }
+  for (const t of [0.022, h - 0.022])
+    for (const d of [-1, 1])
+      m.pipe([stop(-a, t, d * (b - 0.07), r), stop(a, t, d * (b - 0.07), r)], pipe, 8);
+  for (const e of [-0.3, 0.3])
+    m.board(P(e, 0.09, -b + 0.05), P(e, 0.09, b - 0.05), 0.07, 0.05, IRON);
+  // The engine with its cooling ribs, the pull start at its end, the pot its smoke goes through.
+  m.board(P(0.02, 0.3, 0), P(0.36, 0.3, 0), 0.34, 0.36, c('#55565a'), undefined, 0.12);
+  for (let i = 0; i < 6; i++)
+    m.board(
+      P(0.06, 0.475 + i * 0.03, -0.02),
+      P(0.33, 0.475 + i * 0.03, -0.02),
+      0.3,
+      0.012,
+      c('#6a6b6e'),
+      undefined,
+      0,
+    );
+  m.pipe(
+    [
+      stop(0.35, 0.32, 0, 0.14),
+      stop(0.42, 0.32, 0, 0.14),
+      stop(0.44, 0.32, 0, 0.1),
+      stop(0.445, 0.32, 0, 0.001),
+    ],
+    RUST,
+    20,
+  );
+  m.pipe(
+    [stop(0.36, 0.46, -0.17, 0.02), stop(0.3, 0.52, -0.24, 0.02), stop(0.24, 0.52, -0.25, 0.02)],
+    RUST,
+    8,
+  );
+  m.pipe(
+    [
+      stop(0.26, 0.52, -0.24, 0.001),
+      stop(0.25, 0.52, -0.24, 0.066),
+      stop(-0.12, 0.52, -0.24, 0.066),
+      stop(-0.13, 0.52, -0.24, 0.001),
+    ],
+    RUST,
+    14,
+  );
+  // What it turns, ribbed all round.
+  m.pipe(
+    Array.from({ length: 15 }, (_, i) =>
+      stop(0.02 - i * 0.03, 0.29, 0, i % 2 ? 0.145 : 0.158),
+    ).concat([stop(-0.43, 0.29, 0, 0.12), stop(-0.435, 0.29, 0, 0.001)]),
+    c('#4a5b57'),
+    18,
+  );
+  m.as('iron');
+  // The tank.
+  const red = c('#93402a');
+  m.board(P(-0.4, 0.765, 0), P(0.4, 0.765, 0), 2 * b - 0.14, 0.17, red, undefined, 0.3);
+  m.board(P(-0.41, 0.745, 0), P(0.41, 0.745, 0), 2 * b - 0.12, 0.014, red, undefined, 0.3);
+  const cap = P(0.2, 0.845, 0);
+  m.turned(
+    cap.x,
+    cap.y,
+    cap.z,
+    [
+      [0, 0.032],
+      [0.036, 0.03],
+      [0.042, 0.022],
+      [0.042, 0],
+    ],
+    IRON,
+    16,
+  );
+  m.as('iron');
+  // Its panel: two sockets, a dial, a switch; and the grip of its cord.
+  m.board(P(-0.42, 0.52, b - 0.06), P(-0.04, 0.52, b - 0.06), 0.24, 0.05, c('#b7ab8c'), front, 0.1);
+  for (const u of [-0.36, -0.25])
+    m.pipe(
+      [
+        stop(u, 0.5, b - 0.04, 0.036),
+        stop(u, 0.5, b - 0.026, 0.036),
+        stop(u, 0.5, b - 0.026, 0.001),
+      ],
+      c('#1c1a19'),
+      14,
+    );
+  m.pipe(
+    [
+      stop(-0.12, 0.55, b - 0.04, 0.048),
+      stop(-0.12, 0.55, b - 0.024, 0.048),
+      stop(-0.12, 0.55, b - 0.024, 0.001),
+    ],
+    c('#d8ceb0'),
+    18,
+  );
+  m.board(
+    P(-0.125, 0.535, b - 0.021),
+    P(-0.15, 0.575, b - 0.021),
+    0.006,
+    0.003,
+    c('#7a1f18'),
+    front,
+    0,
+  );
+  m.board(P(-0.17, 0.455, b - 0.03), P(-0.07, 0.455, b - 0.03), 0.03, 0.03, c('#a8392c'), front);
+  m.board(P(0.455, 0.4, 0.05), P(0.455, 0.4, 0.15), 0.03, 0.03, c('#1c1a19'));
+  // Beside it a can of fuel, pressed with a cross.
+  const olive = c('#5b6340');
+  const q = (u: number, t: number, w: number) => P(-hx - 0.3 + u, t, -0.1 + w);
+  m.board(q(0, 0.005, 0), q(0, 0.42, 0), 0.33, 0.16, olive, front, 0.2);
+  for (const e of [-1, 1])
+    m.board(q(-0.11 * e, 0.07, 0.081), q(0.11 * e, 0.35, 0.081), 0.026, 0.012, olive, front);
+  for (const w of [-0.045, 0, 0.045])
+    m.pipe(
+      [
+        [...q(-0.1, 0.415, w).toArray(), 0.008],
+        [...q(-0.085, 0.455, w).toArray(), 0.008],
+        [...q(0.05, 0.455, w).toArray(), 0.008],
+        [...q(0.065, 0.415, w).toArray(), 0.008],
+      ] as [number, number, number, number][],
+      olive,
+      6,
+    );
+  m.pipe(
+    [
+      [...q(0.12, 0.41, 0).toArray(), 0.03],
+      [...q(0.15, 0.46, 0).toArray(), 0.03],
+      [...q(0.152, 0.463, 0).toArray(), 0.001],
+    ] as [number, number, number, number][],
+    RUST,
+    12,
+  );
+  m.as('plain');
+};
+
+/** On the wall one faces at the task: fuses behind a small iron door, and the cable to them. */
+function fuses(plan: BuildingPlan, m: Maker): Solid['wall'] {
+  const { socket, floor } = plan;
+  const room = plan.rooms.find((r) => r.id === socket.room)!;
+  const look = V(-Math.sin(socket.yaw), 0, -Math.cos(socket.yaw)).round();
+  const alongX = look.z !== 0;
+  const line = alongX ? room.z + look.z * room.hz : room.x + look.x * room.hx;
+  const wall = plan.walls.find((w) =>
+    alongX
+      ? w.from[1] === w.to[1] && w.from[1] === line
+      : w.from[0] === w.to[0] && w.from[0] === line,
+  )!;
+  const side = V(-look.z, 0, look.x);
+  const P = (u: number, t: number, off: number) =>
+    V(alongX ? socket.x : line, floor + t, alongX ? line : socket.z)
+      .addScaledVector(side, u)
+      .addScaledVector(look, -(wall.t / 2 + off));
+  const stop = (u: number, t: number, off: number, r: number) =>
+    [...P(u, t, off).toArray(), r] as [number, number, number, number];
+  const out = look.clone().negate();
+  const grey = c('#6f7a72');
+  const [a, lo, hi, deep] = [0.21, 1.22, 1.78, 0.12];
+  m.board(
+    P(-a - 0.07, (lo + hi) / 2, 0.012),
+    P(a + 0.07, (lo + hi) / 2, 0.012),
+    hi - lo + 0.12,
+    0.024,
+    WOOD.dark,
+    out,
+  );
+  m.as('wood');
+  m.board(
+    P(-a, (lo + hi) / 2, 0.03),
+    P(a, (lo + hi) / 2, 0.03),
+    hi - lo,
+    0.012,
+    c('#2a2c2b'),
+    out,
+    0,
+  );
+  for (const e of [-1, 1]) {
+    m.board(
+      P(e * a, lo, 0.024 + deep / 2),
+      P(e * a, hi, 0.024 + deep / 2),
+      deep,
+      0.014,
+      grey,
+      V(1, 0, 0).applyAxisAngle(V(0, 1, 0), alongX ? 0 : Math.PI / 2),
+      0,
+    );
+    const t = e < 0 ? lo : hi;
+    m.board(P(-a, t, 0.024 + deep / 2), P(a, t, 0.024 + deep / 2), deep, 0.014, grey, undefined, 0);
+  }
+  // Its door hangs open, a list of what goes where on the inside.
+  const turn = 1.9;
+  const D = (l: number, t: number, off = 0) =>
+    P(
+      -a + l * Math.cos(turn) - off * Math.sin(turn),
+      t,
+      0.024 + deep + l * Math.sin(turn) + off * Math.cos(turn),
+    );
+  const n = new Vector3().subVectors(D(0, 1, 1), D(0, 1)).normalize();
+  m.board(D(0.01, (lo + hi) / 2), D(2 * a, (lo + hi) / 2), hi - lo, 0.014, grey, n, 0.2);
+  // The lever at its side, down: off.
+  m.board(P(a + 0.01, 1.5, 0.08), P(a + 0.045, 1.5, 0.08), 0.06, 0.05, IRON, undefined, 0);
+  m.board(P(a + 0.045, 1.51, 0.08), P(a + 0.05, 1.37, 0.14), 0.022, 0.022, c('#a8392c'));
+  m.as('iron');
+  m.board(D(0.08, 1.52, -0.01), D(2 * a - 0.07, 1.52, -0.01), 0.3, 0.003, c('#c9bb95'), n, 0);
+  for (let i = 0; i < 6; i++) {
+    const [u, t] = [-0.1 + (i % 3) * 0.1, i < 3 ? 1.62 : 1.4];
+    m.board(P(u, t - 0.06, 0.045), P(u, t + 0.06, 0.045), 0.06, 0.024, c('#3a3330'), out, 0.15);
+    // Of porcelain; where one is missing there is only its hole.
+    if (i === 1 || i === 5)
+      m.pipe(
+        [stop(u, t, 0.056, 0.02), stop(u, t, 0.0585, 0.02), stop(u, t, 0.0585, 0.001)],
+        c('#050505'),
+        10,
+      );
+    else
+      m.pipe(
+        [
+          stop(u, t, 0.05, 0.024),
+          stop(u, t, 0.085, 0.024),
+          stop(u, t, 0.092, 0.018),
+          stop(u, t, 0.094, 0.001),
+        ],
+        c('#d6cbb0'),
+        12,
+      );
+  }
+  m.as('plain');
+  // A pipe up the wall for its wires, clipped to it, and the cable from below, its end bare.
+  m.pipe(
+    [stop(0, hi, 0.05, 0.016), stop(0, hi + 0.6, 0.05, 0.016), stop(0, hi + 1.1, 0.05, 0.016)],
+    IRON,
+    8,
+  );
+  for (const t of [hi + 0.25, hi + 0.75])
+    m.board(P(-0.04, t, 0.05), P(0.04, t, 0.05), 0.03, 0.04, IRON, out, 0);
+  m.as('iron');
+  rope(
+    m,
+    [
+      P(-0.1, lo, 0.07),
+      P(-0.12, lo - 0.16, 0.08),
+      P(-0.3, lo - 0.42, 0.05),
+      P(-0.55, 0.62, 0.04),
+      P(-0.68, 0.34, 0.06),
+      P(-0.62, 0.24, 0.13),
+      P(-0.54, 0.34, 0.14),
+    ].map((p) => p.toArray()),
+    0.011,
+    c('#1c1a19'),
+  );
+  m.as('plain');
+  return [alongX ? 'z' : 'x', line];
+}
+const MAKES: Record<string, Make | undefined> = {
+  table,
+  stove,
+  shelf,
+  chest,
+  curtain,
+  bed,
+  wardrobe,
+  generator,
+};
 
 /** Casing, sill, cross bars and, if shut, the boards nailed over an opening; and its doorway's frame. */
 function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
@@ -798,6 +1413,8 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         const face = alongX ? V(0, 0, s) : V(s, 0, 0);
         const a = o.w / 2;
         const k = inside ? WOOD.dark : WOOD.grey;
+        // Worn edges show inside, where one stands before them.
+        const worn = inside ? 0.14 : 0;
         for (const e of [-1, 1])
           m.board(
             q(e * (a + 0.045), o.sill > 0 ? o.sill - 0.02 : 0, 0.012),
@@ -806,6 +1423,7 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
             0.028,
             k,
             face,
+            worn,
           );
         m.board(
           q(-a - 0.15, o.top + 0.06, 0.016),
@@ -814,6 +1432,7 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
           0.036,
           k,
           face,
+          worn,
         );
         if (o.sill > 0) {
           m.board(
@@ -822,6 +1441,8 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
             0.16,
             0.035,
             k,
+            undefined,
+            worn,
           );
           m.board(
             q(-a - 0.08, o.sill - 0.07, 0.01),
@@ -830,6 +1451,7 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
             0.022,
             k,
             face,
+            0,
           );
           if (s > 0 === inside && outer) {
             // The sash: a frame with a cross in it, its panes gone.
@@ -842,10 +1464,11 @@ function frames(plan: BuildingPlan, rng: Rng, out: Part[]): void {
                 0.045,
                 k,
                 face,
+                0,
               );
             for (const t of [o.sill + 0.03, o.top - 0.03, (o.sill + o.top) / 2])
-              m.board(q(-a, t, back), q(a, t, back), 0.045, 0.04, k, face);
-            m.board(q(0, o.sill, back), q(0, o.top, back), 0.04, 0.036, k, face);
+              m.board(q(-a, t, back), q(a, t, back), 0.045, 0.04, k, face, 0);
+            m.board(q(0, o.sill, back), q(0, o.top, back), 0.04, 0.036, k, face, 0);
           }
         }
         if (o.shut && inside)
@@ -930,6 +1553,61 @@ function placed({ b }: Maker, plan: BuildingPlan, k: Color): void {
   }
 }
 
+/** A lantern with nobody to light it, its foot at `y`. */
+function lantern(m: Maker, x: number, y: number, z: number): void {
+  m.turned(
+    x,
+    y,
+    z,
+    [
+      [0, 0.3],
+      [0.03, 0.29],
+      [0.05, 0.25],
+      [0.085, 0.225],
+      [0.05, 0.215],
+    ],
+    RUST,
+    11,
+  );
+  m.turned(
+    x,
+    y,
+    z,
+    [
+      [0.045, 0.215],
+      [0.06, 0.15],
+      [0.055, 0.09],
+      [0.04, 0.07],
+    ],
+    c('#9db3ae'),
+    11,
+  );
+  m.turned(
+    x,
+    y,
+    z,
+    [
+      [0.05, 0.07],
+      [0.085, 0.06],
+      [0.09, 0.005],
+      [0.08, 0],
+      [0, 0],
+    ],
+    RUST,
+    11,
+  );
+  for (const e of [-1, 1])
+    m.pipe(
+      [
+        [x + e * 0.075, y + 0.05, z, 0.005],
+        [x + e * 0.085, y + 0.15, z, 0.005],
+        [x + e * 0.05, y + 0.26, z, 0.005],
+      ],
+      IRON,
+      5,
+    );
+}
+
 /** Rafters under the boards, the ridge they meet at, and a beam across each room for its lamp. */
 function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   const z1 = Math.max(...plan.walls.flatMap((w) => [w.from[1], w.to[1]]));
@@ -968,15 +1646,18 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         m.as('wood');
         out.push({ m, kind: 'trim', half: s, rafter: x });
       }
-    const m = new Maker(rng, roomOf((a + b) / 2, 0.1));
-    m.board(
-      V(a, underRoof(plan, 0) - 0.14, 0),
-      V(b, underRoof(plan, 0) - 0.14, 0),
-      0.14,
-      0.24,
-      WOOD.dark,
-    );
-    m.as('wood');
+    // The ridge: where a wall stands under it each room has its own side of it, and its light on it.
+    const sides = [...new Set([-0.1, 0.1].map((z) => roomOf((a + b) / 2, z)))];
+    const ridge = sides.map((room, k) => {
+      const m = new Maker(rng, room);
+      const z = sides.length > 1 ? (k - 0.5) * (RIDGE.w / 2) : 0;
+      const y = underRoof(plan, 0) - 0.14;
+      m.board(V(a, y, z), V(b, y, z), RIDGE.w / sides.length, RIDGE.h, WOOD.dark);
+      m.as('wood');
+      return m;
+    });
+    for (const m of ridge.slice(1)) out.push({ m, kind: 'trim' });
+    const m = ridge[0]!;
     if (i === 1) {
       // Over a table, if one stands under the ridge: nobody walks there with the camera behind them.
       const table = plan.furniture.find(
@@ -991,57 +1672,7 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         c('#8d7a55'),
         5,
       );
-      m.turned(
-        x,
-        y,
-        0,
-        [
-          [0, 0.3],
-          [0.03, 0.29],
-          [0.05, 0.25],
-          [0.085, 0.225],
-          [0.05, 0.215],
-        ],
-        RUST,
-        14,
-      );
-      m.turned(
-        x,
-        y,
-        0,
-        [
-          [0.045, 0.215],
-          [0.06, 0.15],
-          [0.055, 0.09],
-          [0.04, 0.07],
-        ],
-        c('#9db3ae'),
-        14,
-      );
-      m.turned(
-        x,
-        y,
-        0,
-        [
-          [0.05, 0.07],
-          [0.085, 0.06],
-          [0.09, 0.005],
-          [0.08, 0],
-          [0, 0],
-        ],
-        RUST,
-        14,
-      );
-      for (const e of [-1, 1])
-        m.pipe(
-          [
-            [x + e * 0.075, y + 0.05, 0, 0.005],
-            [x + e * 0.085, y + 0.15, 0, 0.005],
-            [x + e * 0.05, y + 0.26, 0, 0.005],
-          ],
-          IRON,
-          5,
-        );
+      lantern(m, x, y, 0);
       m.as('plain');
     }
     out.push({ m, kind: 'trim' });
@@ -1070,6 +1701,349 @@ function timbers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   }
 }
 
+/** What a building has on it outside: boards at its corners and under its eaves, a lamp, ivy. */
+function outside(plan: BuildingPlan, rng: Rng, out: Part[]): void {
+  const { floor, roof, walls } = plan;
+  const wide = Math.max(...walls.map((w) => w.t)) / 2;
+  const x1 = Math.max(...walls.flatMap((w) => [w.from[0], w.to[0]])) + wide;
+  const z1 = Math.max(...walls.flatMap((w) => [w.from[1], w.to[1]]));
+  const roomOf = (x: number, z: number) =>
+    plan.rooms.reduce((best, r, i) => {
+      const off = (q: typeof r) => Math.max(Math.abs(x - q.x) - q.hx, Math.abs(z - q.z) - q.hz);
+      return off(r) < off(plan.rooms[best]!) ? i : best;
+    }, 0);
+  const high = underRoof(plan, z1) - 0.01;
+  for (const a of [-1, 1])
+    for (const d of [-1, 1]) {
+      const room = roomOf(a * x1, d * z1);
+      const [x, z] = [a * x1, d * (z1 + wide)];
+      const along = new Maker(rng, room);
+      along.board(
+        V(x - a * 0.055, 0.28, z + d * 0.012),
+        V(x - a * 0.055, high, z + d * 0.012),
+        0.15,
+        0.026,
+        WOOD.grey,
+        V(0, 0, 1),
+      );
+      along.as('wood', true);
+      out.push({ m: along, kind: 'trim', wall: ['z', d * z1] });
+      const across = new Maker(rng, room);
+      across.board(
+        V(x + a * 0.012, 0.28, z - d * 0.045),
+        V(x + a * 0.012, high, z - d * 0.045),
+        0.15,
+        0.026,
+        WOOD.grey,
+        V(1, 0, 0),
+      );
+      across.as('wood', true);
+      out.push({ m: across, kind: 'trim', wall: ['x', a * (x1 - wide)] });
+    }
+  // Boards along the eaves and up the gables, over the sawn ends of the roof's.
+  const [ex, ez] = [x1 - wide + roof.over, z1 + roof.over];
+  for (const s of [-1, 1] as const) {
+    const m = new Maker(rng, roomOf(0, s * z1));
+    const mid = (z: number) => underRoof(plan, z) + roof.t / 2;
+    m.board(
+      V(-ex, mid(ez) - 0.02, s * (ez + 0.012)),
+      V(ex, mid(ez) - 0.02, s * (ez + 0.012)),
+      0.2,
+      0.028,
+      WOOD.grey,
+      V(0, 0, 1),
+    );
+    for (const a of [-1, 1])
+      m.board(
+        V(a * (ex + 0.012), mid(0), s * 0.01),
+        V(a * (ex + 0.012), mid(ez), s * (ez + 0.025)),
+        0.2,
+        0.028,
+        WOOD.grey,
+        V(1, 0, 0),
+      );
+    m.as('wood', true);
+    out.push({ m, kind: 'trim', half: s });
+  }
+  // The stove's pipe goes on above the roof, under a hat.
+  for (const { x, z: of, id } of plan.furniture) {
+    if (id !== 'stove') continue;
+    const z = of - 0.18;
+    const m = new Maker(rng, roomOf(x, z));
+    const at = underRoof(plan, z) + roof.t;
+    const top = at + 0.95;
+    m.pipe(
+      [
+        [x, at - 0.1, z, 0.13],
+        [x, at + 0.07, z, 0.12],
+        [x, at + 0.09, z, 0.085],
+        [x, top, z, 0.085],
+        [x, top + 0.01, z, 0.07],
+      ],
+      RUST,
+      14,
+    );
+    m.turned(
+      x,
+      top + 0.07,
+      z,
+      [
+        [0, 0.11],
+        [0.17, 0],
+        [0.16, -0.012],
+        [0, 0.07],
+      ],
+      RUST,
+      14,
+    );
+    for (const a of [0, 2.1, 4.2])
+      m.pipe(
+        [
+          [x + Math.cos(a) * 0.08, top - 0.06, z + Math.sin(a) * 0.08, 0.007],
+          [x + Math.cos(a) * 0.1, top + 0.1, z + Math.sin(a) * 0.1, 0.007],
+        ],
+        IRON,
+        4,
+      );
+    m.as('plain', true);
+    out.push({ m, kind: 'trim', half: Math.sign(z) as 1 | -1 });
+  }
+  // By the door a lamp on an iron arm.
+  const door = plan.doorways.find((d) => d.rooms[1] === null)!;
+  const line = walls.find((w) => w.from[1] === door.z && w.to[1] === door.z);
+  if (line) {
+    const s = Math.sign(door.z);
+    const face = door.z + s * wide;
+    const x = door.x + s * (DOOR.w / 2 + 0.38);
+    const m = new Maker(rng, roomOf(x, door.z));
+    const t = floor + 2.02;
+    m.pipe(
+      [
+        [x, t - 0.24, face + s * 0.012, 0.011],
+        [x, t + 0.04, face + s * 0.012, 0.011],
+      ],
+      IRON,
+      6,
+    );
+    m.pipe(
+      [
+        [x, t, face + s * 0.01, 0.01],
+        [x, t + 0.02, face + s * 0.13, 0.01],
+        [x, t, face + s * 0.25, 0.01],
+        [x, t - 0.05, face + s * 0.26, 0.008],
+      ],
+      IRON,
+      6,
+    );
+    m.pipe(
+      [
+        [x, t - 0.2, face + s * 0.01, 0.007],
+        [x, t - 0.06, face + s * 0.05, 0.007],
+        [x, t, face + s * 0.16, 0.007],
+      ],
+      IRON,
+      5,
+    );
+    lantern(m, x, t - 0.37, face + s * 0.25);
+    m.as('plain', true);
+    out.push({ m, kind: 'trim', wall: ['z', door.z] });
+  }
+  ivy(rng, out, roomOf(-x1, z1), x1, z1, wide, high);
+}
+
+/** Ivy up one corner, round both its sides: stems that part, and leaves thickest low and at the edge. */
+function ivy(
+  rng: Rng,
+  out: Part[],
+  room: number,
+  x1: number,
+  z1: number,
+  wide: number,
+  high: number,
+): void {
+  for (const side of ['z', 'x'] as const) {
+    const m = new Maker(rng, room);
+    // `u` from the corner along the wall, `o` off it.
+    const P = (u: number, y: number, o: number) =>
+      side === 'z' ? V(-x1 + u, y, z1 + wide + o) : V(-x1 - o, y, z1 + wide - u);
+    const out1 = side === 'z' ? V(0, 0, 1) : V(-1, 0, 0);
+    const right = side === 'z' ? V(1, 0, 0) : V(0, 0, -1);
+    const greens = ['#3f5e2b', '#4f7034', '#35512c', '#64803a'].map(c);
+    for (let stem = 0; stem < 4; stem++) {
+      let u = 0.06 + stem * rng.float(0.1, 0.22);
+      let lean = rng.float(-0.1, 0.25);
+      const up = high * rng.float(0.45, 0.98) - 0.05;
+      const line: [number, number][] = [];
+      for (let y = -0.05; y < up; y += 0.16) {
+        line.push([u, y]);
+        lean += rng.float(-0.16, 0.16);
+        u = Math.max(0.03, u + lean * 0.12);
+      }
+      m.pipe(
+        line.map(
+          ([a, y], i) =>
+            [...P(a, y, 0.012).toArray(), 0.011 * (1 - i / (line.length + 2))] as [
+              number,
+              number,
+              number,
+              number,
+            ],
+        ),
+        c('#4b3a2c'),
+        4,
+      );
+      line.forEach(([a, y], i) => {
+        const many = Math.round(3.1 * (1 - 0.45 * (i / line.length)));
+        for (let k = 0; k < many; k++) {
+          const l = rng.float(0.065, 0.125);
+          const at = P(
+            Math.max(-0.02, a + rng.float(-0.17, 0.17)),
+            y + rng.float(-0.1, 0.1),
+            rng.float(0.02, 0.07),
+          );
+          const turn = rng.float(-0.9, 0.9);
+          const down = V(0, -Math.cos(turn), 0)
+            .addScaledVector(right, Math.sin(turn))
+            .addScaledVector(out1, rng.float(0.15, 0.6))
+            .normalize();
+          const over = new Vector3().crossVectors(out1, down).normalize();
+          const n = new Vector3().crossVectors(down, over).normalize();
+          const tone = m.tone(greens[rng.int(0, 3)]!, 0.25);
+          const ids = (
+            [
+              [0, 0, 0],
+              [0.45, -0.62, 0.1],
+              [1.15, 0, -0.08],
+              [0.45, 0.62, 0.1],
+            ] as const
+          ).map(([p, q, o], j) =>
+            m.b.vertex(
+              at
+                .clone()
+                .addScaledVector(down, p * l)
+                .addScaledVector(over, q * l)
+                .addScaledVector(n, o * l),
+              n,
+              tone.clone().multiplyScalar(j ? 1 : 0.6),
+              0,
+              0,
+            ),
+          ) as [number, number, number, number];
+          m.b.quad(...ids);
+          m.b.quad(ids[3], ids[2], ids[1], ids[0]);
+        }
+      });
+    }
+    m.as('plain', true);
+    out.push({
+      m,
+      kind: 'trim',
+      light: true,
+      wall: side === 'z' ? ['z', z1] : ['x', -x1 + wide],
+    });
+  }
+}
+
+/** Cobwebs where two walls and what is above meet, one to each room. */
+function cobwebs(plan: BuildingPlan, rng: Rng, out: Part[]): void {
+  plan.rooms.forEach((r, room) => {
+    const a = rng.next() < 0.5 ? -1 : 1;
+    const d = Math.abs(r.z) < 0.1 ? -1 : Math.sign(r.z);
+    const wall = (along: 'x' | 'z') => {
+      const line = along === 'x' ? r.z + d * r.hz : r.x + a * r.hx;
+      const w = plan.walls.find((q) =>
+        along === 'x'
+          ? q.from[1] === q.to[1] && Math.abs(q.from[1] - line) < 0.01
+          : q.from[0] === q.to[0] && Math.abs(q.from[0] - line) < 0.01,
+      );
+      return line - (along === 'x' ? d : a) * ((w?.t ?? 0) / 2 + 0.006);
+    };
+    const [x, z] = [wall('z'), wall('x')];
+    const m = new Maker(rng, room);
+    const o = V(x, underRoof(plan, z) - 0.03, z);
+    // Spokes from the corner out to the two walls and the roof; threads between them, sagging.
+    const spokes = [0, 0.2, 0.42, 0.62, 0.82, 1].map((t) => {
+      const q = (t * Math.PI) / 2;
+      return V(-a * Math.cos(q), -0.55 * Math.sin(2 * q) - 0.12, -d * Math.sin(q))
+        .normalize()
+        .multiplyScalar(rng.float(0.42, 0.62));
+    });
+    const thread = (p: Vector3, q: Vector3, w: number) => {
+      const side = new Vector3()
+        .subVectors(q, p)
+        .cross(V(-a, 1, -d))
+        .normalize()
+        .multiplyScalar(w);
+      const n = V(-a, 0.4, -d).normalize();
+      const k = c('#8d8f88');
+      const ids = [p, q].flatMap((e) =>
+        [-1, 1].map((i) => m.b.vertex(e.clone().addScaledVector(side, i), n, k, 0, 0)),
+      );
+      m.b.quad(ids[0]!, ids[1]!, ids[3]!, ids[2]!);
+      m.b.quad(ids[2]!, ids[3]!, ids[1]!, ids[0]!);
+    };
+    for (const s of spokes) thread(o, o.clone().add(s), 0.0016);
+    for (const t of [0.3, 0.52, 0.72, 0.9])
+      for (let i = 1; i < spokes.length; i++) {
+        const [p, q] = [spokes[i - 1]!, spokes[i]!].map((s) => o.clone().addScaledVector(s, t)) as [
+          Vector3,
+          Vector3,
+        ];
+        const mid = p.clone().lerp(q, 0.5).lerp(o, 0.12);
+        thread(p, mid, 0.0011);
+        thread(mid, q, 0.0011);
+      }
+    m.as('plain');
+    out.push({ m, kind: 'trim', light: true, half: d as 1 | -1 });
+  });
+}
+
+/** Papers pinned up by a bed: whoever slept there saw them last thing. */
+function papers(plan: BuildingPlan, rng: Rng, out: Part[]): void {
+  for (const f of plan.furniture) {
+    if (f.id !== 'bed') continue;
+    const room = plan.rooms.findIndex(
+      (r) => Math.abs(f.x - r.x) < r.hx && Math.abs(f.z - r.z) < r.hz,
+    );
+    const r = plan.rooms[room]!;
+    const s = f.x < r.x ? -1 : 1;
+    const line = r.x + s * r.hx;
+    const t = plan.walls.find((w) =>
+      [w.from[0], w.to[0]].every((x) => Math.abs(x - line) < 0.01),
+    )!.t;
+    const m = new Maker(rng, room);
+    const at = (z: number, y: number, off: number) =>
+      V(line - s * (t / 2 + off), plan.floor + y, f.z + z);
+    for (const [z, y, w, h, lean, k] of [
+      [-0.3, 1.5, 0.2, 0.27, 0.05, '#c4b68f'],
+      [-0.02, 1.62, 0.15, 0.11, -0.08, '#8fa09a'],
+      [0.06, 1.42, 0.16, 0.2, 0.03, '#d0c4a2'],
+      [0.3, 1.56, 0.21, 0.16, -0.04, '#b99f74'],
+    ] as const) {
+      m.board(
+        at(z + lean * h, y - h / 2, 0.012),
+        at(z - lean * h, y + h / 2, 0.004),
+        w,
+        0.002,
+        c(k),
+        V(s, 0, 0),
+        0,
+      );
+      m.board(
+        at(z - lean * h, y + h / 2 - 0.015, 0.008),
+        at(z - lean * h, y + h / 2 - 0.003, 0.008),
+        0.012,
+        0.012,
+        c('#a8392c'),
+        V(s, 0, 0),
+        0,
+      );
+    }
+    m.as('plain');
+    out.push({ m, kind: 'trim', light: true, wall: ['x', line] });
+  }
+}
+
 /** What lies about: under a hole what fell through it, by a door what was taken off there. */
 function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   const { floor } = plan;
@@ -1095,7 +2069,7 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
     const green = new Maker(rng, room);
     // Leaves that came in by it: this summer's, and brown ones of the last autumn.
     const leaf = ['#4f6b2c', '#64773a', '#6b5733', '#5a4428', '#7a6a3c'].map(c);
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 36; i++) {
       const r = 0.7 * Math.sqrt(-Math.log(1 - 0.96 * rng.next()));
       const a = rng.float(0, 6.28);
       const at = V(h.x + Math.cos(a) * r, floor + 0.004, h.z + Math.sin(a) * r * 0.9);
@@ -1134,7 +2108,7 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
         }
     }
     // And what has come up in the light.
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 40; i++) {
       const a = rng.float(0, 6.28);
       const r = rng.float(0, 0.3);
       const at = V(h.x + 0.1 + Math.cos(a) * r, floor, h.z - 0.1 + Math.sin(a) * r);
@@ -1171,7 +2145,7 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   const [rx, rz] = [r.x + 0.55, r.z + 1.35];
   sheetOf(
     m.b,
-    40,
+    24,
     28,
     (u, v) => {
       const a = -u * Math.PI * 2;
@@ -1216,8 +2190,8 @@ function leavings(plan: BuildingPlan, rng: Rng, out: Part[]): void {
   for (const side of [1, -1])
     sheetOf(
       h.b,
-      32,
-      16,
+      side > 0 ? 30 : 10,
+      side > 0 ? 12 : 6,
       (u, v) => {
         const a = (u - 0.5) * Math.PI * 1.1;
         // Narrow at the loop, out to the shoulders, and wider again to the hem.
@@ -1373,7 +2347,8 @@ export function furnish(
   all: readonly Solid[],
 ): { solids: Solid[]; parts: BufferGeometry[]; rests: Rests } {
   const grey = greyBuilding(all, inRooms(plan));
-  const rng = createRng('look-trial/cabin');
+  // Each thing by itself: one more or less of them leaves the others as they are.
+  const rng = (of: string) => createRng(`look-trial/cabin/${of}`);
   const solids = [...all];
   const parts = all.map((s, i) => {
     const make = s.id && MAKES[s.id];
@@ -1387,14 +2362,29 @@ export function furnish(
     const room = plan.rooms.findIndex(
       (r) => Math.abs(box.x - r.x) < r.hx && Math.abs(box.z - r.z) < r.hz,
     );
-    const m = new Maker(rng, room);
-    make(m, { ...box, y: plan.floor, h: box.h });
+    const r = plan.rooms[room]!;
+    const m = new Maker(rng(s.id!), room);
+    make(m, {
+      ...box,
+      y: plan.floor,
+      h: box.h,
+      fx: box.x < r.x ? 1 : -1,
+      fz: box.z < r.z ? 1 : -1,
+    });
     return finish(m);
   });
   const extra: Part[] = [];
-  frames(plan, rng, extra);
-  timbers(plan, rng, extra);
-  leavings(plan, rng, extra);
+  frames(plan, rng('frames'), extra);
+  timbers(plan, rng('timbers'), extra);
+  leavings(plan, rng('leavings'), extra);
+  outside(plan, rng('outside'), extra);
+  cobwebs(plan, rng('cobwebs'), extra);
+  papers(plan, rng('papers'), extra);
+  const task = new Maker(
+    rng('fuses'),
+    plan.rooms.findIndex((r) => r.id === plan.socket.room),
+  );
+  extra.push({ kind: 'trim', wall: fuses(plan, task)!, m: task });
   const stands: BufferGeometry[] = parts.filter((_, i) =>
     ['furniture', 'curtain'].includes(all[i]!.kind),
   );

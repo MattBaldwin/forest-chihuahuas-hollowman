@@ -167,8 +167,12 @@ describe('a furnished building (#485)', () => {
     const ends = made.solids.flatMap((s, i) =>
       s.kind === 'trim' && s.half && s.rafter === undefined ? [made.parts[i]!] : [],
     );
-    expect(ends.length).toBe(1);
-    const { min, max } = span(ends[0]!);
+    // With a half of the roof go also the boards along its eaves and the stove's pipe.
+    const short = ends
+      .map(span)
+      .filter((b) => Math.abs((b.min.x + b.max.x) / 2 - hole!.x) < 0.1 && b.max.x < 3);
+    expect(short.length).toBe(1);
+    const { min, max } = short[0]!;
     expect(min.x).toBeGreaterThan(hole!.x - hole!.hx - 0.03);
     expect(max.x).toBeLessThan(hole!.x + hole!.hx + 0.03);
     expect(min.z).toBeGreaterThan(hole!.z - hole!.hz - 0.01);

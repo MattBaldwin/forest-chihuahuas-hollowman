@@ -32,6 +32,8 @@ const SHUTS = 0.5;
 const INTO = 0.5;
 /** Just in front of the walls it goes on from: nothing flickers (m). */
 const OFF = 0.004;
+/** And so far over their edge, or a slit shows between them (m). */
+const LAP = 0.03;
 
 /**
  * A room that goes on to where the camera is (#485). On the sides in `past` its walls are not drawn;
@@ -84,10 +86,10 @@ export function shell(
       );
   };
   // The floor round the one that is there.
-  low(X0, X1, Z0, z0);
-  low(X0, X1, z1, Z1);
-  low(X0, x0, z0, z1);
-  low(x1, X1, z0, z1);
+  if (z0 - Z0 > 1e-6) low(X0, X1, Z0, z0 + LAP);
+  if (Z1 - z1 > 1e-6) low(X0, X1, z1 - LAP, Z1);
+  if (x0 - X0 > 1e-6) low(X0, x0 + LAP, z0, z1);
+  if (X1 - x1 > 1e-6) low(x1 - LAP, X1, z0, z1);
   // The ceiling, in its two halves.
   const long = Math.hypot(1, slope);
   const high = (a: number, b: number, c: number, d: number) => {
@@ -335,7 +337,7 @@ const LEAST = 0.02;
  * How far behind the start of the picture what lies before it is set (m). What is in between shows,
  * as a stripe where one looks along the plane.
  */
-const BEHIND = 0.001;
+const BEHIND = 0.0002;
 /** A side of a building the camera is outside of: outside is where x·a + z·b > k. */
 export type Side = readonly [a: number, b: number, k: number];
 /** Whether all lines of sight, given by the picture's corners, get to a level plane soon enough. */

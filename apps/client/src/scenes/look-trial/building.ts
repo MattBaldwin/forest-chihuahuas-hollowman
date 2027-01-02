@@ -209,7 +209,7 @@ export const hung = (up: number): number => 1 - GONE * up;
 /** and of its width: it narrows last. */
 export const narrowed = (up: number): number => Math.max(0, 1 - (GONE * up) ** 4);
 /** The beam they meet at, just under the roof. */
-export const RIDGE = { w: 0.14, h: 0.24 };
+export const RIDGE = { w: 0.18, h: 0.24 };
 /** How far apart the rafters over a room are, and where its first is (m). */
 export function spaced(room: Box): [step: number, first: number] {
   const [a, b] = [room.x - room.hx, room.x + room.hx];

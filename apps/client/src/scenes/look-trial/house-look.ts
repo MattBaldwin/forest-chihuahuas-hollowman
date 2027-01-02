@@ -209,7 +209,11 @@ const SURFACE = /* glsl */ `
     bool upright = ltMade > 0.5;
     vec3 level = abs( ltOwnN.x ) > abs( ltOwnN.z ) ? vec3( 0.0, 0.0, 1.0 ) : vec3( 1.0, 0.0, 0.0 );
     if ( ltMade < 1.5 ) {
-      if ( lies && ltOwnN.y > 0.0 && ltIn1 > 0.5 ) { across = vec3( 1.0, 0.0, 0.0 ); along = vec3( 0.0, 0.0, 1.0 ); w = 0.21; }
+      // Outside: a foot of stones, and a roof of boards that run down it.
+      bool foot = ltIn1 < 0.5 && ! lies && ltOwn.y < 0.3, above = ltIn1 < 0.5 && ltOwnN.y > 0.5 && ltOwn.y > 1.0;
+      if ( foot ) { across = level; along = vec3( 0.0, 1.0, 0.0 ); w = 0.43; }
+      else if ( above ) { across = vec3( 1.0, 0.0, 0.0 ); along = vec3( 0.0, 0.0, 1.0 ); w = 0.22; }
+      else if ( lies && ltOwnN.y > 0.0 && ltIn1 > 0.5 ) { across = vec3( 1.0, 0.0, 0.0 ); along = vec3( 0.0, 0.0, 1.0 ); w = 0.21; }
       else if ( lies ) { across = vec3( 0.0, 0.0, 1.0 ); along = vec3( 1.0, 0.0, 0.0 ); w = 0.24; }
       else if ( upright ) { across = level; along = vec3( 0.0, 1.0, 0.0 ); w = 0.16; }
       else { across = vec3( 0.0, 1.0, 0.0 ); along = level; w = 0.2; }
@@ -225,6 +229,23 @@ const SURFACE = /* glsl */ `
         t.x = mix( 0.82 + 0.18 * t.x, t.x, off );
         t.yz *= mix( 0.5, 1.0, off );
         wood = mix( wood, vec3( 0.2, 0.125, 0.07 ), off );
+      }
+      if ( foot ) {
+        float row = floor( ( ltOwn.y + 1.0 ) / 0.19 );
+        vec2 s = vec2( q.x / 0.37 + 0.5 * row + 0.4 * ltH1( row ), ( ltOwn.y + 1.0 ) / 0.19 );
+        float id = ltH1( floor( s.x ) * 7.0 + row * 31.0 );
+        vec2 f = abs( fract( s ) - 0.5 );
+        gap = smoothstep( 0.3, 0.52, length( pow( f, vec2( 2.6 ) ) * vec2( 2.0, 1.5 ) ) + 0.12 * stain );
+        wood = mix( vec3( 0.17, 0.17, 0.15 ), vec3( 0.25, 0.225, 0.185 ), id );
+        wood = mix( wood, vec3( 0.08, 0.11, 0.04 ), 0.6 * smoothstep( 0.45, 0.7, stain ) );
+        t = vec3( 0.7 + 0.5 * id, 0.7 * ( fract( s.x ) - 0.5 ), - 0.7 * ( fract( s.y ) - 0.5 ) );
+      }
+      if ( above ) {
+        // Moss, thickest in the joints and low down.
+        float moss = smoothstep( 0.45, 0.75, stain + 0.25 * texture2D( ltDetail, q * 0.55 ).g + 0.3 * gap + 0.05 * abs( ltOwn.z ) - 0.2 );
+        wood = mix( wood * 0.8, vec3( 0.07, 0.115, 0.03 ), moss );
+        t = mix( t, vec3( 0.95, 0.0, 0.0 ), 0.7 * moss );
+        gap *= 1.0 - 0.6 * moss;
       }
       diffuseColor.rgb = wood * t.x * mix( 0.72, 1.2, smoothstep( 0.25, 0.75, stain ) ) * ( 1.0 - 0.8 * gap );
       ltN = normalize( mat3( ltTurnOwn[ 0 ].xyz, ltTurnOwn[ 1 ].xyz, ltTurnOwn[ 2 ].xyz ) * ( ltOwnN + across * t.y + along * t.z ) );
@@ -276,7 +297,7 @@ const LIGHT = /* glsl */ `
     vec3 n = normalize( ltN * mat3( ltTurnOwn[ 0 ].xyz, ltTurnOwn[ 1 ].xyz, ltTurnOwn[ 2 ].xyz ) );
     vec4 come = ltComesIn( ltRoomAt, ltOwn, n );
     // By day the wood's green shade and the sky; what comes back off the boards is warm. At night the moon.
-    vec3 day = come.x * vec3( 3.3, 4.0, 4.0 ) + come.y * vec3( 0.8, 0.72, 0.62 ) + come.z * vec3( 1.9, 1.75, 1.2 ) + come.w * vec3( 2.1, 2.6, 2.75 );
+    vec3 day = come.x * vec3( 3.3, 4.0, 4.0 ) + ( come.y + 0.03 ) * vec3( 0.8, 0.72, 0.62 ) + come.z * vec3( 1.9, 1.75, 1.2 ) + come.w * vec3( 2.1, 2.6, 2.75 );
     vec3 night = come.x * vec3( 0.24, 0.5, 0.72 ) + come.y * vec3( 0.045, 0.08, 0.105 ) + come.z * vec3( 0.3, 0.6, 0.8 );
     outgoingLight = reflectedLight.directDiffuse * mix( 0.6, 1.0, ltCave ) + diffuseColor.rgb * mix( night, day, ltDay ) * ltCave;
     if ( abs( ltMade - 4.0 ) < 0.5 ) outgoingLight += ltGlints( ltRoomAt, ltOwn, n, vHEye ) * mix( vec3( 0.03, 0.06, 0.085 ), vec3( 1.1, 1.3, 1.3 ), ltDay ) * ( 0.6 + 0.8 * texture2D( ltDetail, ( ltOwn.xz + ltOwn.yy ) * 0.9 ).g );
