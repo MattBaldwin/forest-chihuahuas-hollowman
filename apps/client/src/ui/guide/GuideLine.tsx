@@ -50,7 +50,7 @@ import {
   ownPackOut,
   type GuideProgress,
 } from './guide-model';
-import { hugWidth, lineCount } from './hug-words';
+import { hugWidth, lineCount, overhang } from './hug-words';
 import styles from './GuideLine.module.css';
 
 /** How long a finished step stays, ticked, before the next one shows, ms (unless it says). */
@@ -294,38 +294,48 @@ function useHugWords(ref: RefObject<HTMLDivElement | null>, words: string): void
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
-    const narrow = () => {
-      const text = el.querySelector<HTMLElement>(`.${styles.text}`);
-      if (!text) return;
+    const text = el.querySelector<HTMLElement>(`.${styles.text}`);
+    if (!text) return;
+    /** The words' line boxes now (a new range each time: new words replace its nodes). */
+    const rects = () => {
       const range = document.createRange();
       range.selectNodeContents(text);
-      const lines = () => lineCount(Array.from(range.getClientRects()));
+      return Array.from(range.getClientRects());
+    };
+    const pad = () => Number.parseFloat(getComputedStyle(el).paddingRight) || 0;
+    /** Whether a line of the words ends past the card's inner edge (by more than half a pixel). */
+    const out = () => overhang(el.getBoundingClientRect(), pad(), rects()) > 0.5;
+    /** Narrows the card to its widest line, from its width now; nothing while it is not laid out. */
+    const narrow = () => {
       const box = el.getBoundingClientRect();
-      const width = hugWidth(
-        { width: box.width, right: box.right },
-        Number.parseFloat(getComputedStyle(el).paddingRight) || 0,
-        Array.from(range.getClientRects()),
-      );
+      const width = hugWidth({ width: box.width, right: box.right }, pad(), rects());
       if (width === null) return;
-      // Only while its words keep their lines: narrower, balanced text re-wraps shorter, and
-      // narrowing after it again folded the card to a word a line (#397 rule 6, caught on the
-      // join before it went out).
-      const before = lines();
+      // Only while its words keep their lines and stay inside it: narrower, balanced text re-wraps
+      // shorter, and narrowing after it again folded the card to a word a line (#397 rule 6,
+      // caught on the join before it went out); and a line that did not re-wrap hung past the
+      // card's edge (#397 follow-up, on an iPhone).
+      const before = lineCount(rects());
       const was = el.style.width;
       el.style.width = `${width}px`;
-      if (lines() > before) el.style.width = was;
+      if (lineCount(rects()) > before || out()) el.style.width = was;
     };
     /** From its full width again: new words, or a new screen size. */
     const fit = () => {
       el.style.width = '';
       narrow();
     };
+    /**
+     * After any change of size, the card's or its words': words past its edge (set for other
+     * words, or laid out late) fit it afresh; otherwise it only narrows. Runs after layout and
+     * before paint, so no picture shows the words outside the card.
+     */
+    const check = () => (out() ? fit() : narrow());
     fit();
-    // Laid out later (shown, its font come): narrowed then. Narrowing never widens it, so this
-    // settles at once.
-    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(narrow);
+    // Laid out later (shown, its font come): checked then. Narrowing never widens it and a fit
+    // from full width leaves nothing outside, so this settles at once.
+    const seen = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(check);
     seen?.observe(el);
+    seen?.observe(text);
     addEventListener('resize', fit);
     return () => {
       seen?.disconnect();

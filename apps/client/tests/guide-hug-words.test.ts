@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FIT_SLACK, hugWidth, lineCount } from '../src/ui/guide/hug-words';
+import { FIT_SLACK, hugWidth, lineCount, overhang } from '../src/ui/guide/hug-words';
 
 /*
  * #397 blind review, rule 6: the one-line upright guide card had 36 image px of side space on the
@@ -47,5 +47,35 @@ describe('lineCount', () => {
         { top: 28, width: 0 },
       ]),
     ).toBe(2);
+  });
+});
+
+describe('no line of the guide ends past its card (#397 follow-up, on an iPhone)', () => {
+  it('measures how far the longest line ends past the inner edge', () => {
+    // Inner edge at 366 - 12 = 354.
+    expect(overhang(CARD, PAD, [{ right: 300, width: 200 }])).toBe(-54);
+    expect(
+      overhang(CARD, PAD, [
+        { right: 300, width: 200 },
+        { right: 361, width: 90 },
+      ]),
+    ).toBe(7);
+  });
+
+  it('fits while nothing is laid out', () => {
+    expect(overhang(CARD, PAD, [])).toBe(0);
+    expect(overhang(CARD, PAD, [{ right: 900, width: 0 }])).toBe(0);
+  });
+
+  it('a card narrowed for longer lines than the new words have would leave the last word out', () => {
+    // "Go to the backpack to search it" narrowed the card; "Search the backpack: press Search"
+    // laid out in that width without re-wrapping ends 9 px past it.
+    const narrowed = { width: 250, right: 274 };
+    expect(
+      overhang(narrowed, PAD, [
+        { right: 240, width: 200 },
+        { right: 271, width: 180 },
+      ]),
+    ).toBe(9);
   });
 });
