@@ -302,6 +302,12 @@ export function createGameScene({
    * same thing is never ringed twice).
    */
   let markedRing: TargetMarker | null = null;
+  // Where the target rings are seen from, so a band seen edge-on far off is widened to stay whole
+  // (#397 follow-up 5: the camp fire's ring broke into dashes).
+  const ringEyeAt = new Vector3();
+  const ringEye = (): Vector3 => camera.camera.getWorldPosition(ringEyeAt);
+  const ringFocal = (): number =>
+    window.innerHeight / 2 / Math.tan((camera.camera.fov * Math.PI) / 360);
   let useRingAt: { x: number; z: number } | null = null;
   /** The rings on the ground round downed teammates close by (#296 round 12 review). */
   let downedRings: DownedGroundRings | null = null;
@@ -764,6 +770,7 @@ export function createGameScene({
     // names it), while the object is on screen.
     // A downed teammate has one mark, the pink ring under the body (or its outline): never Use's
     // own ring as well (#397 review of the e9d2993c set: orange inside pink, or drawn across).
+    marker?.setView?.(ringEye(), ringFocal());
     marker?.update(
       ringDrawn && target?.kind !== 'DOWNED_PLAYER' ? (ringBounds ?? bounds) : null,
       performance.now(),
@@ -1950,6 +1957,7 @@ export function createGameScene({
           local !== null &&
           local !== undefined &&
           groundRingOverPlayer(thing, local, camera.camera, window.innerWidth, window.innerHeight);
+        markedRing.setView?.(ringEye(), ringFocal());
         markedRing.update(
           thing ? { x: thing.x, z: thing.z, radius: thing.radius } : null,
           performance.now(),
