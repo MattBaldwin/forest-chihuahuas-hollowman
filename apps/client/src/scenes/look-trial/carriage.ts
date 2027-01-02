@@ -501,6 +501,9 @@ export class Carriage extends Bone {
     const passed = Math.max(0, t - this.asked);
     const dt = Math.min(passed, 0.1);
     this.asked = t;
+    // (Here, and not where it moves by itself: after a blow had turned it round the arm with the light
+    // went from stretched out to tucked in, in the picture in which that was over.)
+    this.wide *= passed > 0.25 ? 0 : Math.exp(-9 * dt);
     const eased =
       this.fight +
       MathUtils.clamp(own - this.fight, -dt / (this.still > 0 ? 0.45 : 0.22), dt / 0.09);
@@ -933,7 +936,6 @@ export class Carriage extends Bone {
     chestLag = chestTo * across;
     hipLag = MathUtils.clamp(hipLag, chestLag - 1 - 3 * low, chestLag + 1 + 3 * low);
     for (const carry of this.carries) carry.begin(facing, span, share, fresh);
-    this.wide *= fresh ? 0 : Math.exp(-9 * span);
     const headLag = within(lag(this.headYaw, 0.8), chestLag, 0.75);
 
     // (Not on its way up: the feet of the fall that fades out point anywhere, but nothing turns.)
