@@ -1113,7 +1113,8 @@ function chairPost(): Trace {
     spark: spark(lamp),
   };
 }
-const POST_AHEAD = 1.05;
+/** So far that one walks through between them: nearer it looked open and was not (m). */
+const POST_AHEAD = 1.47;
 
 /** A board with a pointed end, turned to `way` (1 or -1), its lettering gouged out. */
 function pointer(

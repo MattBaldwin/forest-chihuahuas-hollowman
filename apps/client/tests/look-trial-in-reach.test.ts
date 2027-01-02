@@ -247,4 +247,56 @@ describe('whoever runs against something', () => {
     expect(n).toBeGreaterThan(2000);
     expect(Object.fromEntries(bad)).toEqual({});
   });
+
+  it(
+    'gets through wherever two things people left look open between them',
+    { timeout: 120_000 },
+    () => {
+      const left = solids.filter((s) => s.name.startsWith('placed'));
+      const thing = ({ name }: Solid) => name.replace(/\..*/, '');
+      /** From a corner of `a` to the nearest spot on `b`, the closest of those. */
+      const across = (a: Solid, b: Solid) => {
+        let best = {
+          gap: Infinity,
+          from: [0, 0] as [number, number],
+          to: [0, 0] as [number, number],
+        };
+        for (const [x, z] of a.outline)
+          b.outline.forEach(([bx, bz], i) => {
+            const [cx, cz] = b.outline[(i + 1) % b.outline.length]!;
+            const [dx, dz] = [cx - bx, cz - bz];
+            const t = ((x - bx) * dx + (z - bz) * dz) / (dx * dx + dz * dz || 1);
+            const k = Math.min(1, Math.max(0, t));
+            const to: [number, number] = [bx + dx * k, bz + dz * k];
+            const gap = Math.hypot(to[0] - x, to[1] - z);
+            if (gap < best.gap) best = { gap, from: [x, z], to };
+          });
+        return best;
+      };
+      // Things of several pieces by the narrowest way between any two.
+      const gaps = new Map<string, ReturnType<typeof across>>();
+      for (const a of left)
+        for (const b of left) {
+          if (thing(a) === thing(b) || Math.hypot(a.x - b.x, a.z - b.z) > 9) continue;
+          const key = [thing(a), thing(b)].sort().join(' - ');
+          const way = across(a, b);
+          if (way.gap < (gaps.get(key)?.gap ?? Infinity)) gaps.set(key, way);
+        }
+      const looksOpen = [...gaps].filter(([, { gap }]) => gap > 0.45 && gap < 0.95);
+      const shut = looksOpen.filter(([, { from, to }]) => {
+        const long = Math.hypot(to[0] - from[0], to[1] - from[1]);
+        const [dx, dz] = [-(to[1] - from[1]) / long, (to[0] - from[0]) / long];
+        return [1, -1].some((s) => {
+          const [x, z] = [(from[0] + to[0]) / 2 - 2 * s * dx, (from[1] + to[1]) / 2 - 2 * s * dz];
+          const { path } = run(x, z, Math.atan2(-dx * s, -dz * s), 2);
+          const [ex, ez] = path.at(-1)!;
+          return Math.hypot(ex - x, ez - z) < 3;
+        });
+      });
+      expect(shut.map(([name]) => name)).toEqual([]);
+      // The chair and the lantern it faces belong together: clearly open.
+      const posts = [...gaps].filter(([, { gap }]) => gap > 0.95 && gap < 1.15);
+      expect(posts.length).toBeGreaterThanOrEqual(18);
+    },
+  );
 });
