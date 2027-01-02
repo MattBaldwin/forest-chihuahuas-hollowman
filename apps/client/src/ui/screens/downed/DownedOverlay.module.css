@@ -261,7 +261,39 @@
 
 /* #397: the down card waits for the fall, then eases in; under reduced motion it fades only. */
 .arriving {
-  animation: card-arrive 280ms ease-out var(--downed-card-delay, 0ms) both;
+  animation: card-arrive 280ms ease-out both;
+}
+
+/* #397 follow-up: the down card waits, unseen, until the body lies (`useLying`). */
+.waiting {
+  opacity: 0;
+}
+
+/*
+ * Moved off the player's own body (`useOffBody`), it glides there; as one line, only the title
+ * and the count (#397 follow-up: "sideways at a side or as one line at the bottom").
+ */
+.card {
+  transition: translate 220ms ease-out;
+}
+
+.card[data-line='true'] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding-block: 0;
+}
+
+.card[data-line='true'] .stakes,
+.card[data-line='true'] .hint {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .card {
+    transition: none;
+  }
 }
 
 @keyframes card-arrive {

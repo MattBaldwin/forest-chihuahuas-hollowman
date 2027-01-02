@@ -171,6 +171,13 @@ import { coveredLift, easeLift, type PlayerShape, playerShape } from '../camera/
 import { crosshairPoint, pitchTo, setCrosshairNdcY } from '../camera/crosshair';
 import { PLAYABLE_BUILD } from '../net/playable-build';
 import { setPlayerOnScreen } from '../camera/player-screen';
+import { boneScreenBox } from '../camera/bone-box';
+import {
+  ownBodyOnScreen,
+  ownBodyWanted,
+  pinOwnBody,
+  setOwnBodyOnScreen,
+} from '../camera/own-body-screen';
 import { projectBounds, setPromptBottom, type ScreenRect } from '../camera/prompt-place';
 import { placeTag, tagKeepOff, tipToRing, type TagKind } from '../camera/tag-place';
 import { downedTagAim } from '../camera/downed-aim';
@@ -576,6 +583,7 @@ export function createGameScene({
   // The body as drawn: shoulders about 0.25 m either side (#296 round 4: 0.35 kept the tag out of
   // the clear spot right above a pile beside the player).
   const playerBounds = { x: 0, y: 0, z: 0, radius: 0.28, height: 1.75 };
+  const ownBodyFeet = new Vector3();
   const coarse =
     typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : { matches: false };
   const projectRing = (
@@ -2456,6 +2464,17 @@ export function createGameScene({
               const { width, height } = renderer.size;
               return p.z > 1 ? null : [((p.x + 1) / 2) * width, ((1 - p.y) / 2) * height];
             },
+            // A fighter's whole body on the screen (CSS px): the box of its bones' points, padded
+            // by `pad` metres round each, and how high its head is (world y, m). #397 follow-up:
+            // the down and wake cards keep off a body lying or getting up.
+            bodyBox: (id: EntityId, pad = 0.15) => {
+              const body = views.get(id)?.character?.body;
+              const { width, height } = renderer.size;
+              return body ? boneScreenBox(body, camera.camera, width, height, pad) : null;
+            },
+            // The local body as the down and wake cards last read it (null: not measured).
+            ownBody: () => ownBodyOnScreen(),
+            pinOwnBody,
             // Where a combat particle pool's live particles are on the screen (CSS px), for
             // reviewing whether an effect is in frame (#251): null for one behind the camera.
             particles: (name: string) => {
@@ -3030,6 +3049,16 @@ export function createGameScene({
       placeFoeMark(local);
       placeFoeArrows(local, dt);
       placeGrowlSign(local);
+      // The whole local body on screen, for the down and wake cards to keep off (#397 follow-up).
+      if (ownBodyWanted()) {
+        const mine = gameStore.getState().localEntityId;
+        const body = mine === null ? undefined : views.get(mine)?.character?.body;
+        const box = body
+          ? boneScreenBox(body, camera.camera, window.innerWidth, window.innerHeight)
+          : null;
+        const ground = body?.getWorldPosition(ownBodyFeet).y ?? 0;
+        setOwnBodyOnScreen(box && { ...box, headUp: box.head === null ? null : box.head - ground });
+      }
       if (dynres?.update(dt)) renderer.setDynamicScale(dynres.scale);
       if (lighting && atmosphere && fire && campfire) {
         const sim = simFire.look(time, atmosphere.look.fire.radius);

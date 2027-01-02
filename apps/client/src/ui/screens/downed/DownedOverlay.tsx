@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { DownedState } from '@fch/protocol';
 import { glyphSvg } from '../../../comms/ping-glyphs';
 import { CarvedEdge } from '../../carved/CarvedEdge';
@@ -18,12 +18,7 @@ import styles from './DownedOverlay.module.css';
 import { useFitBetween, useLowClear } from './fit-between';
 import { setWokeShown, useSideways, wokeGoes } from './woke-shown';
 import { WakeFade } from './WakeFade';
-/**
- * The down card waits this long, then eases in (#397: sideways it came up at health 0 and covered
- * the player's upper body while they were still falling). About the fall's length. The count in it
- * runs from the moment the player went down all the same.
- */
-export const DOWNED_CARD_DELAY_MS = 800;
+import { useLying, useOffBody } from './use-off-body';
 
 /**
  * The downed screen (#42). While the local player is down: the stakes and the seconds they have
@@ -195,6 +190,8 @@ export function TeammateRows({
           key={r.entityId}
           className={`hud-legible carved ${styles.row}`}
           data-testid="downed-row"
+          // The down and wake cards, moved off the body, keep off it too (#397 follow-up).
+          data-guide-clear
           data-low={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
           data-urgent={r.seconds < URGENT_SECONDS ? 'true' : 'false'}
         >
@@ -238,10 +235,16 @@ export function TeammateRows({
   );
 }
 
-/** The card after waking at camp: where their gear is. */
+/**
+ * The card after waking at camp: where their gear is. It never covers the player getting up (#397
+ * follow-up): `useOffBody`.
+ */
 function WokeCard({ text }: { text: DownedText }) {
+  const card = useRef<HTMLDivElement>(null);
+  useOffBody(card);
   return (
     <div
+      ref={card}
       className={`carved ${styles.card}`}
       data-tone="camp"
       data-testid="woke-at-camp"
@@ -255,7 +258,12 @@ function WokeCard({ text }: { text: DownedText }) {
   );
 }
 
-/** The card while down: the stakes and the seconds left (or that everyone is down). */
+/**
+ * The card while down: the stakes and the seconds left (or that everyone is down). #397
+ * follow-up (the supervisor's fall films): it eases in only once the body lies on the ground
+ * (`useLying`: before, it came up with the blow and hid the fall), and never over the body
+ * (`useOffBody`). The red edge comes at once; the count runs from the moment they went down.
+ */
 export function DownedCard({
   down,
   everyoneDown,
@@ -267,11 +275,15 @@ export function DownedCard({
 }) {
   const text = downedText(down, everyoneDown);
   const seconds = secondsLeft(down.bleedOutEndsTick, tick);
+  const card = useRef<HTMLDivElement>(null);
+  useOffBody(card);
+  const lying = useLying();
   return (
     <>
       <div
-        className={`carved ${styles.card} ${styles.arriving}`}
-        style={{ '--downed-card-delay': `${DOWNED_CARD_DELAY_MS}ms` } as CSSProperties}
+        ref={card}
+        className={`carved ${styles.card} ${lying ? styles.arriving : styles.waiting}`}
+        data-lying={lying ? 'true' : 'false'}
         data-testid="downed-screen"
         data-keep-clear
         role="status"
