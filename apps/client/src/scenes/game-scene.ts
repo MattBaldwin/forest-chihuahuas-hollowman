@@ -130,6 +130,7 @@ import { DOWNED_COLOR } from './downed/status-markers';
 import { setOutlineWidth } from '../characters/outline-hull';
 import {
   coveredLift,
+  clearOfPlayer,
   easeLift,
   LIFT_EXIT,
   overPlayer,
@@ -570,6 +571,15 @@ export function createGameScene({
     foeLift = easeLift(foeLift, wantY, dt);
     foeSlide = easeLift(foeSlide, wantX, dt);
     foeLiftAt = t;
+    // The keep-out on the place drawn, after the ease (the supervisor's gate: a side change eased
+    // across the player's column for one frame). Moved, the ease goes on from the cleared place.
+    const drawn = clearOfPlayer(
+      { x: spot.x + foeSlide, y: spot.y - foeLift },
+      { x: spot.x + wantX, y: spot.y - wantY },
+      me,
+    );
+    foeSlide = drawn.x - spot.x;
+    foeLift = spot.y - drawn.y;
     // Dimmed while the foe is hidden behind something (#397 blind review: the diamond sat on a
     // lantern's roof, its enemy behind it): neither its head nor its middle in sight.
     camera.camera.getWorldPosition(sightFrom);

@@ -183,7 +183,9 @@ for (const [way, device] of [
       );
       for (const k of [0, 150, 300, 450, 600, 750])
         if (frames[k]) note(`${way}: frame ${k}: ${JSON.stringify(frames[k])}`);
-      expect(behind, 'the sweep passes the foe behind the player').toBeGreaterThan(0);
+      // The sweep must have measured enough to mean something: the foe behind the player in at
+      // least 60 frames (74 and more in the runs so far).
+      expect(behind, 'frames with the foe behind the player').toBeGreaterThanOrEqual(60);
       expect(bad.slice(0, 3), 'the diamond on or over the player').toEqual([]);
     } finally {
       await context.close();

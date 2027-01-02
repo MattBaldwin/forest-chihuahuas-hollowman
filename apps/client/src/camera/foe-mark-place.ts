@@ -206,3 +206,30 @@ export function sideSpot(
   if (x > left - reach && x < right + reach) x = x < mid ? left - reach : right + reach;
   return { x, y: top.y - DIAMOND_TIP - SIDE_CLEAR };
 }
+
+/**
+ * #397 follow-up 2 (the supervisor's gate, frame 581): on a side change the diamond eases across
+ * to its new side, and the keep-out was judged on the place it eases to, not the place drawn; one
+ * frame stood 1.1 px inside the player's column. This is the keep-out on the drawn place:
+ * `at` (this frame's eased place) meeting the player's column while `target` (where it eases to)
+ * stands clear is moved the least way that clears it on `target`'s side: out to the left or
+ * right edge, or up over the column. `at` is returned as is otherwise.
+ */
+export function clearOfPlayer(
+  at: { x: number; y: number },
+  target: { x: number; y: number },
+  player: PlayerShape | null,
+): { x: number; y: number } {
+  if (!player || !overPlayer(at, player) || overPlayer(target, player)) return at;
+  const c = overColumn(player);
+  const edge = DIAMOND_TIP + 0.5;
+  const ways: { x: number; y: number }[] = [];
+  if (target.x + DIAMOND_TIP <= c.left) ways.push({ x: Math.min(at.x, c.left - edge), y: at.y });
+  if (target.x - DIAMOND_TIP >= c.right) ways.push({ x: Math.max(at.x, c.right + edge), y: at.y });
+  if (target.y + DIAMOND_TIP <= c.top) ways.push({ x: at.x, y: Math.min(at.y, c.top - edge) });
+  if (target.y - DIAMOND_TIP >= c.bottom)
+    ways.push({ x: at.x, y: Math.max(at.y, c.bottom + edge) });
+  if (ways.length === 0) return at;
+  const moved = (w: { x: number; y: number }) => Math.hypot(w.x - at.x, w.y - at.y);
+  return ways.reduce((a, b) => (moved(b) < moved(a) ? b : a));
+}
