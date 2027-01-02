@@ -5,6 +5,7 @@ import {
   ShaderChunk,
   ShaderLib,
   type ShaderMaterial,
+  Texture,
 } from 'three';
 import { expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
@@ -115,6 +116,7 @@ it('declares no name twice in any shader of the forest', async () => {
   const { LookTrial } = await import('../src/scenes/look-trial/look-trial');
   const still = () => new BoxGeometry();
   const checked = new Set<string>();
+  const codes = new Map<string, string>();
   for (const level of ['MEDIUM', 'LOW'] as const) {
     const trial = new LookTrial(QUALITY_PRESETS[level], { dispose: () => undefined } as never, {
       standing: still(),
@@ -127,9 +129,26 @@ it('declares no name twice in any shader of the forest', async () => {
         if (!m || checked.has(m.uuid)) continue;
         checked.add(m.uuid);
         for (const text of handedOn(m)) expect(twice(text), m.name || m.type).toEqual([]);
+        // Three links one program per key: a number left in the code would show on the wrong surface.
+        const key = m.customProgramCacheKey();
+        if (!key.startsWith('look-trial|')) continue;
+        const code = handedOn(m).join();
+        expect(code === (codes.get(key) ?? code), key).toBe(true);
+        codes.set(key, code);
       }
     });
     trial.dispose();
   }
   expect(checked.size).toBeGreaterThan(20);
 }, 120_000);
+
+it('links one program for surfaces that differ only by numbers, and another for another kind', async () => {
+  const { trialMaterial } = await import('../src/scenes/look-trial/material');
+  const bark = { detail: new Texture(), lay: 'uv', moss: '#56712f', opens: true } as const;
+  const a = trialMaterial({ ...bark, scale: 0.6, tone: 0.7, bump: 1.5, mossAmount: 0.3 });
+  const b = trialMaterial({ ...bark, scale: 2, tone: 1, bump: 0.8, mossAmount: 0.9, edge: 1 });
+  expect(b.customProgramCacheKey()).toBe(a.customProgramCacheKey());
+  expect(handedOn(b)).toEqual(handedOn(a));
+  const cloth = trialMaterial({ ...bark, cloth: true });
+  expect(cloth.customProgramCacheKey()).not.toBe(a.customProgramCacheKey());
+});
