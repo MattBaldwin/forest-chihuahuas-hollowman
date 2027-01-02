@@ -470,6 +470,8 @@ export interface LineAside {
   readonly hidden: boolean;
   /** A fight is on. */
   readonly fight: boolean;
+  /** The prompt to name a recruit is up, at the top (#397 follow-up, item 9). */
+  readonly naming?: boolean;
 }
 
 /**
@@ -479,7 +481,7 @@ export interface LineAside {
  * siege), every other hint comes back when the fight is over.
  */
 export function lineShows(step: GuideStepDef, aside: LineAside): boolean {
-  if (aside.down || aside.woke || aside.hidden) return false;
+  if (aside.down || aside.woke || aside.hidden || aside.naming) return false;
   return !aside.fight || step.urgent === true || step.inFight === true;
 }
 

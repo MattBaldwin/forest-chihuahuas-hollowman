@@ -16,6 +16,7 @@ import { useInteractionState } from '../../state/interaction-store';
 import { CarvedEdge } from '../carved/CarvedEdge';
 import { CarvedIcon } from '../icons/CarvedIcon';
 import { useUnderCards } from '../screens/downed/fit-between';
+import { useNamingShown } from '../screens/chihuahuas/naming-shown';
 import { useWokeShown } from '../screens/downed/woke-shown';
 import { useThreat } from '../touch/touch-context';
 import { setGuideAsks } from './guide-asks';
@@ -86,6 +87,8 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const clock = useGameState((s) => s.phaseClock);
   const anyoneDown = useGameState((s) => Object.values(s.entities).some((e) => e.player?.downed));
   const woke = useWokeShown();
+  // The recruit's name card has the top while it is up (item 9 of the #397 follow-up).
+  const naming = useNamingShown();
   // In a fight no hint but the fire's warnings (#393): the rest come back when it is over.
   const fight = useThreat();
 
@@ -175,7 +178,7 @@ export function GuideLine({ hidden = false }: { hidden?: boolean }) {
   const shown = useShownStep(step);
   // In a fight only the fire's warnings (`urgent`); the marker points while the line shows and its
   // step is not yet done (#393).
-  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight }) : false;
+  const showing = shown ? lineShows(shown.step, { down: anyoneDown, woke, hidden, fight, naming }) : false;
   const pointing = shown && showing && !shown.done ? (shown.step.point ?? null) : null;
   // Before paint: the target's name is in the first frame of the step's words.
   useLayoutEffect(() => {

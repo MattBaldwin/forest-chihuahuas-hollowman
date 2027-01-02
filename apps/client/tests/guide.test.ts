@@ -365,6 +365,10 @@ describe('the first minutes guide (#296, the playable build)', () => {
     const low = all.find((s) => String(s.id) === 'guide-step.fire-low')!;
     expect(lineShows(low, { ...fight, down: true })).toBe(false);
     expect(lineShows(low, { ...fight, woke: true })).toBe(false);
+    // Nor over the card to name a recruit (#397 follow-up, item 9), the fire's warnings neither.
+    expect(lineShows(walk, { ...fight, fight: false, naming: true })).toBe(false);
+    expect(lineShows(low, { ...fight, naming: true })).toBe(false);
+    expect(lineShows(walk, { ...fight, fight: false, naming: false })).toBe(true);
   });
 
   it('times the fire going low from the last message, and says Feed as the button does', () => {
