@@ -136,7 +136,7 @@ const SAT: Way = {
       [0, -0.5, 1],
     ],
     R: [
-      [-0.36, 0.1, -0.08],
+      [-0.39, 0.095, -0.03],
       [-0.4, 0.2, -1],
       [-0.5, -0.35, -0.6],
     ],
@@ -171,13 +171,13 @@ const PUSHES: Way = {
       [-0.1, -0.6, 0.8],
     ],
     R: [
-      [-0.36, 0.1, -0.02],
+      [-0.39, 0.095, 0.01],
       [-0.6, 0.3, -0.7],
       [-0.4, -0.4, 0.6],
     ],
   },
 };
-/** Half up over that foot: it pushes with a hand on the knee. */
+/** Half up over that foot: it pushes with a hand on each knee. */
 const HALF: Way = {
   hips: [0.64, 0.03],
   turned: 0.42,
@@ -201,9 +201,9 @@ const HALF: Way = {
       [-0.1, -0.7, 0.7],
     ],
     R: [
-      [-0.34, 0.56, 0.12],
-      [-0.6, 0, -0.8],
-      [0, -0.9, 0.4],
+      [-0.18, 0.6, 0.38],
+      [-0.9, 0.1, -0.5],
+      [0.1, -0.7, 0.7],
     ],
   },
 };
@@ -273,7 +273,7 @@ const STEPS = {
   L: [{ from: 1.05, to: 1.32, rise: 0.06 }],
   R: [
     { from: 1.3, to: 1.54, rise: 0.03 },
-    { from: 1.9, to: 2.4, rise: 0.09 },
+    { from: 1.95, to: 2.25, rise: 0.06 },
   ],
 } as const;
 /** How high any of a sole goes in one of them, toes as well (metres). */
