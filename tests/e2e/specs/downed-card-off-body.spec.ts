@@ -191,10 +191,29 @@ for (const [name, device] of [
       });
       await expect(page.getByTestId('downed-screen')).toHaveCSS('opacity', '1');
       await page.waitForTimeout(1500);
-      // The usual case, the body in the middle: the FULL card in its own place, with its words
-      // (the supervisor's up-2: a strip there lost "your gear stays here in your pack").
+      // The FULL card, with its words (the supervisor's up-2: a strip lost "your gear stays here
+      // in your pack"): in its own place whenever the body leaves it free, as it does with main's
+      // framing; where the body lies on it (playable build 16, sideways), moved whole off it.
       await expect(page.getByTestId('downed-screen')).toHaveAttribute('data-line', 'false');
-      await expect(page.getByTestId('downed-screen')).toHaveAttribute('data-off-body', 'own');
+      const placed = await page.getByTestId('downed-screen').evaluate((el) => {
+        const why = (el as HTMLElement & { offBodyWhy?: { own: Rect; body: Rect | null } })
+          .offBodyWhy!;
+        const r = el.getBoundingClientRect();
+        return {
+          own: why.own,
+          body: why.body,
+          card: { left: r.left, top: r.top, right: r.right, bottom: r.bottom },
+          at: (el as HTMLElement).dataset.offBody,
+        };
+      });
+      if (!placed.body || !overlap(placed.own, placed.body)) expect(placed.at).toBe('own');
+      else {
+        expect(placed.at).not.toBe('own');
+        expect(overlap(placed.card, placed.body)).toBe(false);
+      }
+      note(
+        `${name}: the full card ${placed.at === 'own' ? 'in its own place' : `moved to ${placed.at}`}`,
+      );
       const fall = await page.evaluate(
         () =>
           (
