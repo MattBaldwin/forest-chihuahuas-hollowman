@@ -162,6 +162,7 @@ import { foeCovered, sightBlocked, type SightShapes } from './foe-sight';
 import {
   createTargetMarker,
   RING_OUT,
+  ringMeetsBodies,
   ringMeetsPlayer,
   type TargetMarker,
   type TargetOval,
@@ -663,7 +664,10 @@ export function createGameScene({
       drawn: rect ? drawnTops : null,
       thumbsTop: stickTop(),
     };
-    const ringOverPlayer = ringMeetsPlayer(layout.ring, player);
+    // Nor across anyone else standing at it (point 6 of the #397 follow-up: the cooler, from behind).
+    const ringOverPlayer =
+      ringMeetsPlayer(layout.ring, player) ||
+      (layout.ring !== null && ringMeetsBodies(layout.ring, standingOnScreen(width, height)));
     const spot = placeTag(rect, layout, tagSize(), tagKind);
     tagKind = spot?.kind ?? null;
     // Held steady (#296 round 4 review): no flicker between the tag and the name on Use.

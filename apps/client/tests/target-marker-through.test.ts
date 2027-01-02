@@ -2,6 +2,7 @@ import { CustomBlending, type Mesh, type MeshBasicMaterial } from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   createTargetMarker,
+  ringMeetsBodies,
   ringMeetsPlayer,
   QUIET_SHARE,
   THROUGH_MAX_RADIUS,
@@ -91,6 +92,25 @@ describe('the target ring over ferns (#397 review: the pale band round the fire)
     expect(ringMeetsPlayer({ x: 300, y: 400, rx: 30, ry: 10 }, player)).toBe(false);
     expect(ringMeetsPlayer(null, player)).toBe(false);
     expect(ringMeetsPlayer({ x: 195, y: 470, rx: 30, ry: 10 }, null)).toBe(false);
+  });
+
+  it('meets anyone standing at it, not only the player (#397 follow-up point 6: the cooler)', () => {
+    // From behind the player, the cooler ahead with a crew member standing at it: the player's box
+    // is clear of the ring, theirs is not, so the copy drawn through everything must stay out.
+    const player = { left: 160, top: 420, right: 230, bottom: 640 };
+    const atTheCooler = { left: 250, top: 250, right: 290, bottom: 370 };
+    const away = { left: 20, top: 200, right: 50, bottom: 300 };
+    const cooler = { x: 265, y: 372, rx: 28, ry: 9 };
+    expect(ringMeetsPlayer(cooler, player)).toBe(false);
+    expect(ringMeetsBodies(cooler, [player, away])).toBe(false);
+    expect(ringMeetsBodies(cooler, [player, away, atTheCooler])).toBe(true);
+    expect(ringMeetsBodies(cooler, [null])).toBe(false);
+    expect(ringMeetsBodies(null, [atTheCooler])).toBe(false);
+    // The marker then leaves the copy out, the ring itself stays.
+    const marker = createTargetMarker(() => 1);
+    marker.update({ x: 0, z: 0, radius: 0.35 }, 0, ringMeetsBodies(cooler, [player, atTheCooler]));
+    expect(marker.mesh.visible).toBe(true);
+    expect(through(marker.mesh).visible).toBe(false);
   });
 
   it('divides its colour by the exposure, so the tone mapping draws the same amber at any hour', () => {
