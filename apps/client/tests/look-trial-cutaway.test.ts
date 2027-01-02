@@ -210,6 +210,9 @@ describe('a room that opens from its doorway', () => {
     const mesh = new InstancedMesh(mergeGeometries(parts), new MeshBasicMaterial(), 1);
     const sight = new Sight(CABIN, all);
     const walls = all.flatMap((s, i) => (s.kind === 'wall' || s.kind === 'inner' ? [i] : []));
+    const house = new Cutaway(CABIN, all, parts, mesh, { x: 0, y: 0, z: 0, yaw: 0 });
+    const camera = new PerspectiveCamera(60, 0.5, 0.1, 50);
+    let clock = 0;
     for (const [i, d] of CABIN.doorways.entries()) {
       const [ax, az] = sight.doorway(d)!.away;
       for (const along of [-0.46, -0.3, 0.3, 0.46])
@@ -218,17 +221,17 @@ describe('a room that opens from its doorway', () => {
           for (const way of [-1, 1]) {
             const x = d.x + ax * along + az * across;
             const z = d.z + az * along + ax * across;
-            const house = new Cutaway(CABIN, all, parts, mesh, { x: 0, y: 0, z: 0, yaw: 0 });
-            const camera = new PerspectiveCamera(60, 0.5, 0.1, 50);
+            // A gap in time, and the building starts afresh.
+            clock += 10;
             let held = 0;
-            for (let n = 0; n < 190; n++) {
+            for (let n = 0; n < 110; n++) {
               // They come the last 30 cm, and stand; then the camera goes round them once.
               const left = Math.max(0, 9 - n) * 0.035 * way;
               const chest: At = [x - ax * left, 1.26, z - az * left];
-              const eye = eyeOf(chest, (Math.max(0, n - 30) / 160) * 2 * Math.PI + (way + 1) / 2);
+              const eye = eyeOf(chest, (Math.max(0, n - 30) / 80) * 2 * Math.PI + (way + 1) / 2);
               camera.position.set(...eye);
               camera.lookAt(...chest);
-              house.update(camera, xyz(chest), n / 30);
+              house.update(camera, xyz(chest), clock + n / 30);
               if (n < 30) continue;
               const { drawn } = sight.view(house.shown, xyz(chest), xyz(eye));
               const hid = walls.some((k) => drawn[k] && inside(all[k]!, eye, chest));

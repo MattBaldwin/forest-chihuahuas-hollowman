@@ -6,7 +6,9 @@ import { type BufferGeometry, Box3, Matrix4, Mesh, Quaternion, Texture, Vector3 
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { QUALITY_PRESETS } from '../src/engine/quality';
 import { readBody } from '../src/scenes/look-trial/body';
+import { CABIN } from '../src/scenes/look-trial/building';
 import { drawnHeight } from '../src/scenes/look-trial/ground';
+import { CABIN_AT } from '../src/scenes/look-trial/layout';
 import { Scatter } from '../src/scenes/look-trial/scatter';
 import { bodies, type Standing } from '../src/scenes/look-trial/solids';
 import { drawnPart } from './drawn-part';
@@ -275,7 +277,9 @@ describe('walking up to what stands in the trial’s wood', () => {
       const [, x, z, , size] = placed.find((p) => p[0] === m)!;
       const top = Math.max(...models[m]!.flat().filter((_, i) => i % 3 === 1)) * size;
       // A crate or a chopping block may be climbed in two steps, but nothing higher.
-      const limit = top < 0.9 ? top + 0.1 : 0.45;
+      // In a building that is from its floor.
+      const inside = Math.hypot(x - CABIN_AT.x, z - CABIN_AT.z) < 0.01 ? CABIN.floor : 0;
+      const limit = top < 0.9 ? top + 0.1 : 0.45 + inside;
       if (top < 0.5) continue;
       for (let k = 0; k < SIDES * 2; k++)
         for (const off of [-0.5, 0, 0.5]) {

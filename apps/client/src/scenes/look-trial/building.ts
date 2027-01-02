@@ -151,7 +151,7 @@ export const CABIN: BuildingPlan = {
     { id: 'can', x: 3.84, z: -3.85, hx: 0.17, hz: 0.09, h: 0.48 },
   ],
   yard: [
-    { id: 'barrel', x: 2.15, z: 4.75, hx: 0.3, hz: 0.3, h: 0.88 },
+    { id: 'barrel', x: 0.65, z: 4.75, hx: 0.3, hz: 0.3, h: 0.88 },
     { id: 'logs', x: 4.05, z: 4.62, hx: 0.55, hz: 0.24, h: 0.6 },
   ],
   curtains: [{ id: 'curtain', x: -2.4, z: -3.5, hx: 0.75, hz: 0.04, h: 2.1, from: 0.05 }],
