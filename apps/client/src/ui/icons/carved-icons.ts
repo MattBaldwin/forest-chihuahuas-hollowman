@@ -26,6 +26,7 @@ export type CarvedName =
   | 'pickUp'
   | 'feed'
   | 'strip'
+  | 'chop'
   | 'chat'
   | 'map'
   | 'pack'
@@ -396,6 +397,27 @@ function build(): Record<CarvedName, Carving> {
     cuts: [slit(8.4, 3.6, 8.4, 8.6, 0.8)],
   };
 
+  // Chop (#397 blind review of 8bf8fb88, should 6: CHOP showed the gathering hand): a felling
+  // axe, its handle from lower left to upper right, the head's broad blade hanging from its end.
+  const chopOpts = { r: -38, s: 0.94, tx: -1.4, ty: -1 };
+  // prettier-ignore
+  const chop: Carving = {
+    body: xfAll(
+      [
+        taper([[1.2, 12], [16.6, 12]], 2.4, 2.8),
+        ell(1.4, 12, 1.3, 1.8, 0, 360, 10),
+        // The head: a short poll over the handle, the blade flaring down to a wide, curved edge.
+        [
+          [14.4, 9], [19.6, 9], [19.8, 13.6], [22.8, 18.2],
+          ...ell(17.2, 19.2, 6, 3.2, 10, 170, 8),
+          [11.6, 18.2], [14.2, 13.6],
+        ],
+      ],
+      chopOpts,
+    ),
+    cuts: xfAll([slit(3.6, 12, 12.4, 12, 0.7), slit(15, 17.4, 19.6, 17.4, 0.8)], chopOpts),
+  };
+
   // Use: an open hand, reaching.
   const interact: Carving = {
     body: xfAll(hand(), { r: 24, tx: 1.8, ty: 0.4 }),
@@ -605,6 +627,7 @@ function build(): Record<CarvedName, Carving> {
     pickUp,
     feed,
     strip,
+    chop,
     chat,
     map,
     pack,
@@ -679,6 +702,7 @@ const NAMES: readonly CarvedName[] = [
   'fist',
   'feed',
   'strip',
+  'chop',
 ];
 
 function compile(): Record<CarvedName, string> {
@@ -702,10 +726,31 @@ export const CARVED_NAMES = NAMES;
  * Each glyph's ink, top to bottom, on its grid (#296 round 8): a touch button centres its glyph
  * and caption as a pair by what is drawn, not by the 24-unit box (crouch's ink sits low in it).
  */
-export const CARVED_INK: Readonly<Record<CarvedName, { top: number; bottom: number }>> =
-  Object.fromEntries(
-    NAMES.map((n) => {
-      const ys = [...CARVED[n].matchAll(/-?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1]));
-      return [n, { top: Math.min(...ys), bottom: Math.max(...ys) }];
-    }),
-  ) as Record<CarvedName, { top: number; bottom: number }>;
+export const CARVED_INK: Readonly<
+  Record<CarvedName, { top: number; bottom: number; left: number; right: number }>
+> = Object.fromEntries(
+  NAMES.map((n) => {
+    const at = [...CARVED[n].matchAll(/(-?[\d.]+) (-?[\d.]+)/g)];
+    const xs = at.map((m) => Number(m[1]));
+    const ys = at.map((m) => Number(m[2]));
+    return [
+      n,
+      // Left and right as well (#397 follow-up 5: a glyph set in a line of words is spaced
+      // by its ink, not by its 24-unit box).
+      {
+        top: Math.min(...ys),
+        bottom: Math.max(...ys),
+        left: Math.min(...xs),
+        right: Math.max(...xs),
+      },
+    ];
+  }),
+) as Record<CarvedName, { top: number; bottom: number; left: number; right: number }>;
+
+/**
+ * A carved glyph as an `<svg>` string in `currentColor` (for the world markers, which are built
+ * without React: #397 follow-up 3). Static markup from this file only.
+ */
+export function carvedSvg(name: CarvedName, size: number): string {
+  return `<svg viewBox="0.5 0.5 23 23" width="${size}" height="${size}" aria-hidden="true" focusable="false" data-glyph-name="${name}"><path d="${CARVED[name]}" fill="currentColor"/></svg>`;
+}

@@ -5,13 +5,26 @@
 export class FakeParam {
   /** Automation calls across every param (a steady frame should schedule none). */
   static calls = 0;
-  value: number;
+  private held = 0;
   targets: number[] = [];
   constructor(value = 0) {
     this.value = value;
   }
+  get value(): number {
+    return this.held;
+  }
+  /** As in a browser: a number that is not finite throws (#310). */
+  set value(v: number) {
+    FakeParam.check(v);
+    this.held = v;
+  }
+  private static check(...numbers: number[]): void {
+    for (const n of numbers)
+      if (!Number.isFinite(n)) throw new TypeError('The provided float value is non-finite.');
+  }
   setTargetAtTime(v: number): this {
     // Tests read the settled value: apply at once.
+    FakeParam.check(v);
     FakeParam.calls++;
     this.targets.push(v);
     this.value = v;
@@ -19,6 +32,17 @@ export class FakeParam {
   }
   setValueAtTime(v: number): this {
     this.value = v;
+    return this;
+  }
+  /** Where it is on its way to, and when it gets there. */
+  ramp: [number, number] | null = null;
+  linearRampToValueAtTime(v: number, at: number): this {
+    FakeParam.check(v, at);
+    this.ramp = [v, at];
+    return this;
+  }
+  cancelScheduledValues(): this {
+    this.ramp = null;
     return this;
   }
 }
@@ -117,6 +141,8 @@ export class FakeAudioContext {
   decoded: string[] = [];
   /** Refs (by URL substring) whose decode fails. */
   failDecode: (bytes: ArrayBuffer) => boolean = () => false;
+  /** How long a recording is, by its URL (s). */
+  lasts: (url: string) => number = () => 30.02;
   private listeners = new Set<() => void>();
   resumeCalls = 0;
   /** Whether `resume()` succeeds (iOS: only inside a gesture; the test decides). */
@@ -124,6 +150,9 @@ export class FakeAudioContext {
 
   createGain() {
     return new FakeGain();
+  }
+  createWaveShaper() {
+    return new FakeNode('shaper');
   }
   createBiquadFilter() {
     return new FakeFilter();
@@ -137,10 +166,11 @@ export class FakeAudioContext {
   createBuffer(_c: number, length: number, rate: number) {
     return { duration: length / rate };
   }
-  async decodeAudioData(bytes: ArrayBuffer): Promise<{ duration: number }> {
+  async decodeAudioData(bytes: ArrayBuffer): Promise<{ duration: number; url: string }> {
     if (this.failDecode(bytes)) throw new Error('decode failed');
-    this.decoded.push(new TextDecoder().decode(bytes));
-    return { duration: 30.02 };
+    const url = new TextDecoder().decode(bytes);
+    this.decoded.push(url);
+    return { duration: this.lasts(url), url };
   }
   async resume(): Promise<void> {
     this.resumeCalls++;

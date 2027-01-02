@@ -224,7 +224,7 @@ it.each([
 
 it('keeps the ropes and ties on what people made, however little room there is', () => {
   // More than the game itself draws besides the plants (triangles), or nothing would have to give way.
-  const others = 170_000;
+  const others = 175_000;
   const shown = trial as unknown as {
     plants: {
       others: number;

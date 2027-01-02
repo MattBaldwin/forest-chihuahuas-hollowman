@@ -32,3 +32,32 @@ describe('no name tag in a fight', () => {
     expect(html).toContain('Cooler');
   });
 });
+
+/*
+ * The supervisor, 14 film (upright, night): the bare word "Cooler" (#315's name of something to
+ * search ahead) hung in the treetops for the whole rush. It has a fixed place above the horizon,
+ * so upright it is left out, and in a fight's quiet it is never drawn.
+ */
+describe('the name of something ahead', () => {
+  const ahead = (props: { quiet?: boolean; upright?: boolean }) =>
+    renderToStaticMarkup(
+      <InteractPromptView
+        prompt={null}
+        ahead="Cooler"
+        channel={null}
+        notice={null}
+        touch
+        {...props}
+      />,
+    );
+  it('is not drawn in the quiet, upright or sideways', () => {
+    for (const upright of [false, true])
+      expect(ahead({ quiet: true, upright })).not.toContain('Cooler');
+  });
+  it('is not drawn upright, out of a fight too', () => {
+    expect(ahead({ upright: true })).not.toContain('interact-ahead');
+  });
+  it('sideways, out of a fight, it still names the thing', () => {
+    expect(ahead({})).toContain('Cooler');
+  });
+});

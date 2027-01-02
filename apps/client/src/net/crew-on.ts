@@ -2,9 +2,9 @@ import { TEST_KIT } from './starter-kit';
 import { PLAYABLE_BUILD } from './playable-build';
 
 /**
- * A crew in the world (#465). In the playable build it is on unless `?crew=off` (playable 10: the
- * midway and endgame starts begin with their scenario's crew, named in content; other starts begin
- * with none). In a test-kit build `?crew=on` turns it on, and nothing else does.
+ * A crew in the world (#465). In the playable build it is on unless `?crew=off` (playable 10: each
+ * start begins with its scenario's crew, named in content: one dog from scratch (#481), two midway,
+ * four in the endgame). In a test-kit build `?crew=on` turns it on, and nothing else does.
  */
 export function wantsCrewInWorld(
   search: string,

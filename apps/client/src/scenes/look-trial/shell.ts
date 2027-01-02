@@ -1,4 +1,15 @@
-import { type BuildingPlan, type Room, type Solid, underRoof } from './building';
+import {
+  type BuildingPlan,
+  drawnUp,
+  hung,
+  narrowed,
+  RAFTER,
+  RIDGE,
+  type Room,
+  type Solid,
+  spaced,
+  underRoof,
+} from './building';
 
 export type P3 = readonly [x: number, y: number, z: number];
 /** A flat convex piece of a room's inside, and the way it faces. */
@@ -6,6 +17,8 @@ export interface Face {
   kind: Solid['kind'];
   n: P3;
   at: P3[];
+  /** How far along `n` it lies: set back (`setBack`), it still shows what is there. */
+  to?: number;
 }
 /** How far past the camera the room goes on (m). */
 const PAST = 0.6;
@@ -19,6 +32,8 @@ const SHUTS = 0.5;
 const INTO = 0.5;
 /** Just in front of the walls it goes on from: nothing flickers (m). */
 const OFF = 0.004;
+/** And so far over their edge, or a slit shows between them (m). */
+const LAP = 0.03;
 
 /**
  * A room that goes on to where the camera is (#485). On the sides in `past` its walls are not drawn;
@@ -29,7 +44,7 @@ const OFF = 0.004;
 export function shell(
   plan: BuildingPlan,
   room: Room,
-  eye: { x: number; z: number },
+  eye: { x: number; y: number; z: number },
   past: ReadonlySet<string>,
   above: number,
   hull: { x: number; z: number },
@@ -56,7 +71,7 @@ export function shell(
   const top = (z: number) => ridge - slope * (above * z > 0 ? -Math.abs(z) : Math.abs(z));
   const { floor } = plan;
   const out: Face[] = [];
-  const face = (kind: Solid['kind'], n: P3, at: P3[]) => out.push({ kind, n, at });
+  const face = (kind: Solid['kind'], n: P3, at: P3[]) => out.push({ kind, n, at, to: lies(n, at) });
   const low = (a: number, b: number, c: number, d: number) => {
     if (b - a > 1e-6 && d - c > 1e-6)
       face(
@@ -71,10 +86,10 @@ export function shell(
       );
   };
   // The floor round the one that is there.
-  low(X0, X1, Z0, z0);
-  low(X0, X1, z1, Z1);
-  low(X0, x0, z0, z1);
-  low(x1, X1, z0, z1);
+  if (z0 - Z0 > 1e-6) low(X0, X1, Z0, z0 + LAP);
+  if (Z1 - z1 > 1e-6) low(X0, X1, z1 - LAP, Z1);
+  if (x0 - X0 > 1e-6) low(X0, x0 + LAP, z0, z1);
+  if (X1 - x1 > 1e-6) low(x1 - LAP, X1, z0, z1);
   // The ceiling, in its two halves.
   const long = Math.hypot(1, slope);
   const high = (a: number, b: number, c: number, d: number) => {
@@ -106,6 +121,87 @@ export function shell(
       high(x1, X1, e, f);
     }
   }
+  // Its rafters as well, each in its place: what the built ones leave.
+  const [step, first] = spaced(room);
+  for (let k = Math.ceil((X0 - first) / step); first + k * step < X1; k++) {
+    const x = first + k * step;
+    const tucked = drawnUp(plan, x, eye);
+    if (hung(tucked) <= 0) continue;
+    const here = x > x0 - 1e-6 && x < x1 + 1e-6;
+    for (const s of [-1, 1]) {
+      const [c, d] =
+        s < 0
+          ? [Math.min(Z0, -RIDGE.w / 2), Math.min(Z1, -RIDGE.w / 2)]
+          : [Math.max(Z0, RIDGE.w / 2), Math.max(Z1, RIDGE.w / 2)];
+      const [e, f] = [Math.min(Math.max(z0, c), d), Math.max(Math.min(z1, d), c)];
+      for (const [a, b] of here && above !== s
+        ? ([
+            [c, e],
+            [f, d],
+          ] as const)
+        : ([[c, d]] as const)) {
+        if (b - a < 1e-3) continue;
+        const up = (top(b) - top(a)) / (b - a);
+        const under = (z: number) => top(z) - (RAFTER.h + 0.007) * hung(tucked);
+        const wide = (RAFTER.w / 2) * narrowed(tucked);
+        const [l, r] = [x - wide, x + wide];
+        face(
+          'trim',
+          [0, -1 / long, up / long],
+          [
+            [l, under(a), a],
+            [r, under(a), a],
+            [r, under(b), b],
+            [l, under(b), b],
+          ],
+        );
+        for (const [u, n] of [
+          [l, -1],
+          [r, 1],
+        ] as const)
+          face(
+            'trim',
+            [n, 0, 0],
+            [
+              [u, under(a), a],
+              [u, under(b), b],
+              [u, top(b), b],
+              [u, top(a), a],
+            ],
+          );
+      }
+    }
+  }
+  // And the beam they meet at.
+  if (Z0 < 0 && Z1 > 0)
+    for (const [a, b] of [
+      [X0, x0],
+      [x1, X1],
+    ] as const) {
+      if (b - a < 1e-3) continue;
+      const [lo, hi, w] = [ridge - RIDGE.h - 0.02, ridge - 0.02, RIDGE.w / 2];
+      face(
+        'trim',
+        [0, -1, 0],
+        [
+          [a, lo, -w],
+          [b, lo, -w],
+          [b, lo, w],
+          [a, lo, w],
+        ],
+      );
+      for (const s of [-1, 1])
+        face(
+          'trim',
+          [0, 0, s],
+          [
+            [a, lo, s * w],
+            [b, lo, s * w],
+            [b, hi, s * w],
+            [a, hi, s * w],
+          ],
+        );
+    }
   // The walls beside, and one behind the camera.
   for (const s of [-1, 1]) {
     const [kindX, kindZ] = (
@@ -118,7 +214,9 @@ export function shell(
       Solid['kind'],
     ];
     const gone = past.has(s > 0 ? 'x+' : 'x-');
-    const x = gone ? (s > 0 ? X1 : X0) : (s > 0 ? x1 : x0) - s * (t + OFF);
+    // Right before the wall it goes on from, whichever that is: off it, its boards would not meet.
+    const half = (k: Solid['kind']) => (k === 'inner' ? thin : t) + OFF;
+    const x = gone ? (s > 0 ? X1 : X0) : (s > 0 ? x1 : x0) - s * half(kindX);
     const cuts = [...new Set([Z0, z0, 0, z1, Z1])].filter((z) => z >= Z0 && z <= Z1);
     cuts.sort((a, b) => a - b);
     for (let i = 1; i < cuts.length; i++) {
@@ -138,7 +236,7 @@ export function shell(
       );
     }
     const open = past.has(s > 0 ? 'z+' : 'z-');
-    const z = open ? (s > 0 ? Z1 : Z0) : (s > 0 ? z1 : z0) - s * (t + OFF);
+    const z = open ? (s > 0 ? Z1 : Z0) : (s > 0 ? z1 : z0) - s * half(kindZ);
     // Above the wall that is there as well, if its half of the roof is not.
     const over = underRoof(plan, z) - 0.05;
     for (const [a, b, from] of open
@@ -241,13 +339,14 @@ const LEAST = 0.02;
  * How far behind the start of the picture what lies before it is set (m). What is in between shows,
  * as a stripe where one looks along the plane.
  */
-const BEHIND = 0.001;
+const BEHIND = 0.0002;
 /** A side of a building the camera is outside of: outside is where x·a + z·b > k. */
 export type Side = readonly [a: number, b: number, k: number];
 /** Whether all lines of sight, given by the picture's corners, get to a level plane soon enough. */
 export function reaches(from: { nx: number; nz: number }, corners: readonly P3[]): boolean {
   return corners.every(([x, , z]) => from.nx * x + from.nz * z > SHALLOW);
 }
+export const lies = (n: P3, [p]: readonly P3[]) => n[0] * p![0] + n[1] * p![1] + n[2] * p![2];
 /** The least share of a line of sight that leads towards the plane. */
 const SHALLOW = 0.35;
 
@@ -265,8 +364,9 @@ export function setBack(
 ): Face[] {
   const { n } = at;
   const e = n[0] * eye.x + n[1] * eye.y + n[2] * eye.z;
-  const d = at.d + BEHIND;
   return faces.flatMap((f) => {
+    // All on one plane: what hangs under the ceiling a hair before it.
+    const d = at.d + (f.kind === 'trim' ? BEHIND : 4 * BEHIND);
     const out: Face[] = [];
     let rest = f.at;
     for (const [a, b, k] of open) {

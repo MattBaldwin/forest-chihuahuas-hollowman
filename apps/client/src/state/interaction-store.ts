@@ -45,6 +45,11 @@ export interface PromptTarget {
    * 2ec8df25: STRIP and GATHER shared the twig). Unset for anything else.
    */
   nodeForm?: string;
+  /**
+   * The tool kind a resource node cannot be worked without (CHOPPING), for Use's glyph: it draws
+   * that tool. Unset when the node is worked by hand (a tool that only speeds it up included).
+   */
+  nodeTool?: string;
   /** "Gather", "Chop", "Pick up". */
   verb: string;
   /** A pack that is the local player's own (#397 rule 3: the one thing besides a revive Use offers in a fight). */

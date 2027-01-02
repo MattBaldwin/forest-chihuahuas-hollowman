@@ -27,9 +27,12 @@ it('a faded body and its depth are drawn at the same level of detail', async () 
   let twins = 0;
   view.root.traverse((o) => {
     if (o.userData.fchDepthTwin !== true) return;
-    twins++;
     const twin = o as SkinnedMesh;
-    const body = bodies.find((b) => `${b.name}_depth` === twin.name)!;
+    // The skinned bodies (the rigid parts riding their bones have twins too since #397, and no
+    // level of detail of their own).
+    const body = bodies.find((b) => `${b.name}_depth` === twin.name);
+    if (!body) return;
+    twins++;
     (twin.onBeforeRender as () => void)();
     expect(picks).toHaveBeenLastCalledWith(body);
   });

@@ -4,6 +4,7 @@ import type { AiConfig } from './config';
 import type { LookoutRules } from './lookout';
 import { heldOff } from './firelight';
 import type { PathPoint } from './nav/path';
+import type { CrewFight } from './crew-fight';
 
 /** The states an enemy can be in (#44). */
 export const AI_STATES = [
@@ -24,6 +25,10 @@ export const AI_STATES = [
   'RETREAT',
   /** A crew member (#465) keeps beside the player it belongs to. */
   'FOLLOW',
+  /** A beam on it (#486): it flinches aside for a moment, then comes on. */
+  'FLINCH',
+  /** Lying in wait for one player (#491, a staged scare). */
+  'WAIT',
 ] as const;
 
 /** The states a flier (`def.flight`) may be in; it is never in another. */
@@ -41,6 +46,28 @@ export type AiStateName = (typeof AI_STATES)[number];
 export type Pace = 'STOP' | 'WALK' | 'RUN';
 
 /** One enemy's mind: everything the AI keeps about it between ticks. */
+/** A crew member's command from its owner (#465), as the AI keeps it. */
+export interface CrewOrder {
+  /** Where it keeps to, or null (it goes with its owner). */
+  readonly anchor: { x: number; z: number } | null;
+  /** How far from `anchor` it takes on a foe, metres. */
+  readonly radius: number;
+  /** The foe it was sent at, or null. */
+  readonly target: number | null;
+  /**
+   * Guarding (#465): the camp fire's safe ground. Its owner on it, it keeps their pace; off it, it
+   * bites as it can. Absent: it keeps their pace while they are near its foe (`PACED_WITHIN`).
+   */
+  readonly camp?: { readonly x: number; readonly z: number; readonly radius: number } | null;
+}
+
+/**
+ * A commanded member (#465) keeps its owner's pace (bites in the openings he makes, with the
+ * self-opening) while he is within this of its foe, metres; farther off it bites as it can. An
+ * order is never the way round the pace.
+ */
+export const PACED_WITHIN = 10;
+
 export interface Brain {
   readonly eid: number;
   readonly def: EnemyDef;
@@ -124,6 +151,28 @@ export interface Brain {
   waryUntil: number;
   /** The last tick a blow held it, staggered or pushed back: it runs up again from there (#310). */
   heldAt: number;
+  /**
+   * Lying in wait (#491, a staged scare), or null: for whom, when it sets off, and when it was
+   * first seen by them and screamed (ticks).
+   */
+  lying?: {
+    scareId: string;
+    player: number;
+    within: number;
+    whenLit: boolean;
+    beatMs: number;
+    setOffAt: number | null;
+    seenAt: number | null;
+    screamAt: number | null;
+    /** The trunk it keeps between itself and them while it waits, or null (in the open). */
+    cover: { x: number; z: number; r: number } | null;
+    /** #505: it sets off only once in their picture this long (degrees either side, ms), or null. */
+    picture: { halfAngle: number; holdMs: number } | null;
+    /** Since when it has been in their picture without a break (ticks), or null. */
+    inPictureSince: number | null;
+    /** #505: its first blow no sooner than this after the first warning, ms (0: the day's or night's). */
+    fairMs: number;
+  } | null;
   /** How far it has gone forward in the current attack, metres (#369). */
   lunged: number;
   /** The tick that attack began: another one starts from nothing, however the last one ended. */
@@ -142,6 +191,11 @@ export interface Brain {
   fleeTry: number;
   /** Cornered, it does not flee again before this tick (#393). */
   fleeAgainAt: number;
+  /** Where it flinches to out of a beam, and not again before this tick (#486). */
+  flinchTo?: PathPoint | null;
+  flinchAgainAt?: number;
+  /** Turned to a crew's owner (#486: `foesOnOwnerAtLeast`): no taunt takes it before this tick. */
+  onOwnerUntil?: number;
   /** When its flight is next checked for ground gained, and how far from the threat it was (#393). */
   fleeCheckAt: number;
   fleeCheckAway: number;
@@ -172,6 +226,41 @@ export interface Brain {
   placeAgain: number;
   /** Which way it prowls round the camp fire's edge when its target is inside (#52): 1 or −1. */
   prowlDir: number;
+  /**
+   * Struck from inside the fire's light by `by` within its reach (#482): it may strike that one
+   * back, in the light or not, until `until` (ticks).
+   */
+  strikeBack?: { by: number; until: number } | null;
+  /** Waiting out of the light, it darts in to the very edge until this tick (#482: a feint). */
+  feintUntil?: number;
+  /** Laying siege: the nearest foe it could strike, wherever they are (#482), and its place
+   * round the fire from that foe's bearing, radians (it keeps near them). */
+  siegeNear?: PathPoint | null;
+  /** Whom it is rushing now (#482: it screamed as it began), or null. */
+  rushing?: number | null;
+  /** It waits for the forest to fall quiet before it rushes (#482). */
+  rushWaits?: boolean;
+  /**
+   * The player a rush out of the dark is on (#482): it keeps them its target until its first blow
+   * at them is over (`struck`), or, once they are back in the light, for `FOLLOWS_HOME` more
+   * (`home`: from when), pacing at the edge in their sight.
+   */
+  rushOn?: {
+    eid: number;
+    struck: boolean;
+    ended: boolean;
+    home: number | null;
+  } | null;
+  /** The player its rush is spent on (its first blow over): no new one at them till they are back in the light. */
+  rushSpent?: number | null;
+  /** Called to a camp (#51): where, so a hunt out into the dark can go back to it (#482, `hunt.ts`). */
+  campHome?: { x: number; z: number } | null;
+  /** The player out of the light it hunts (#482), and when it next looks where they are now. */
+  hunting?: number | null;
+  huntLook?: number;
+  siegeSlot?: number;
+  /** Barred on its way to that place, it prowls as it will until this tick. */
+  slotAgain?: number;
   /** A flier (#47): the perch it sits on or makes for, or null. */
   perch: FlyPoint | null;
   /** A flier: where it flies straight to, and how fast (m/s); null: it holds still. */
@@ -210,8 +299,36 @@ export interface Brain {
   tauntedBy: number | null;
   /** A crew member's foes it is free to fight (#465): its owner's fight, or its own, has begun. */
   joined: Set<number>;
+  /** The foe out in the dark it stands guard against at the light's edge, growling (#482). */
+  edgeWatch?: number | null;
   /** Foes that struck it (#465): a taunting member holds them, unless it must defend itself. */
   struckBy: Set<number>;
+  /** A crew member's place in a fight (#481: crew-fight.ts). */
+  crewFight?: CrewFight;
+  /**
+   * Its owner's command (#465), when it is not simply following: it keeps to `anchor` (its place
+   * when told to hold, or by the camp fire) and fights only foes within `radius` of it, or goes
+   * for `target`. Null: it follows.
+   */
+  order?: CrewOrder | null;
+  /** When this crew member last bit (#465: the crew takes its bites in turn). */
+  lastBiteAt?: number;
+  /**
+   * A crew member drew this foe off its owner (#465: it sprang at the foe that struck them): the
+   * foe goes for it, as for a taunt, till `until`.
+   */
+  drawnBy?: { eid: number; until: number; off?: number } | null;
+  /**
+   * The crew owner it keeps to (#465): the one foe left on him while the rest fight his dogs. No
+   * taunt or draw takes it off him while it is fit.
+   */
+  keptOn?: number | null;
+  /** The crew member that last bit it, and when (#481): it turns on it now and then. */
+  bitten?: { by: number; at: number } | null;
+  /** The crew member its blow now under way is aimed at, instead of its target (#481). */
+  swipingAt?: number | null;
+  /** It may turn on a crew member again from this tick. */
+  swipeAgainAt?: number;
   /** A taunted foe: since when each taunter's taunt has held it, ticks (#465). */
   tauntSince: Map<number, number>;
   /** A crew member's: since which tick each foe has stood within its `standOff` of its owner. */
@@ -242,6 +359,16 @@ export interface AiCache {
 
 /** What a state may read and do (`runtime.ts` builds it each tick). */
 export interface AiView {
+  /** Whether player `player` sees enemy `eid` now (#491; only enemies the sim watches). */
+  seenBy(eid: number, player: number): boolean;
+  /** Whether `player` sees `eid` within `halfAngle` degrees either side of their look (#505). */
+  inPicture(eid: number, player: number, halfAngle: number): boolean;
+  /** `b` screams at `target` now, leading (#491: a scare bursts). */
+  scream(b: Brain, target: number): void;
+  /** `b`'s scare bursts at `player`, `distance` metres off (#491). */
+  burst(b: Brain, player: number, distance: number): void;
+  /** Whether it is night. */
+  night(): boolean;
   readonly tick: number;
   readonly config: AiConfig;
   readonly rng: Rng;
@@ -299,6 +426,18 @@ export interface AiView {
    * is out, there is none, or `b` does not fear fire). Nothing that fears fire stands inside it.
    */
   keepOut(b: Brain): { x: number; z: number; r: number } | null;
+  /**
+   * At night, whether `p` is in the camp fire's light (its safe zone, #482); null by day, or with
+   * no fire lit, when the light makes no difference to the crew.
+   */
+  firelit?(p: { x: number; z: number }): boolean | null;
+  /**
+   * Whether `eid`'s blow now at `target` is the first blow of this step-out's rush at them (#482):
+   * the first to ask, within a step-out, is.
+   */
+  opensRush?(target: number, eid: number): boolean;
+  /** The camp fire's light at night (#482), or null by day or with none: its centre and reach. */
+  nightLight?(): { x: number; z: number; r: number } | null;
   /** Whether `b`'s target stands in the safe ground of a burning fire `b` fears (#394). */
   sheltered(b: Brain): boolean;
   /** A flier drops at `target` (#47): tells everyone (`ENEMY_DIVED`, scare-eligible). */
@@ -321,6 +460,27 @@ export interface AiView {
   fireRing?(): { x: number; z: number; radius: number } | null;
   /** Whether `foe` is winding up or striking an attack at `target` (#465), or has just begun one. */
   strikingAt?(foe: number, target: number): boolean;
+  /** Seconds until `foe`'s blow at `target` can land (its wind-up left), or null if it is not striking at it (#481). */
+  blowLandsIn?(foe: number, target: number): number | null;
+  /**
+   * Whether a crew member of `leader` may bite now (#465: the crew keeps its owner's pace), and
+   * how often it feints while it may not, per second. Absent: always, at its usual rate.
+   */
+  crewPace?(
+    leader: number,
+    fought?: boolean,
+  ): { bites: boolean; openedAt: number; feintsPerSecond: number };
+  /** A crew member of `leader` bit on its opening `openedAt`: that opening is used up (#465). */
+  spendCrewPace?(leader: number, openedAt: number): void;
+  /** The crew members of `leader` in a fight now (CHASE or ATTACK), by entity (#465). */
+  crewFighting?(leader: number): readonly Brain[];
+  /** Whether nothing fixed stands between two points (trunks, tents, rocks): a straight ray (#481). */
+  clearBetween?(
+    a: { x: number; y: number; z: number },
+    b: { x: number; y: number; z: number },
+  ): boolean;
+  /** A crew member that bit `b` lately and is within its reach, or null (#481). */
+  pest?(b: Brain): number | null;
   /** Foes going for `eid` (#465): those chasing or striking it, by id. */
   attackersOf(eid: number): readonly number[];
   /** Whether `b` may take `eid` on at all: of another side, and not one enemies leave be. */
@@ -389,9 +549,22 @@ export function withinLeash(b: Brain, at: { x: number; z: number } | null | unde
   return !!at && Math.hypot(at.x - b.home.x, at.z - b.home.z) <= leashOf(b);
 }
 
+/**
+ * How far a crew member sent at a foe goes after it, from its owner, metres (#465): past that it
+ * gives the foe up and comes back (he would lose it from view and mind).
+ */
+export const COMMANDED_LEASH = 20;
+
 /** How far from home it goes after anything: a crew member's role says (#465), else its own. */
 export function leashOf(b: Brain): number {
-  return b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  // Hunting a player out in the dark (#482, `hunt.ts`): no leash; the hunt says when it is over.
+  if ((b.hunting ?? null) !== null && !b.leaving) return Infinity;
+  // Commanded (#465): sent at a foe, it goes as far as `COMMANDED_LEASH`; keeping to a place,
+  // as far as the ground it keeps, a stride beyond.
+  const order = b.order ?? null;
+  if (order?.target != null) return COMMANDED_LEASH;
+  const engage = b.follow?.tactic.engageRadius ?? b.def.ai.leashRadius;
+  return order?.anchor ? Math.max(engage, order.radius + 1) : engage;
 }
 
 export function mostAware(b: Brain, v: AiView): { eid: number; awareness: number } | null {

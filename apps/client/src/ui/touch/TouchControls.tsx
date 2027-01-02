@@ -5,7 +5,6 @@ import {
   useMemo,
   useRef,
   useState,
-  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from 'react';
@@ -31,8 +30,8 @@ import {
   handIcon,
   stickHome,
   nameBesideUseWidth,
-  placeReviveName,
   placeUseName,
+  useNameTail,
   TOUCH_BUTTONS,
   TOUCH_LAYOUTS,
   useIcon,
@@ -45,15 +44,26 @@ import {
 import { useTouchSettings } from '../../input/touch/touch-settings';
 import { interactionStore, useInteractionState } from '../../state/interaction-store';
 import { lightShown, onLightShown } from '../../state/light-shown';
-import { foeMarkShown, onFoeMarkShown } from '../../state/foe-mark';
-import { playerBox, useNameOnUse, useUseWhere } from '../../state/tag-store';
+import {
+  circleOnBox,
+  namedRingBox,
+  playerBox,
+  useNameOnUse,
+  useUseWhere,
+} from '../../state/tag-store';
 import { OFF_VIEW_WORDS, type OffView } from '../../camera/off-view-words';
 import { TAG_FADE_MS } from '../screens/InteractPrompt';
 import styles from './TouchControls.module.css';
 import { useAttackWaiting } from '../../state/attack-cue';
 import { useCrouchHeld } from '../../state/crouch-cue';
 import { guideLight, useGuideAsks } from '../guide/guide-asks';
-import { CANT, selectUnaffordable, useFightHeld, useTouchContext } from './touch-context';
+import {
+  CANT,
+  selectFoeInAim,
+  selectUnaffordable,
+  useFightHeld,
+  useTouchContext,
+} from './touch-context';
 import { TiredWord, TIRED_WORD_MS } from './tired-word';
 import { UseProgress } from './UseProgress';
 import { useGameState } from '../../state/game-store';
@@ -61,6 +71,7 @@ import { CORNER_GLYPH, smallGlyphSize, TouchGlyph } from './touch-icons';
 import { carvedDiscMask, DISC_CHISEL } from '../carved/carved-edge';
 import { drawTouch } from './dom-writes';
 import { FadePlaces } from '../../input/touch/fade-place';
+import { matesOnScreen } from '../../state/mates-on-screen';
 import { onABody, reviveBodies } from '../../state/revive-bodies';
 
 /**
@@ -243,10 +254,10 @@ export function TouchOverlay() {
   const asks = useGuideAsks();
   const promptVerb = useInteractionState((s) => s.prompt?.verb ?? null);
   const promptKind = useInteractionState((s) => s.prompt?.target.kind ?? null);
-  // A thing it needs a tool for: Use names it, plain, never lit (the supervisor, playable 13: beside
-  // a fallen hardwood without a hatchet, Chop was gold and the label said it needed a tool).
+  // A thing that needs a tool the player lacks: Use names it, never gold (#397, playing 13).
   const promptBlocked = useInteractionState((s) => Boolean(s.prompt?.missingTool));
   const promptForm = useInteractionState((s) => s.prompt?.nodeForm);
+  const promptTool = useInteractionState((s) => s.prompt?.nodeTool);
   const promptName = useInteractionState((s) => (fightHeld ? null : (s.prompt?.name ?? null)));
   // A teammate to revive: their name on one line, clear of their marker's stem (#397 point B).
   const reviving = useInteractionState((s) => s.prompt?.target.kind === 'DOWNED_PLAYER');
@@ -265,7 +276,6 @@ export function TouchOverlay() {
   // A teammate to revive is named on the button itself (#397 rule 2): never beside it, where room
   // ran out upright and the name went.
   const useNameNow = useNameText(promptName, nameOnUse && !channeling && !reviving, where);
-  const reviveName = reviving ? promptName : null;
   const leavingName = useLeavingName(useNameNow, promptName === null);
   const [vp, setVp] = useState<Viewport>(() => measure(null, null));
   const orientation = orientationOf(vp.width, vp.height);
@@ -276,7 +286,9 @@ export function TouchOverlay() {
   swap.current ??= new SlotSwap(attackHasCorner(ctx));
   const [swapped, setSwapped] = useState(swap.current.swapped);
   // Attack keeps the corner unless there is something to use (#296 round 10).
-  const diamond = useSyncExternalStore(onFoeMarkShown, foeMarkShown, foeMarkShown);
+  // #397 G (the supervisor): ATTACK's gold is "a blow would land" (the melee assist's own
+  // choice), not whether the diamond could be drawn.
+  const blowLands = useGameState(selectFoeInAim);
   const armedRef = useRef(attackHasCorner(ctx));
   armedRef.current = attackHasCorner(ctx);
   // Armed with no threat near, Use stands next to Attack (#296 round 7): see `GatherBeside`.
@@ -305,17 +317,41 @@ export function TouchOverlay() {
     const tick = () => {
       const armed = reviveArmedRef.current;
       const bodies = armed ? reviveBodies() : [];
+      // #397 blind review of 6b8eaa8b, point 2: the pink ring round the body too (BLOCK lay on it
+      // at full strength in 25 upright), and REVIVE itself, while on the body, only rim, hand and
+      // word: no solid disc over the teammate.
+      const ring = armed && bodies.length > 0 ? namedRingBox() : null;
+      const under = ring ? [...bodies, ring] : bodies;
       for (const [id, el] of buttonRefs.current) {
+        const box = el.getBoundingClientRect();
         const yields =
           armed &&
           id !== 'interact' &&
-          (bodies.length > 0
-            ? onABody(el.getBoundingClientRect(), bodies)
-            : yieldsToRevive(id, true));
+          (bodies.length > 0 ? onABody(box, under) : yieldsToRevive(id, true));
         mark(el, yields);
+        // Point 46: on a teammate standing there, half strength while nobody touches it.
+        const overMate = onABody(box, matesOnScreen());
+        if (overMate) {
+          if (el.dataset.overMate !== 'true') el.dataset.overMate = 'true';
+        } else if (el.dataset.overMate !== undefined) delete el.dataset.overMate;
+        const hollow = armed && id === 'interact' && onABody(box, bodies);
+        if (hollow) {
+          if (el.dataset.hollow !== 'true') el.dataset.hollow = 'true';
+        } else if (el.dataset.hollow !== undefined) delete el.dataset.hollow;
       }
       const base = baseRef.current;
-      if (base) mark(base, armed && onABody(base.getBoundingClientRect(), bodies));
+      if (base) {
+        const b = base.getBoundingClientRect();
+        const ring = namedRingBox();
+        // At rest on a revivable body, or on the ring round the thing Use names (#397 review F).
+        const onRing =
+          ring !== null &&
+          circleOnBox(
+            { x: (b.left + b.right) / 2, y: (b.top + b.bottom) / 2, r: b.width / 2 },
+            ring,
+          );
+        mark(base, (armed && onABody(b, bodies)) || onRing);
+      }
       raf = requestAnimationFrame(tick);
     };
     tick();
@@ -483,6 +519,17 @@ export function TouchOverlay() {
   drawLatest.current = drawStick;
   useEffect(() => onLightShown(() => drawLatest.current()), []);
 
+  // The Light button follows the drawn light as it changes, not only when the overlay redraws
+  // (that is on a touch, before the sim has switched: the button was one press behind).
+  useEffect(
+    () =>
+      onLightShown(() => {
+        const light = buttonRefs.current.get('flashlight');
+        if (light) light.dataset.on = lightShown() ? 'true' : 'false';
+      }),
+    [],
+  );
+
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -571,9 +618,10 @@ export function TouchOverlay() {
         // Use carries what it will do (#296 round 3): amber with the verb and its glyph when
         // something is in reach, its quiet state when nothing is.
         const verb = fightHeld ? null : promptVerb;
-        const ready = use && litForUse(channeling, verb, promptBlocked);
+        const ready = use && (channeling || verb !== null);
         const label = use && channeling ? 'Stop' : use && verb ? verb : def.label;
-        const icon = use && verb ? useIcon(promptKind, promptForm) : handIcon(def.icon, mainHand);
+        const icon =
+          use && verb ? useIcon(promptKind, promptForm, promptTool) : handIcon(def.icon, mainHand);
         return (
           <div
             key={def.id}
@@ -594,11 +642,16 @@ export function TouchOverlay() {
             data-primary={corner ? 'true' : 'false'}
             data-secondary={secondary ? 'true' : 'false'}
             data-ready={ready ? 'true' : 'false'}
+            data-blocked={blockedUse(use, ready, promptBlocked) ? 'true' : undefined}
             // #397 rule 5: the control the guide asks for is the one gold thing; others are calm.
-            data-guide={guideLight(asks, def.id, visible && (!use || ready)).toLowerCase()}
-            // Attack is gold exactly while the diamond is over its foe (#397 (c), the
-            // supervisor: one condition; no diamond, ATTACK white).
-            data-hot={diamond ? 'true' : 'false'}
+            data-guide={guideLight(
+              asks,
+              def.id,
+              visible && (!use || (ready && !blockedUse(use, ready, promptBlocked))),
+            ).toLowerCase()}
+            // Attack is gold exactly while a blow would land (#397 G: sideways the diamond can be
+            // covered while a blow lands), and never beside a lit REVIVE (#397 review C).
+            data-hot={attackHot(blowLands, reviveArmed) ? 'true' : 'false'}
             data-channel={use && channel ? 'true' : undefined}
             data-quiet={use && interactQuiet(ctx) ? 'true' : 'false'}
             data-afford={(cant & (CANT_BY_BUTTON[def.id] ?? 0)) !== 0 ? 'false' : 'true'}
@@ -619,10 +672,6 @@ export function TouchOverlay() {
               size={corner ? Math.round(size * CORNER_GLYPH) : smallGlyphSize(icon)}
             />
             <span className={styles.caption}>{label}</span>
-            {use && reviveName && (
-              // #397 rule 2: lit REVIVE always says whom, as its second line, on its rim.
-              <ReviveName>{reviveName}</ReviveName>
-            )}
             {use && channel && <UseProgress channel={channel} now={performance.now()} />}
             {CANT_BY_BUTTON[def.id] !== undefined && (
               <span className={styles.tiredWord} aria-hidden="true">
@@ -747,47 +796,6 @@ const STEM_SELECTOR = ['stem', 'badge']
   .join(', ');
 const STEM_CLEAR = 6;
 
-/**
- * The teammate a lit REVIVE is for (#397 rule 2), directly by the button where no other control
- * is (`placeReviveName`), measured each frame: the controls round Use change with the fight.
- */
-function ReviveName({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLSpanElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    const button = el?.parentElement;
-    if (!el || !button) return;
-    let raf = 0;
-    let last = '';
-    const place = () => {
-      raf = requestAnimationFrame(place);
-      const b = button.getBoundingClientRect();
-      const others = Array.from(
-        document.querySelectorAll<HTMLElement>('[data-touch-button][data-visible="true"]'),
-      )
-        .filter((o) => o !== button)
-        .map((o) => o.getBoundingClientRect());
-      const at = placeReviveName(b, { width: el.offsetWidth, height: el.offsetHeight }, others, {
-        width: window.innerWidth,
-        height: window.innerHeight,
-      });
-      const key = `${at.place} ${Math.round(at.box.left - b.left)} ${Math.round(at.box.top - b.top)}`;
-      if (key === last) return;
-      last = key;
-      el.dataset.place = at.place;
-      el.style.left = `${at.box.left - b.left}px`;
-      el.style.top = `${at.box.top - b.top}px`;
-    };
-    place();
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  return (
-    <span ref={ref} className={styles.reviveName} data-testid="touch-revive-name">
-      {children}
-    </span>
-  );
-}
-
 function UseName({
   children,
   leaving,
@@ -839,6 +847,12 @@ function UseName({
             continue;
           blocked.push(new DOMRect(r.left - STEM_CLEAR, r.top, r.width + 2 * STEM_CLEAR, r.height));
         }
+        // The ring round the named thing (#397 review F, 11 upright: "Your pack" on the ring).
+        const ring = namedRingBox();
+        if (ring)
+          blocked.push(
+            new DOMRect(ring.left, ring.top, ring.right - ring.left, ring.bottom - ring.top),
+          );
         const view = { width: innerWidth, height: innerHeight };
         const me = playerBox();
         let at = placeUseName(use, max, natural, me, blocked, mirror, view, oneLine, (w) =>
@@ -857,9 +871,22 @@ function UseName({
           }
         }
         hug(el, at.width);
+        const shift = at.place === 'ABOVE' && at.shift ? `${at.shift}px` : '';
+        if (el.style.getPropertyValue('--use-name-shift') !== shift)
+          el.style.setProperty('--use-name-shift', shift);
+        // Above Use, a tail from its foot over Use's middle, so the name reads as Use's and
+        // never as the next button's (#397 follow-up 8).
+        const tail =
+          at.place === 'ABOVE'
+            ? `${Math.round(useNameTail(at.shift ?? 0, use.right - use.left, el.offsetWidth))}px`
+            : '';
+        if (el.style.getPropertyValue('--use-name-tail') !== tail)
+          el.style.setProperty('--use-name-tail', tail);
         const where = at.place.toLowerCase();
         if (el.dataset.place !== where) el.dataset.place = where;
         keep(at.place !== 'NONE');
+        // No pointer from the name to its ring (#397 blind review of 8bf8fb88, must 1: a loose
+        // triangle on the name's edge, turned wrong, read as broken).
       }
       raf = requestAnimationFrame(place);
     };
@@ -877,6 +904,22 @@ function UseName({
       {withWhere(children)}
     </span>
   );
+}
+
+/**
+ * Whether ATTACK is gold (#397 (c), review C and G): while a blow would land, unless REVIVE is lit
+ * or held, which is then the one gold thing on screen.
+ */
+/**
+ * Whether Use names a thing it cannot do: one that needs a tool the player lacks (#397, playing
+ * 13). Then Use is never gold, guided or not; it keeps the calm look.
+ */
+export function blockedUse(use: boolean, ready: boolean, missingTool: boolean): boolean {
+  return use && ready && missingTool;
+}
+
+export function attackHot(blowLands: boolean, reviveArmed: boolean): boolean {
+  return blowLands && !reviveArmed;
 }
 
 /**

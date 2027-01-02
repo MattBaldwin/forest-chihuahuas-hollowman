@@ -581,6 +581,54 @@ const wrapped = (
         draw(x + dx, y + dy);
 };
 
+/** How many different boards lie side by side in `grainDetail`. */
+export const BOARDS = 4;
+/** Sawn boards, their grain along v: each its own, with lines that run round a knot or two. */
+export function grainDetail(): Texture {
+  const rng = createRng('look-trial/grain');
+  const knots = Array.from({ length: BOARDS }, (_, b) =>
+    Array.from({ length: b % 2 ? 1 : 2 }, () => [
+      rng.float(0.25, 0.75),
+      rng.next(),
+      rng.float(0.05, 0.1),
+    ]),
+  );
+  // Across a board from 0 to 1, pushed aside by its knots, and how near the nearest one is.
+  const lines = (u: number, v: number): [number, number, number] => {
+    const b = Math.floor(u * BOARDS);
+    let x = u * BOARDS - b;
+    let near = 0;
+    for (const [kx, ky, r] of knots[b]! as [number, number, number][]) {
+      const dy = (v - ky - Math.round(v - ky)) * 7;
+      const dx = x - kx;
+      const k = Math.exp(-(dx * dx + dy * dy * 0.35) / (r * r * 5));
+      x += Math.sign(dx) * 0.16 * k * (1 - Math.min(1, Math.abs(dx) / 0.5));
+      near = Math.max(near, 1 - step(r * 0.7, r * 1.1, Math.hypot(dx, dy)));
+    }
+    return [b, x, near];
+  };
+  const rings: Field = (u, v) => {
+    const [b, x, near] = lines(u, v);
+    const bend = 1.5 * (value(u, v, 8, 3, 70 + b) - 0.5) + 0.25 * (value(u, v, 24, 7, 75) - 0.5);
+    const ring = 0.5 + 0.5 * Math.sin(TAU * (x * (1.9 + b * 0.55) + bend));
+    const fine = value(u, v, 190, 9, 81);
+    // Split along the grain here and there.
+    const crack =
+      (1 - step(0.0, 0.05, Math.abs(value(u, v, 22, 3, 88) - 0.5))) *
+      step(0.62, 0.74, value(u, v, 10, 5, 89));
+    return clamp01(
+      (0.36 + 0.26 * ring ** 1.5 + 0.46 * (fine - 0.3)) * (1 - 0.8 * crack) * (1 - 0.55 * near),
+    );
+  };
+  return detail(
+    512,
+    0.9,
+    rings,
+    (u, v, t) => 0.16 + 0.62 * t + 0.16 * (value(u, v, 8, 5, 91) - 0.5),
+    (u, v, t) => 0.55 * t + 0.45 * value(u, v, 6, 6, 97),
+  );
+}
+
 /** Fallen leaves lying over each other. */
 export function litterDetail(): Texture {
   return stamped(512, 1.2, (g, size) => {

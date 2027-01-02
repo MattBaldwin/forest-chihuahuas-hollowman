@@ -1,4 +1,5 @@
-import type { Vector3 } from 'three';
+import type { BufferGeometry, Vector3 } from 'three';
+import { roofOf } from './boom';
 
 /**
  * A tree goes when the camera is this near its bark (m), or the line from the camera to the player
@@ -34,6 +35,8 @@ const TAKES = 0.28;
  */
 const CLEAR = 0.4;
 const STAYS = 0.55;
+/** A tent stays a little longer (s): so much cloth there and gone again is a blink. */
+const RESTS = 0.7;
 /**
  * What is about to be in the way while it is still outside the picture goes at once, this long (s)
  * ahead: swung into view whole, it would fade right across the picture.
@@ -50,6 +53,8 @@ const MID = 0.3;
 const WELL = 1.6;
 /** A hut goes when it is this near the line to the player (m), */
 const CANVAS = 0.3;
+/** and a tent in a fight when the lens is this near it (m): it would fill half the picture. */
+const OVER = 0.9;
 /** taken up to this far from them: what they stand against hides nothing (m). */
 const AGAINST = 0.55;
 /** Nearer than this to a trunk's line (m) a player has run into it. */
@@ -65,6 +70,22 @@ const JUMP = 4;
 /** Side of a square of the lookup (m); no less than anything's reach. */
 const SQUARE = 6;
 
+/** Half as wide as the player (m), and what is this near them besides is what they run against. */
+const BODY = 0.35;
+const TOUCHES = 0.08;
+/**
+ * So much is always left of what they stand against: whoever runs against something sees what it is.
+ * Of a trunk more, for it goes slimmer and slimmer, and of a young tree, or only its stem would be.
+ */
+const REST = 0.25;
+const REST_TRUNK = 0.4;
+const REST_YOUNG = 0.6;
+/** Nobody runs against what is lower or higher than this (m). */
+const KNEE = 0.2;
+const CROWN = 1.7;
+/** Further off than this its real shape does not matter (m). */
+const ROUGHLY = 2.5;
+
 /** At most this many go at once: more than ever stand that close to one place. */
 export const OPENINGS = 8;
 /** What is rooted this near a trunk (m) goes with it: its sprays, its roots, a hollow in its side. */
@@ -73,6 +94,81 @@ export const TRUNK_REACH = 0.75;
 type Eye = { x: number; y: number; z: number };
 /** Half a thing's width, its height and half its depth (m), before its size. */
 export type Hold = readonly [number, number, number];
+/** What something really fills, in its own space: small boxes, each its least and most x, y and z. */
+export type Shape = Float32Array;
+/** The shape of some geometry in boxes no bigger than `cell` (m). */
+export function shapeOf(parts: readonly BufferGeometry[], cell: number): Shape {
+  const boxes = new Map<string, number[]>();
+  const put = (p: readonly number[]) => {
+    const key = p.map((v) => Math.floor(v / cell)).join();
+    const box = boxes.get(key);
+    if (!box) boxes.set(key, [...p, ...p]);
+    else
+      p.forEach((v, i) => {
+        box[i] = Math.min(box[i]!, v);
+        box[i + 3] = Math.max(box[i + 3]!, v);
+      });
+  };
+  for (const g of parts) {
+    const at = g.getAttribute('position');
+    const index = g.getIndex();
+    const corner = (i: number) => {
+      const v = index ? index.getX(i) : i;
+      return [at.getX(v), at.getY(v), at.getZ(v)] as const;
+    };
+    for (let i = 0; i < (index ?? at).count; i += 3) {
+      const [a, b, c] = [corner(i), corner(i + 1), corner(i + 2)];
+      const long = Math.max(far(a, b), far(b, c), far(c, a));
+      const n = Math.max(1, Math.ceil((1.5 * long) / cell));
+      for (let j = 0; j <= n; j++)
+        for (let k = 0; k <= n - j; k++)
+          put([0, 1, 2].map((q) => (a[q]! * (n - j - k) + b[q]! * j + c[q]! * k) / n));
+    }
+  }
+  return new Float32Array([...boxes.values()].flat());
+}
+type P3 = readonly [number, number, number];
+const far = (a: P3, b: P3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** How far a spot is from something (m). */
+type Off = (x: number, y: number, z: number) => number;
+/** `shape` standing at height `y`; `flat`: seen from above, and only what a body runs against. */
+function offShape(
+  at: { x: number; z: number; yaw: number; size: number },
+  y: number,
+  shape: Shape,
+  flat = false,
+): Off {
+  const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+  const boxes: number[] = [];
+  const all = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < shape.length; i += 6) {
+    const box = Array.from(shape.subarray(i, i + 6), (v) => v * at.size);
+    if (flat && (box[4]! < KNEE || box[1]! > CROWN)) continue;
+    boxes.push(...box);
+    for (let k = 0; k < 3; k++) {
+      all[k] = Math.min(all[k]!, box[k]!);
+      all[k + 3] = Math.max(all[k + 3]!, box[k + 3]!);
+    }
+  }
+  const to = (b: readonly number[], i: number, px: number, py: number, pz: number) => {
+    const dx = Math.max(0, b[i]! - px, px - b[i + 3]!);
+    const dy = flat ? 0 : Math.max(0, b[i + 1]! - py, py - b[i + 4]!);
+    const dz = Math.max(0, b[i + 2]! - pz, pz - b[i + 5]!);
+    return dx * dx + dy * dy + dz * dz;
+  };
+  return (px, py, pz) => {
+    const [x, z] = [px - at.x, pz - at.z];
+    const [a, b] = [x * cos - z * sin, x * sin + z * cos];
+    let least = to(all, 0, a, py - y, b);
+    if (least > ROUGHLY * ROUGHLY || !boxes.length) return Math.sqrt(least);
+    least = Infinity;
+    for (let i = 0; i < boxes.length && least > 0; i += 6)
+      least = Math.min(least, to(boxes, i, a, py - y, b));
+    return Math.sqrt(least);
+  };
+}
+
 interface Thing {
   x: number;
   z: number;
@@ -89,8 +185,15 @@ interface Thing {
   tree: boolean;
   /** Whether someone at that spot would stand in it: there nobody walks. */
   stops?: (who: Eye) => boolean;
+  /** How far its solid is from somebody's middle (m), if it has any, and what is left of it then. */
+  solid?: (who: Eye) => number;
+  rest: number;
+  /** Whether they stand against it. */
+  held: boolean;
   /** In the picture it only comes back this far out of the way (m). */
   well: number;
+  /** Whether it may begin to go at all now; else always. */
+  may?: () => boolean;
   /** How far the camera is outside the line where it goes (m). */
   outside: (eye: Eye, who?: Eye) => number;
 }
@@ -117,19 +220,32 @@ export class Openings {
   private foe: Eye | null = null;
   /** How much lower than standing the player's chest is now (m): crouched, or down. */
   lower = 0;
+  /** In a fight, or aiming, the camera does not rise over a tent (`Rise`): so there tents go. */
+  still = false;
 
   /** `r`: how thick its trunk is, from the middle to the bark (m). */
   tree(x: number, z: number, r: number): void {
     this.add(x, z, this.bark(x, z, r), r + BARK, true, {
       stops: (who) => Math.hypot(who.x - x, who.z - z) < r + BARK + TOUCH,
+      solid: (who) => Math.hypot(who.x - x, who.z - z) - r,
+      rest: REST_TRUNK,
       well: WELL,
     });
   }
   /**
    * A young tree, needled down to the grass and standing at height `y`: `r` wide at its foot and
-   * `tall` (m), to a point. It hides somebody with its needles, not with its stem (`stem`, m).
+   * `tall` (m), to a point. It hides somebody with its needles, not with its stem (`stem`, m);
+   * nobody gets nearer to its middle than `solid` and half their own width.
    */
-  young(x: number, z: number, y: number, r: number, tall: number, stem: number): void {
+  young(
+    x: number,
+    z: number,
+    y: number,
+    r: number,
+    tall: number,
+    stem: number,
+    solid = stem,
+  ): void {
     const off = (px: number, py: number, pz: number) => {
       const wide = r * Math.min(1, Math.max(0, 1 - (py - y) / tall));
       return Math.hypot(px - x, pz - z) - wide;
@@ -142,6 +258,8 @@ export class Openings {
     };
     this.add(x, z, outside, r, true, {
       stops: (who) => Math.hypot(who.x - x, who.z - z) < stem + BARK + TOUCH,
+      solid: (who) => Math.hypot(who.x - x, who.z - z) - solid,
+      rest: REST_YOUNG,
       well: AWAY,
     });
   }
@@ -169,23 +287,38 @@ export class Openings {
 
   /**
    * What people left, standing at height `y`. `head`: what hangs from it, off to a side of the box
-   * (in its own space), as a lantern does from its post's arm.
+   * (in its own space), as a lantern does from its post's arm. `shape`: what it really fills, else
+   * all of its box.
    */
   prop(
     at: { x: number; z: number; yaw: number; size: number },
     y: number,
     hold: Hold,
     head?: readonly [number, number, number],
+    shape?: Shape,
   ): void {
-    const outside = leftOut(at, y, hold, head);
-    this.add(at.x, at.z, (eye, who) => outside(eye, who, this.foe, this.lower));
+    const outside = leftOut(at, y, hold, head, shape);
+    const to = shape && offShape(at, y, shape, true);
+    this.add(
+      at.x,
+      at.z,
+      (eye, who) => outside(eye, who, this.foe, this.lower),
+      WIDE,
+      false,
+      to && { solid: (who) => to(who.x, 0, who.z), well: 0 },
+    );
   }
 
   /**
    * A hut, standing at height `y`: it goes whole once it is between the camera and the player, or
    * the camera is in it. So it never brings the camera nearer.
    */
-  big(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
+  big(
+    at: { x: number; z: number; yaw: number; size: number },
+    y: number,
+    hold: Hold,
+    shape?: Shape,
+  ): void {
     const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
     const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
     const off = (px: number, py: number, pz: number) => {
@@ -193,13 +326,56 @@ export class Openings {
       const [a, b] = [Math.abs(x * cos - z * sin), Math.abs(x * sin + z * cos)];
       return Math.hypot(Math.max(0, a - w), Math.max(0, py - y - h), Math.max(0, b - d));
     };
+    const real = shape ? offShape(at, y, shape) : off;
     const outside = (eye: Eye, who?: Eye) => {
-      if (!who) return off(eye.x, eye.y, eye.z) - BROAD;
-      return between(off, eye, who) - CANVAS;
+      const lens = off(eye.x, eye.y, eye.z);
+      if (!who) return lens - BROAD;
+      return Math.min(lens || -CANVAS, between(real, eye, who) - CANVAS);
     };
     // It only hides what is behind it, so it may be back as soon as it does not.
+    const to = shape ? offShape(at, y, shape, true) : off;
+    const stops = (who: Eye) => to(who.x, y, who.z) < TOUCH;
+    const solid = (who: Eye) => to(who.x, y, who.z);
+    this.add(at.x, at.z, outside, Math.hypot(w, d), true, { stops, solid, well: SLACK });
+  }
+
+  /**
+   * A tent, standing at height `y`, which the camera looks over on a walk. In a fight it goes once its
+   * canvas is between the lens and the player's chest or shins, or at the lens. `hold` as `moundOf` has it.
+   */
+  tent(at: { x: number; z: number; yaw: number; size: number }, y: number, hold: Hold): void {
+    const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
+    const [w, , d] = hold.map((v) => v * at.size) as [number, number, number];
+    const roof = roofOf(w, hold[1] * at.size, d);
+    const off = (px: number, py: number, pz: number) => {
+      const [x, z] = [px - at.x, pz - at.z];
+      const [a, b] = [Math.abs(x * cos - z * sin), Math.abs(x * sin + z * cos)];
+      return Math.hypot(Math.max(0, a - w), Math.max(0, py - y - roof(a, b)), Math.max(0, b - d));
+    };
+    const outside = (eye: Eye, who?: Eye) => {
+      if (!who) return off(eye.x, eye.y, eye.z) - BROAD;
+      const legs = { x: who.x, y: who.y - LEGS, z: who.z };
+      const hides = Math.min(between(off, eye, who, BACK), between(off, eye, legs, BACK)) - HIDES;
+      return Math.min(hides, off(eye.x, eye.y, eye.z) - OVER);
+    };
     const stops = (who: Eye) => off(who.x, y, who.z) < TOUCH;
-    this.add(at.x, at.z, outside, Math.hypot(w, d), true, { stops, well: SLACK });
+    this.add(at.x, at.z, outside, Math.hypot(w, d), true, {
+      stops,
+      solid: (who) => off(who.x, y, who.z),
+      well: SLACK,
+      may: () => this.still,
+    });
+  }
+
+  /**
+   * What is left of something that goes: nothing, unless they run against it, or against what stands
+   * so near it that the two go together (`TRUNK_REACH`).
+   */
+  private rest({ x, z }: Thing): number {
+    let rest = 0;
+    for (const o of this.near)
+      if (o.held && Math.hypot(o.x - x, o.z - z) < TRUNK_REACH) rest = Math.max(rest, o.rest);
+    return rest;
   }
 
   private add(
@@ -208,7 +384,7 @@ export class Openings {
     outside: Thing['outside'],
     r = WIDE,
     tree = false,
-    { stops, well }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
+    { stops, solid, rest = REST, well, may }: Partial<Thing> & Pick<Thing, 'well'> = { well: 0 },
   ): void {
     const key = `${Math.floor(x / SQUARE)},${Math.floor(z / SQUARE)}`;
     const thing = {
@@ -222,7 +398,11 @@ export class Openings {
       beside: Infinity,
       tree,
       stops,
+      solid,
+      rest,
+      held: false,
       well,
+      may,
       outside,
     };
     const square = this.squares.get(key);
@@ -257,6 +437,8 @@ export class Openings {
     for (let a = i - 1; a <= i + 1; a++)
       for (let b = k - 1; b <= k + 1; b++)
         for (const t of this.squares.get(`${a},${b}`) ?? []) this.near.add(t);
+    for (const t of this.near)
+      t.held = !!who && !!t.solid && t.solid(who) < BODY + TOUCHES * (t.held ? 2 : 1);
     for (const t of this.near) {
       if (jumped) [t.clear, t.back] = [-Infinity, -Infinity];
       const off = t.outside(eye, who);
@@ -278,15 +460,17 @@ export class Openings {
           if (t.stops?.(this.then)) break;
           least = Math.min(least, t.outside(this.soon, this.then));
         }
-      const hides = least < (t.going && !jumped ? SLACK : 0);
+      const hides = least < (t.going && !jumped ? SLACK : 0) && (t.going || (t.may?.() ?? true));
       if (hides) t.clear = Infinity;
       else t.clear = Math.min(t.clear, time);
       const may = !t.tree || !who || unseen || jumped || off > t.well;
       if (t.going && may && time - t.clear >= CLEAR) [t.going, t.back] = [false, time];
-      else if (!t.going && hides && (unseen || time - t.back >= STAYS)) t.going = true;
+      else if (!t.going && hides && (unseen || time - t.back >= (t.may ? RESTS : STAYS)))
+        t.going = true;
       const step = unseen ? 1 : Math.min(1, passed / TAKES);
-      t.keep = Math.min(1, Math.max(0, t.keep + (t.going ? -step : step)));
-      if (!t.going && t.keep === 1 && time - t.back >= STAYS) {
+      const to = t.going ? this.rest(t) : 1;
+      t.keep = t.keep > to ? Math.max(to, t.keep - step) : Math.min(to, t.keep + step);
+      if (!t.going && t.keep === 1 && time - t.back >= RESTS) {
         this.near.delete(t);
       }
     }
@@ -310,12 +494,15 @@ export function leftOut(
   y: number,
   hold: Hold,
   head?: readonly [number, number, number],
+  shape?: Shape,
 ): (eye: Eye, who?: Eye, foe?: Eye | null, lower?: number) => number {
   const [cos, sin] = [Math.cos(at.yaw), Math.sin(at.yaw)];
   const [w, h, d] = hold.map((v) => v * at.size) as [number, number, number];
   const broad = Math.min(1, Math.max(0, (hold[0] + hold[2] - 0.9) / 1.3));
   const line = SMALL + (BROAD - SMALL) * broad;
+  const real = shape && offShape(at, y, shape);
   const off = (px: number, py: number, pz: number) => {
+    if (real) return real(px, py, pz);
     const [x, z] = [px - at.x, pz - at.z];
     const across = Math.max(0, Math.abs(x * cos - z * sin) - w);
     const along = Math.max(0, Math.abs(x * sin + z * cos) - d);
@@ -347,20 +534,17 @@ export function leftOut(
   };
 }
 
+/** A line this near something is looked at more closely (m). */
+const CLOSER = 0.6;
 /** How near the line from the camera to the player comes to what `off` measures from (m). */
-function between(
-  off: (x: number, y: number, z: number) => number,
-  eye: Eye,
-  who: Eye,
-  against = AGAINST,
-): number {
+function between(off: Off, eye: Eye, who: Eye, against = AGAINST): number {
   const [bx, by, bz] = [who.x - eye.x, who.y - eye.y, who.z - eye.z];
   const far = Math.max(0, 1 - against / Math.max(Math.hypot(bx, bz), against));
   let least = Infinity;
-  for (let i = 0; i <= 10; i++) {
-    const t = (far * i) / 10;
-    least = Math.min(least, off(eye.x + bx * t, eye.y + by * t, eye.z + bz * t));
-  }
+  const along = (i: number) => off(eye.x + bx * i, eye.y + by * i, eye.z + bz * i);
+  for (let i = 0; i <= 10; i++) least = Math.min(least, along((far * i) / 10));
+  // Near it a post must not slip through between two of them.
+  if (least < CLOSER) for (let i = 1; i < 30; i++) least = Math.min(least, along((far * i) / 30));
   return least;
 }
 
@@ -393,6 +577,9 @@ function inView(t: Thing, eye: Eye, who: Eye, view: number): 0 | 0.5 | 1 {
   const [ax, az] = [t.x - eye.x, t.z - eye.z];
   const off = besideOf(t, eye, who);
   // The player stands a little beside the middle of the picture.
-  const wide = Math.atan2(t.r, Math.hypot(ax, az));
+  const far = Math.hypot(ax, az);
+  // Right above a tent its cloth is at the foot of the picture, wherever its middle lies.
+  if (t.may && far < t.r + OVER) return 0.5;
+  const wide = Math.atan2(t.r, far);
   return off > view + 0.12 + wide ? 0 : off + wide > view - 0.12 ? 0.5 : 1;
 }

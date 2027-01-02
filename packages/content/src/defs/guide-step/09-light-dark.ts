@@ -8,7 +8,7 @@ import GuideStepType from '../../types/guide-step';
 export default GuideStepType.define({
   id: 'guide-step.light-dark',
   order: 90,
-  text: "It's getting dark: press Light to switch on your flashlight",
+  text: 'It’s getting dark: press Light to switch on your flashlight',
   while: 'LIGHT_OFF_IN_DARK',
   asks: 'LIGHT',
 });

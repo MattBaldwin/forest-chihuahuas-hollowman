@@ -51,11 +51,14 @@
   text-wrap: balance;
 }
 
-/* A button's icon in the words (#397): the backpack for "Inventory", on the text's line. */
+/* A button's icon in the words (#397): the backpack for "Inventory", on the text's line. Its
+   own side space is the gap after it, so nothing more there (#397 review: a gap before the comma). */
+/* The box is the glyph's ink (fitWidth), so the word space before it is the gap, as between
+   words, and a letter's gap parts it from what follows ("[bag], tap": #397 follow-up 5). */
 .icon {
   display: inline-block;
   vertical-align: -0.2em;
-  margin: 0 0.1em;
+  margin: 0 0.06em 0 0;
   line-height: 0;
 }
 

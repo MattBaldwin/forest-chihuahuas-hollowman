@@ -27,7 +27,8 @@ export type TouchVisibility =
   'ALWAYS' | 'INTERACT' | 'COMBAT' | 'THREAT' | 'ON_FEET' | 'UNLESS_DOWN_ALONE';
 
 /** A button's glyph: its own, or what Use will do (`useIcon`). */
-export type TouchIcon = TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip';
+export type TouchIcon =
+  TouchButtonId | 'gather' | 'search' | 'pickUp' | 'fist' | 'feed' | 'strip' | 'chop';
 
 /**
  * A button's glyph by what the main hand holds (#397, the supervisor): with nothing in it the
@@ -566,9 +567,12 @@ export interface TouchContext {
 export const REVIVE_CALM_RANGE = 3;
 
 /** The glyph Use shows for what it will do (by target kind, never by content id). */
-export function useIcon(kind: string | null, nodeForm?: string): TouchIcon {
+export function useIcon(kind: string | null, nodeForm?: string, nodeTool?: string): TouchIcon {
   switch (kind) {
     case 'RESOURCE_NODE':
+      // A node worked with an axe or maul shows the axe (#397 blind review of 8bf8fb88, should 6:
+      // CHOP showed the gathering hand and its plant), by the node's tool kind, never its id.
+      if (nodeTool === 'CHOPPING') return 'chop';
       // Fibre is stripped from a stalk, not picked up like a twig (#397 blind review of 2ec8df25):
       // by the node's form, a drawing class, never by which node it is.
       return nodeForm === 'FIBER_PATCH' ? 'strip' : 'gather';
@@ -660,8 +664,35 @@ export const USE_NAME_TALL = 56;
  */
 export const USE_NAME_LINES_MAX = 2;
 
-/** Where the name beside Use is drawn: beside it, above it, or not at all. */
-export type UseNamePlace = { place: 'BESIDE' | 'ABOVE' | 'NONE'; width: number };
+/**
+ * Where the name beside Use is drawn: beside it, above it, or not at all. `shift`: above Use, how
+ * far it slid from flush with Use's outer side, px (negative: left).
+ */
+export type UseNamePlace = {
+  place: 'BESIDE' | 'ABOVE' | 'NONE';
+  width: number;
+  shift?: number;
+};
+
+/** The step the name above Use slides inward by, looking for a clear spot, px. */
+export const USE_NAME_SLIDE = 2;
+/** Slid, the room the name above Use keeps from the other buttons, px. */
+export const USE_NAME_SLIDE_GAP = 6;
+
+/** The tail under the name above Use keeps this far from the name's ends (its corners), px. */
+export const USE_NAME_TAIL_INSET = 12;
+
+/**
+ * Where the tail under the name above Use stands (#397 follow-up 8: slid inward, "Camp fire" above
+ * FEED read as LIGHT's name): its middle, px from the name's outer side (the side flush with Use's
+ * outer side before the slide), over Use's middle, kept `USE_NAME_TAIL_INSET` from either end.
+ * `shift` is the slide (`UseNamePlace.shift`), `useWidth` Use's width, `nameWidth` the name's.
+ */
+export function useNameTail(shift: number, useWidth: number, nameWidth: number): number {
+  const over = useWidth / 2 - Math.abs(shift);
+  const far = Math.max(USE_NAME_TAIL_INSET, nameWidth - USE_NAME_TAIL_INSET);
+  return Math.min(far, Math.max(USE_NAME_TAIL_INSET, over));
+}
 
 const crosses = (a: NameBox, b: NameBox): boolean =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
@@ -733,60 +764,20 @@ export function placeUseName(
   const w = Math.min(natural.width, USE_NAME_MAX);
   const h = natural.width > USE_NAME_MAX ? Math.max(natural.height, USE_NAME_TALL) : natural.height;
   const bottom = use.top - USE_NAME_GAP;
-  const left = mirror ? use.left : use.right - w;
-  if (
-    !(oneLine && natural.width > USE_NAME_MAX) &&
-    fits(USE_NAME_MAX) &&
-    clear({ left, top: bottom - h, right: left + w, bottom })
-  ) {
-    return { place: 'ABOVE', width: USE_NAME_MAX };
+  if (!(oneLine && natural.width > USE_NAME_MAX) && fits(USE_NAME_MAX)) {
+    // Over Use, flush with its outer side; else slid inward (#397 gate on 1f5dc754: at 667 by
+    // the fire, armed, the arc's next button stood over Use's inner corner and the ring beside
+    // it, so the fire went unnamed) while the name still covers Use's middle.
+    const centre = (use.left + use.right) / 2;
+    const start = mirror ? use.left : use.right - w;
+    const end = mirror ? centre : centre - w;
+    const step = mirror ? USE_NAME_SLIDE : -USE_NAME_SLIDE;
+    for (let left = start; mirror ? left <= end : left >= end; left += step) {
+      // Slid, it keeps `USE_NAME_SLIDE_GAP` off the button it slid away from.
+      const g = left === start ? 0 : USE_NAME_SLIDE_GAP;
+      if (clear({ left: left - g, top: bottom - h, right: left + w + g, bottom }))
+        return { place: 'ABOVE', width: USE_NAME_MAX, shift: left - start };
+    }
   }
   return { place: 'NONE', width: max };
-}
-
-/** The gap between a lit REVIVE's rim and the teammate's name by it, px. */
-export const REVIVE_NAME_GAP = 3;
-
-/** Where a lit REVIVE's name goes: by the button, on its side toward the middle, above or below. */
-export type ReviveNamePlace = 'SIDE' | 'ABOVE' | 'BELOW';
-
-/**
- * Where the teammate's name goes by a lit REVIVE (#397 rule 2: the name always shows, also
- * upright, as a second line in or directly by the button, never between it and another control).
- * In order, the first that is whole inside `view` and crosses none of `others` (the other shown
- * controls): level with the button on its side toward the middle of the screen, above it, below it.
- * `button`: the button's box; `size`: the name's laid-out width and height. With none free, above
- * (the name must show; it then sits over the world rather than over a control, where it can).
- */
-export function placeReviveName(
-  button: NameBox,
-  size: { width: number; height: number },
-  others: readonly NameBox[],
-  view: { width: number; height: number },
-): { place: ReviveNamePlace; box: NameBox } {
-  const cx = (button.left + button.right) / 2;
-  const cy = (button.top + button.bottom) / 2;
-  const toLeft = cx > view.width / 2;
-  const g = REVIVE_NAME_GAP;
-  const side: NameBox = toLeft
-    ? { left: button.left - g - size.width, right: button.left - g, top: 0, bottom: 0 }
-    : { left: button.right + g, right: button.right + g + size.width, top: 0, bottom: 0 };
-  side.top = cy - size.height / 2;
-  side.bottom = side.top + size.height;
-  const centred = (top: number): NameBox => ({
-    left: cx - size.width / 2,
-    right: cx + size.width / 2,
-    top,
-    bottom: top + size.height,
-  });
-  const tries: [ReviveNamePlace, NameBox][] = [
-    ['SIDE', side],
-    ['ABOVE', centred(button.top - g - size.height)],
-    ['BELOW', centred(button.bottom + g)],
-  ];
-  const inView = (b: NameBox) =>
-    b.left >= 0 && b.top >= 0 && b.right <= view.width && b.bottom <= view.height;
-  for (const [place, box] of tries)
-    if (inView(box) && !others.some((o) => crosses(box, o))) return { place, box };
-  return { place: 'ABOVE', box: tries[1]![1] };
 }

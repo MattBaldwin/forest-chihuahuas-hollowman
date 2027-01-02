@@ -34,12 +34,16 @@ export const NEAR_M = 3;
 export const STEM_ABOVE = [28, 40, 48, 18] as const;
 /** No stem is ever longer than this, CSS px (the supervisor: never a long line). */
 export const STEM_MAX = 48;
+/** The longest stem of an in-view marker whose disc had to move off a control (#397 review D). */
+export const MOVED_STEM_MAX = 96;
 /** The dot sits this far above the thing's top (or below its foot, for the spot below), CSS px. */
 export const DOT_GAP = 6;
 /** Between the disc and its label, CSS px. */
 export const LABEL_GAP = 6;
 /** Kept round every part against cards, controls and other markers, CSS px. */
 export const CLEAR_GAP = 6;
+/** The stem's dot as drawn, CSS px: 10 across with a 2 px dark ring (`.stem::after`). */
+export const DOT_RADIUS = 7;
 /** A beside disc may drop under its dot by this share of its reach, to clear a card above. */
 export const BESIDE_DROP_MAX = 0.45;
 /** Kept inside the safe area, CSS px. */
@@ -56,8 +60,15 @@ export const SIDE_ARROW_TILT = Math.PI / 3;
  * across, its base on the disc's rim, its point outward. CSS px at scale 1
  * (`ping-markers.module.css`, `.arrow::before`).
  */
-export const ARROW_LEN = 17;
-export const ARROW_HALF = 10;
+export const ARROW_LEN = 21;
+export const ARROW_HALF = 8;
+/**
+ * The shaft between the disc's rim and the head of every edge arrow but the guide's, px (#397 blind
+ * review of 6b8eaa8b, point 7: the crew marker had a bare head; now the same shafted arrow as the
+ * gold one). The guide's shaft runs across its disc, whose glyph is hidden on the edge; the others
+ * keep their glyph, so theirs runs out from the rim and the head stands this much farther out.
+ */
+export const ARROW_SHAFT = 7;
 /** The whole arrow stays this far inside the safe area, CSS px (the reviewer: tips were cut). */
 export const ARROW_SCREEN_GAP = 6;
 /** The arrow keeps this far off every control, CSS px (DEADFALL PILE's point lay on CROUCH). */
@@ -112,6 +123,8 @@ export interface FormInput {
   cards: readonly Box[];
   /** Other things to keep off (markers placed before this one, the local player). */
   others: readonly Box[];
+  /** Last frame it was under a card (`underCard` on its side form): the way back is harder. */
+  underCard?: boolean;
 }
 
 export type Form =
@@ -124,6 +137,8 @@ export type Form =
       dot: Point;
       /** The label's box. */
       label: Box;
+      /** In the picture but no usual spot clear: the disc moved off, a longer stem (#397 D). */
+      moved?: true;
     }
   | {
       kind: 'side';
@@ -134,6 +149,8 @@ export type Form =
       angle: number;
       /** Near but outside the picture: the label without the distance. */
       noDistance: boolean;
+      /** In the picture, but so close to a HUD card that it counts as under it (follow-up 5). */
+      underCard?: true;
     };
 
 const grow = (b: Box, g: number): Box => ({
@@ -281,7 +298,11 @@ export function pinForm(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
       label: labelAt(i, disc.x, disc.y + r + LABEL_GAP),
     });
   }
-  return tries.find((t) => clear(i, [discBox(t.disc, r), t.label])) ?? null;
+  // The dot too (#397 blind review of 8bf8fb88, should 7: 26 sideways, the crate's dot 14 device
+  // px from the day card's corner, where the disc and label keep `CLEAR_GAP`).
+  return (
+    tries.find((t) => clear(i, [discBox(t.disc, r), t.label, discBox(t.dot, DOT_RADIUS)])) ?? null
+  );
 }
 
 /** FORM 2: the disc at the free picture's left or right side, its label always shown. */
@@ -349,6 +370,14 @@ export function sideForm(i: FormInput, noDistance = false): Extract<Form, { kind
   return { kind: 'side', edge, disc: d, label: labels(d)[0]!, angle: angleTo(d), noDistance };
 }
 
+/** A marker under a card comes back to a pin only once its dot is this much farther clear, px. */
+export const UNDER_CARD_EXIT = 8;
+
+/** Whether a pin's dot at `dot` comes within `gap` px of a HUD card. */
+function crowdsCard(i: FormInput, dot: Point, gap: number): boolean {
+  return i.cards.some((k) => hits(grow(discBox(dot, DOT_RADIUS), gap), k));
+}
+
 /** Which form, and where. */
 export function chooseForm(i: FormInput): Form {
   const nearM = i.nearM ?? NEAR_M;
@@ -356,9 +385,87 @@ export function chooseForm(i: FormInput): Form {
   const f = frameOf(i);
   const inPicture = !i.behind && pointIn(i.foot, f);
   if (near) return inPicture ? { kind: 'near' } : sideForm(i, true);
+  // #397 follow-up 5, the supervisor's choice (a): a thing so close to a HUD card that its dot
+  // cannot keep `CLEAR_GAP` from it (the crate 94 m off, 4 px under the day card) counts as under
+  // the card: no pin; the side form points at it from the edge. With hysteresis, so it does not
+  // flick between the two as the card's edge and the thing pass.
+  const gap = CLEAR_GAP + (i.underCard ? UNDER_CARD_EXIT : 0);
+  let crowded = false;
+  const keep = <T extends Extract<Form, { kind: 'pin' }>>(pin: T | null): T | null => {
+    if (pin && crowdsCard(i, pin.dot, gap)) {
+      crowded = true;
+      return null;
+    }
+    return pin;
+  };
   if (inFreePicture(i)) {
-    const pin = pinForm(i);
+    const pin = keep(pinForm(i));
     if (pin) return pin;
   }
-  return sideForm(i);
+  // #397 review D: in the picture (under a control or a card, or with no usual spot clear), the
+  // in-view marker all the same: the disc moved to a clear place, its stem still on the thing.
+  // The outward arrow is only for a thing that is not in the picture.
+  if (inPicture) {
+    const pin = keep(pinForm(i));
+    if (pin && !endHidden(i, pin.dot)) return pin;
+    const moved = keep(movedPin(i));
+    if (moved) return moved;
+  }
+  const side = sideForm(i);
+  // Under a card: a pin was refused for crowding one, or the thing's own ends crowd one.
+  const ends = [{ x: i.top.x, y: i.top.y - DOT_GAP }, i.foot];
+  const under = crowded || (inPicture && ends.some((p) => crowdsCard(i, p, gap)));
+  return under ? { ...side, underCard: true } : side;
+}
+
+/** Whether a stem's end at `p` would not show: off the picture, or under a control or card. */
+export function endHidden(i: FormInput, p: Point): boolean {
+  return !pointIn(p, frameOf(i)) || [...i.controls, ...i.cards].some((b) => pointIn(p, grow(b, 2)));
+}
+
+/** Directions to try, every 15 degrees, nearest to straight up first (0 is up, y down). */
+const MOVED_ANGLES = Array.from({ length: 24 }, (_, k) => (k * Math.PI) / 12).sort(
+  (a, b) => Math.min(a, 2 * Math.PI - a) - Math.min(b, 2 * Math.PI - b),
+);
+
+/**
+ * The in-view marker with its disc moved (#397 review D): the nearest clear disc and label round
+ * the thing's top (or foot, if the top is off the picture), the stem from the disc back to it, at
+ * any angle, at most `MOVED_STEM_MAX`, ending on a part of the thing that shows. Null when the
+ * thing is wholly under a control or card, or nothing that close is clear (then the side form).
+ */
+export function movedPin(i: FormInput): Extract<Form, { kind: 'pin' }> | null {
+  const r = i.disc;
+  // The stem must visibly end on the thing (the supervisor): its end on the top or the foot,
+  // whichever shows (in the picture, not under a control or card). Neither: no moved pin.
+  const ends = [{ x: i.top.x, y: i.top.y - DOT_GAP }, { ...i.foot }].filter(
+    (p) => !endHidden(i, p),
+  );
+  // An end whose dot keeps `CLEAR_GAP` from the cards and controls first (#397 blind review of
+  // 8bf8fb88, should 7: the crate's dot 14 device px from the day card's corner).
+  const roomy = (p: Point) =>
+    ![...i.controls, ...i.cards].some((k) => hits(grow(discBox(p, DOT_RADIUS), CLEAR_GAP), k));
+  const dot = ends.find(roomy) ?? ends[0];
+  if (!dot) return null;
+  for (let dist = STEM_MAX * 0.8 + r; dist <= MOVED_STEM_MAX + r; dist += 8) {
+    for (const a of MOVED_ANGLES) {
+      const disc = { x: dot.x + Math.sin(a) * dist, y: dot.y - Math.cos(a) * dist };
+      const dx = disc.x - dot.x;
+      const dy = disc.y - dot.y;
+      const spot: 'above' | 'right' | 'left' | 'below' =
+        Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy < 0 ? 'above' : 'below';
+      const mid = disc.y - i.label.h / 2;
+      const outLeft = dx >= 0 ? disc.x + r + LABEL_GAP : disc.x - r - LABEL_GAP - i.label.w;
+      const labels: Box[] = [
+        { left: outLeft, right: outLeft + i.label.w, top: mid, bottom: mid + i.label.h },
+        dy < 0
+          ? labelAt(i, disc.x, disc.y - r - LABEL_GAP - i.label.h)
+          : labelAt(i, disc.x, disc.y + r + LABEL_GAP),
+      ];
+      for (const label of labels)
+        if (clear(i, [discBox(disc, r), label]))
+          return { kind: 'pin', spot, disc, dot, label, moved: true };
+    }
+  }
+  return null;
 }

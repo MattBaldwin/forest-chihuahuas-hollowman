@@ -516,6 +516,8 @@ const PARTS = 0.25;
  * whoever lies or sits on the ground: the game's own is under the feet, and the rest seemed to float.
  */
 export class Soles extends InstancedMesh {
+  /** How far the player is in a house (0..1). */
+  static indoors = 0;
   private feet: Object3D[] = [];
   private trunk: Object3D[] = [];
   /** Where each boot stands, and how high its ankle is over the ground there. */
@@ -564,7 +566,8 @@ export class Soles extends InstancedMesh {
       this.carriage = (this.parent?.getObjectByName('Carriage') as Carriage | undefined) ?? null;
     }
     const low = this.carriage?.crouched ?? 0;
-    contactFloor(T.ltDay.value);
+    // In a house it is dark enough for their shade to go lower.
+    contactFloor(T.ltDay.value * (1 - 0.9 * Soles.indoors));
     this.matrixWorld.identity();
     // Someone who fades takes the dark under the feet along (`CharacterView.setOpacity`).
     this.there = (this.parent?.userData.opacity as number | undefined) ?? 1;

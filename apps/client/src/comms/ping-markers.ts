@@ -23,7 +23,8 @@ import { livePings, type PingEntry } from './comms-store';
 import { groundDistance, type Vec3 } from './ping-aim';
 import { pingTypeById } from './ping-bridge';
 import { glyphSvg, type StatusIcon } from './ping-glyphs';
-import { ARROW_HALF, ARROW_LEN, chooseForm, type Form } from './marker-form';
+import { carvedSvg, type CarvedName } from '../ui/icons/carved-icons';
+import { ARROW_HALF, ARROW_LEN, ARROW_SHAFT, chooseForm, type Form } from './marker-form';
 import styles from './ping-markers.module.css';
 import { setReviveBodies } from '../state/revive-bodies';
 
@@ -261,10 +262,19 @@ export function slideOff(
   return { ...spot, labelClear: false };
 }
 
+/** The size a carved glyph is drawn at on an edge disc, px (the ping glyphs are 22). */
+const EDGE_GLYPH_PX = 20;
+
 interface Marker {
   root: HTMLDivElement;
   badge: HTMLDivElement;
   glyph: HTMLDivElement;
+  /** The glyph drawn on the screen edge instead of `glyph`, when the look gives one. */
+  edgeGlyph: HTMLDivElement;
+  /** Which carved glyph `edgeGlyph` holds ('' for none). */
+  shownEdgeGlyph: string;
+  /** Last placed as under a HUD card (#397 follow-up 5), for the form's hysteresis. */
+  underCard: boolean;
   label: HTMLDivElement;
   name: HTMLSpanElement;
   distance: HTMLSpanElement;
@@ -357,6 +367,12 @@ export interface GroundRingSpec {
  */
 export interface MarkerLook {
   icon: PingIcon | StatusIcon;
+  /**
+   * #397 follow-up 3 (the supervisor: the gold edge arrow ran through an empty circle): on the
+   * screen edge the disc shows this carved glyph instead of `icon`, and its arrow is built as every
+   * other's. The guide gives the verb Use will show there (a pin on the edge read as "here").
+   */
+  edgeGlyph?: CarvedName;
   name: string;
   color: string;
   who?: string;
@@ -539,6 +555,7 @@ export class PingMarkerLayer {
         marker = this.acquire(ping, look);
         this.active.set(ping.pingId, marker);
       } else if (marker.shownName !== look.name) {
+        this.setEdgeGlyph(marker, look.edgeGlyph);
         marker.shownName = look.name;
         if (look.ring === undefined) {
           marker.name.textContent = look.name;
@@ -678,9 +695,13 @@ export class PingMarkerLayer {
       behind,
       top: { x: gx, y: ty },
       foot: { x: gx, y: gy },
-      // A ring marker's disc is larger (44 px across); every arrow is the same (`ARROW_LEN`).
+      // A ring marker's disc is larger (44 px across); every head is the same (`ARROW_LEN`), and
+      // stands `ARROW_SHAFT` out on a shaft from the rim (the guide's too: #397 follow-up 3).
       disc: (m.root.dataset.layout === 'ring' ? RING_RADIUS : BADGE_HALF) * scale,
-      arrow: { len: ARROW_LEN * scale, half: ARROW_HALF * scale },
+      arrow: {
+        len: (ARROW_LEN + ARROW_SHAFT) * scale,
+        half: ARROW_HALF * scale,
+      },
       label: { w: 2 * size(m.labelHalf) * scale, h: size(m.labelHeight) * scale },
       controls,
       cards,
@@ -690,7 +711,9 @@ export class PingMarkerLayer {
         ...(me ? [me] : []),
         ...this.peopleBoxes(camera, width, height),
       ],
+      underCard: m.underCard,
     });
+    m.underCard = form.kind === 'side' && form.underCard === true;
     if (form.kind === 'side' && form.noDistance) this.setDistance(m, metres, true);
     this.drawForm(m, form, scale, placed);
     return form;
@@ -709,6 +732,8 @@ export class PingMarkerLayer {
   /** Puts the marker's parts where `form` says (DOM writes only on change where it can). */
   private drawForm(m: Marker, form: Form, scale: number, placed: ScreenBox[]): void {
     if (m.root.dataset.form !== form.kind) m.root.dataset.form = form.kind;
+    const moved = form.kind === 'pin' && form.moved ? 'true' : 'false';
+    if (m.root.dataset.moved !== moved) m.root.dataset.moved = moved;
     // Within reach but out of the picture: the side form with the name alone (tests read it).
     const near = String(form.kind === 'side' && form.noDistance);
     if (m.root.dataset.near !== near) m.root.dataset.near = near;
@@ -761,6 +786,15 @@ export class PingMarkerLayer {
     m.label.style.transform = shift === 0 ? '' : `translateX(calc(-50% + ${shift}px))`;
   }
 
+  /** The carved glyph the disc shows on the screen edge (none: `glyph` there too). */
+  private setEdgeGlyph(m: Marker, name: CarvedName | undefined): void {
+    const want = name ?? '';
+    if (m.shownEdgeGlyph === want) return;
+    m.shownEdgeGlyph = want;
+    m.edgeGlyph.innerHTML = name ? carvedSvg(name, EDGE_GLYPH_PX) : '';
+    m.root.dataset.edgeGlyph = name ? 'true' : 'false';
+  }
+
   private showEdge(m: Marker, edge: boolean): void {
     if (m.shownEdge === edge) return;
     m.shownEdge = edge;
@@ -793,7 +827,6 @@ export class PingMarkerLayer {
       right: width - inset.right,
       bottom: height - inset.bottom,
     };
-    const controls = this.edgeClear();
     const chest = (ping.entityId !== null ? this.anchor(ping.entityId) : null) ?? ping;
     const oval = ping.entityId !== null ? this.oval(ping.entityId) : null;
     const opacity = nearFade(ping.pingType, metres < 0 ? -1 : metres, true).toFixed(3);
@@ -837,22 +870,12 @@ export class PingMarkerLayer {
       if (m.root.dataset.form !== 'near') m.root.dataset.form = 'near';
       this.showEdge(m, false);
       const me = player ? this.playerBox(camera, player, width, height) : null;
-      // Clear of the controls (a ring hugging the stick reads as a second one), and clear of the
-      // controls and the player's own box together; else the body's outline.
-      const ofControls = ringClearShare(camera, chest, view, controls, width, height, [], oval);
-      const clear = ringClearShare(
-        camera,
-        chest,
-        view,
-        controls,
-        width,
-        height,
-        me ? [me] : [],
-        oval,
-      );
+      // The same mark both ways up (#397 review): the ground ring, also under the controls (they
+      // give way over a revivable body, `revive-bodies`); the body's outline only when the
+      // player's own figure hides most of the ring.
+      const clear = ringClearShare(camera, chest, view, [], width, height, me ? [me] : [], oval);
       const back = m.groundLook === 'outline' ? RING_CLEAR_HYSTERESIS : 0;
-      const look: GroundLook =
-        ofControls < RING_CLEAR_MIN + back || clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
+      const look: GroundLook = clear < RING_CLEAR_ANY + back ? 'outline' : 'ring';
       if (m.groundLook !== look) {
         m.groundLook = look;
         m.root.dataset.ground = look;
@@ -988,6 +1011,7 @@ export class PingMarkerLayer {
     const arrow = el('div', styles.arrow);
     const badge = el('div', styles.badge);
     const glyph = el('div', styles.glyph);
+    const edgeGlyph = el('div', styles.edgeGlyph);
     const label = el('div', styles.label);
     const name = el('span', styles.name);
     const distance = el('span', styles.distance);
@@ -1008,7 +1032,7 @@ export class PingMarkerLayer {
     arc.setAttribute('class', styles.ringArc!);
     arc.style.strokeDasharray = RING_LENGTH.toFixed(2);
     ringSvg.append(track, arc);
-    badge.append(ringSvg, glyph);
+    badge.append(ringSvg, glyph, edgeGlyph);
     label.append(name, distance);
     // For tests and captures to find the parts (#393: labels clear of the touch buttons).
     badge.dataset.part = 'badge';
@@ -1030,6 +1054,9 @@ export class PingMarkerLayer {
       arc,
       pingId: -1,
       shownName: '',
+      edgeGlyph,
+      shownEdgeGlyph: '',
+      underCard: false,
       shownMetres: Number.NaN,
       labelHalf: -1,
       labelShift: 0,
@@ -1061,6 +1088,7 @@ export class PingMarkerLayer {
     m.pingId = ping.pingId;
     m.shownMetres = Number.NaN;
     m.shownEdge = null;
+    m.underCard = false;
     m.root.style.setProperty('--ping-color', color);
     m.root.dataset.pingType = ping.pingType;
     m.root.dataset.pingId = String(ping.pingId);
@@ -1078,6 +1106,7 @@ export class PingMarkerLayer {
     delete m.root.dataset.ground;
     m.root.style.transform = '';
     m.glyph.innerHTML = glyphSvg(icon, ring ? 24 : 22);
+    this.setEdgeGlyph(m, look.edgeGlyph);
     m.name.textContent = ring ? '' : name;
     m.shownName = name;
     // Plain text: names are sanitized by the authority and never parsed as markup. A ring marker

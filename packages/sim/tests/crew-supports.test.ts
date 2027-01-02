@@ -158,13 +158,15 @@ describe('the crew supports, its owner leads (#465)', () => {
       for (const f of fights) expect(f.released!.health).toBeGreaterThanOrEqual(f.max / 2);
     });
 
-    it(`${scenario}: its owner stands still: one member at most fights the foe until the crew is let go (a blow on its owner, or close at them too long), and then the foe has half its health or more`, () => {
-      const fights = Array.from({ length: 10 }, (_, n) => fight(scenario, n, 'still'));
-      for (const f of fights) {
+    // One fight per case (ten in all), so a slow machine runs each in time.
+    it.each(Array.from({ length: 10 }, (_, n) => n))(
+      `${scenario}: its owner stands still: one member at most fights the foe until the crew is let go (a blow on its owner, or close at them too long), and then the foe has half its health or more (fight %i)`,
+      (n) => {
+        const f = fight(scenario, n, 'still');
         expect(f.early).toBeLessThanOrEqual(1);
         if (f.released) expect(f.released.by).not.toBe('blow');
         if (f.released) expect(f.released.health).toBeGreaterThanOrEqual(f.max / 2);
-      }
-    });
+      },
+    );
   }
 });

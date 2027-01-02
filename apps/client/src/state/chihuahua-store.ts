@@ -62,6 +62,8 @@ export interface ChihuahuaState {
   cue: Cue | null;
   /** The last crew growl (#465), for its sign and the member's pose. */
   growl: CrewGrowl | null;
+  /** `performance.now()` when a rush at the local player last began (#482: the growl speaks again). */
+  rushAt?: number;
   notice: ChihuahuaNotice | null;
   /** Party members whose naming prompt the player put away (it comes back from the party list). */
   skipped: ReadonlySet<string>;
@@ -216,6 +218,12 @@ export function receiveChihuahuaEvents(events: readonly SimEvent[]): void {
           changed = true;
         }
         notify(`It growls: back off for ${Math.round(e.seconds * 10) / 10} s`, 'REFUSED');
+        break;
+      }
+      case 'RUSH_STARTED': {
+        if (me !== null && e.targetId === me && !e.answer) {
+          chihuahuaStore.setState({ rushAt: now() });
+        }
         break;
       }
       case 'CREW_GROWLED': {

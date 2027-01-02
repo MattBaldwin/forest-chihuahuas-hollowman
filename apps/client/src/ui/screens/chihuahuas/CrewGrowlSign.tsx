@@ -92,7 +92,7 @@ export function CrewGrowlSign() {
       const place = (keep?: number) =>
         placeSign(
           f.figure,
-          arrowLeft > 0 ? f.angle : null,
+          arrowLeft > 0 && !f.edgeArrow ? f.angle : null,
           size,
           [...hudCards(now), ...controls],
           safe,

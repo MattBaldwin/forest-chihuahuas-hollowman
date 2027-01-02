@@ -9,9 +9,30 @@ import {
   Vector3,
   Vector4,
 } from 'three';
-import { type BuildingPlan, DOOR, GREY, type Room, type Solid, underRoof } from './building';
+import {
+  type BuildingPlan,
+  DOOR,
+  drawnUp,
+  reeledIn,
+  hung,
+  narrowed,
+  type Room,
+  type Solid,
+  underRoof,
+} from './building';
+import { standIn } from './furnish';
 import { SHELL_UV } from './material';
-import { type Face, leaves, LENS, type P3, reaches, setBack, shell, type Side } from './shell';
+import {
+  type Face,
+  leaves,
+  LENS,
+  lies,
+  type P3,
+  reaches,
+  setBack,
+  shell,
+  type Side,
+} from './shell';
 
 /** Furniture as high as this (m) can stand between the camera and the player's chest. */
 const TALL = 1.2;
@@ -33,6 +54,10 @@ const STEP = 0.1;
 const NEAR = 0.5;
 /** ... at this speed towards it (m/s). */
 const WALKS = 0.3;
+/** ... as long as no wall of that room's comes this near the line to them (m), ... */
+const HID = 0.2;
+/** ... and again once none is within this. */
+const SEEN = 0.35;
 /** The old room opens from the doorway to the picture's edges in this time (s). */
 const OPENS = 0.35;
 /** And then the wood before the new one goes, from the camera on (s). */
@@ -156,11 +181,25 @@ export class Sight {
     const half = eye.z > 0 ? 1 : -1;
     const above = eye.y > top - slope * Math.abs(eye.z) - ROOF ? half : 0;
     const inWay = new Set<number>();
-    const drawn = this.solids.map(({ kind }, i) => {
+    const drawn = this.solids.map(({ kind, half: of, wall: on, out }, i) => {
       const box = this.boxes[i]!;
-      // The next room's floor stays, a step outside an open wall does not.
-      if (kind === 'floor') return !open.some(([a, b, k]) => nearest(box, a, b) > k - WALL);
-      if (kind === 'roof') return above !== (box[2]![1] > 0.6 ? 1 : -1);
+      // The next room's floor stays, and a step outside goes with the ground round it: where the
+      // picture starts. Gone before, the ground under it lay bare.
+      if (kind === 'floor') return true;
+      // Behind a wall that stands, or gone with it. Drawn, a face of it seen edge on would come through
+      // the wall as a line: so steep, its depth is off by more than the wall is thick.
+      if (out) return false;
+      if (of && above === of) return false;
+      // The roof is one over all rooms, but what hangs under it in the next one goes with the wall.
+      if (kind === 'roof') return true;
+      if (on) {
+        // Only a wall across the same way: one in the middle of the house would take all others along.
+        const gone = past.some(([a, b, k]) => {
+          const way = on[0] === 'x' ? a : b;
+          return way !== 0 && way * on[1] > k - 1e-6;
+        });
+        if (gone) return false;
+      }
       // Wholly on the camera's side of a wall that is not there.
       if (past.some(([a, b, k]) => nearest(box, a, b) > k - WALL)) return false;
       if (!this.tall.has(i) || this.clear(i, chest, eye)) return true;
@@ -225,6 +264,17 @@ export class Sight {
     return setBack(faces, eye, { n: [nx, 0, nz], d: view.wall }, [before, ...view.open]);
   }
 
+  /** Whether a wall would stand before the player, or as good as, with that room shown. */
+  hidden(at: number, chest: Spot, eye: Spot, off: number): boolean {
+    const { drawn } = this.view(at, chest, eye);
+    return this.solids.some(
+      ({ kind }, i) =>
+        (kind === 'wall' || kind === 'inner') &&
+        drawn[i]! &&
+        crosses(this.boxes[i]!, chest, eye, off),
+    );
+  }
+
   /** The doorway someone is in or right at, if any: which, and how far through it they are (m). */
   doorway(p: {
     x: number;
@@ -258,7 +308,7 @@ export class Sight {
       [-z, z],
     ];
     const within = (p: Spot) => Math.abs(p.x) < x && Math.abs(p.z) < z;
-    const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, 0);
+    const clear = within(chest) ? !within(eye) : !crosses(whole, chest, eye, this.thick);
     return {
       drawn: this.solids.map(({ kind }) => clear || kind === 'floor'),
       inWay: new Set(),
@@ -298,15 +348,19 @@ export function startAt(camera: PerspectiveCamera, p: Vector4): void {
 }
 
 /** Corners there is room for in what shows beyond the built. */
-const MOST = 240;
+const MOST = 900;
 const tint = new Color();
-function fill(g: BufferGeometry, faces: readonly Face[], eye: Spot): void {
-  const [at, n, c] = (['position', 'normal', 'color'] as const).map(
+function fill(g: BufferGeometry, faces: readonly Face[], eye: Spot, room: number): void {
+  const [at, n, c, card] = (['position', 'normal', 'color', 'aCard'] as const).map(
     (k) => g.getAttribute(k) as BufferAttribute,
   );
   let v = 0;
   for (const f of faces) {
-    tint.set(GREY[f.kind]);
+    const { made, color } = standIn(f.kind, room);
+    tint.copy(color);
+    const plane = f.to ?? lies(f.n, f.at);
+    // The far side of a rafter: set back, nothing would hide it.
+    if (f.kind === 'trim' && f.n[0] * eye.x + f.n[1] * eye.y + f.n[2] * eye.z < plane) continue;
     const [a, b, e] = [f.at[0]!, f.at[1]!, f.at[2]!];
     const [p, q] = [0, 1, 2]
       .map((k) => [b[k]! - a[k]!, e[k]! - a[k]!])
@@ -326,11 +380,12 @@ function fill(g: BufferGeometry, faces: readonly Face[], eye: Spot): void {
       for (const o of up > 0 ? [0, i - 1, i] : [0, i, i - 1]) {
         at!.setXYZ(v, ...f.at[o]!);
         n!.setXYZ(v, ...f.n);
+        card!.setXY(v, made, plane);
         c!.setXYZ(v++, tint.r, tint.g, tint.b);
       }
   }
   g.setDrawRange(0, v);
-  at!.needsUpdate = n!.needsUpdate = c!.needsUpdate = true;
+  at!.needsUpdate = n!.needsUpdate = c!.needsUpdate = card!.needsUpdate = true;
 }
 
 /** Left, right, foot and top, as shares of the picture. */
@@ -354,6 +409,16 @@ interface Going {
   share: number;
   mesh: InstancedMesh;
   shows: Frame;
+}
+
+/** A rafter as built: its corners in the mesh, and how far it is drawn up now. */
+interface Rafter {
+  x: number;
+  first: number;
+  at: Float32Array;
+  up: number;
+  /** Or not a rafter but something on a rope, and how low that hangs. */
+  rope?: { hangs: NonNullable<Solid['hangs']>; end: number };
 }
 
 /** Which part of the picture something is drawn in. */
@@ -381,11 +446,16 @@ export class Cutaway {
   private readonly stops = [0, 0, 0];
   private readonly meshes: { mesh: InstancedMesh; part: Part }[] = [];
   private readonly index: BufferAttribute;
+  /** The index as it was: each solid's own triangles in turn. */
+  private readonly whole: ArrayLike<number>;
   /** What shows beyond the built, of the old room and the new one. */
   private readonly beyond: readonly BufferGeometry[];
+  /** Which sides of the room shown go on past their walls: x-, x+, z-, z+ (`houseMaterial`). */
+  goesOn: Vector4 | null = null;
   private readonly going = new Map<number, Going>();
   /** Where each solid's corners are in the index now. */
   private readonly starts: number[];
+  private readonly rafters: Rafter[] = [];
   private bent = false;
   private room = -1;
   /** The room they come from and the doorway, while it opens: how far it has (0 to 1). */
@@ -406,10 +476,29 @@ export class Cutaway {
   ) {
     this.sight = new Sight(plan, solids);
     let end = 0;
-    this.ends = parts.map((g) => (end += g.getAttribute('position').count));
+    this.ends = parts.map((g) => (end += (g.getIndex() ?? g.getAttribute('position')).count));
     this.starts = this.ends.map(() => 0);
+    let first = 0;
+    for (const [i, g] of parts.entries()) {
+      const { array, count } = g.getAttribute('position');
+      const x = solids[i]!.rafter;
+      const { hangs } = solids[i]!;
+      if (x !== undefined) this.rafters.push({ x, first, at: Float32Array.from(array), up: 0 });
+      else if (hangs) {
+        const end = Math.min(...array.filter((_, k) => k % 3 === 1));
+        this.rafters.push({
+          x: hangs[0],
+          first,
+          at: Float32Array.from(array),
+          up: 0,
+          rope: { hangs, end },
+        });
+      }
+      first += count;
+    }
     this.at = { ...at, c: Math.cos(at.yaw), s: Math.sin(at.yaw) };
     this.index = mesh.geometry.getIndex()!;
+    this.whole = this.index.array.slice();
     const { geometry } = mesh;
     // Its shadow stays whole: the wall is still there.
     mesh.onBeforeShadow = () => geometry.setDrawRange(0, this.index.count);
@@ -477,6 +566,16 @@ export class Cutaway {
     mesh.onAfterRender = (renderer) => renderer.state.setScissorTest(false);
   }
 
+  /** How high its floor is, in the world. */
+  get floor(): number {
+    return this.at.y + this.sight.plan.floor;
+  }
+
+  /** Which of its rooms the picture shows, or -1. */
+  get shown(): number {
+    return this.room;
+  }
+
   /** Whether a spot is in one of its rooms. */
   holds(x: number, z: number): boolean {
     return this.sight.roomAt(this.own({ x, y: 0, z })) >= 0;
@@ -496,7 +595,7 @@ export class Cutaway {
   }
 
   /** The room to show: the one they are in, or about to be. */
-  private enters(chest: Spot, passed: number): { room: number; door: number } {
+  private enters(chest: Spot, eye: Spot, passed: number): { room: number; door: number } {
     const room = this.sight.roomAt(chest);
     const door = this.sight.doorway(chest);
     if (!door) return { room, door: -1 };
@@ -506,7 +605,31 @@ export class Cutaway {
       ((chest.x - this.before.x) * door.away[0] + (chest.z - this.before.z) * door.away[1]) /
       passed;
     const to = Math.abs(speed) > WALKS ? (speed > 0 ? outer! : inner!) : this.room;
-    return { room: to === inner || to === outer ? to : room, door: door.i };
+    if (to === room || (to !== inner && to !== outer)) return { room, door: door.i };
+    // Stopped beside the doorway, or the camera gone round meanwhile: they are not through it yet,
+    // and the wall between would hide them.
+    const hid = this.sight.hidden(to, chest, eye, to === this.room ? HID : SEEN);
+    return { room: hid ? room : to, door: door.i };
+  }
+
+  /** Rafters near the lens go up into the boards (`drawnUp`). `eye`: nobody's, and all hang again. */
+  private tuck(eye: Spot | null): void {
+    const { plan } = this.sight;
+    const { geometry } = this.meshes[0]!.mesh;
+    const to = geometry.getAttribute('position') as BufferAttribute;
+    for (const r of this.rafters) {
+      let up = 0;
+      if (eye) up = r.rope ? reeledIn(r.rope.hangs, r.rope.end, eye) : drawnUp(plan, r.x, eye);
+      if (up === r.up) continue;
+      r.up = up;
+      for (let k = 0; k < r.at.length; k += 3) {
+        const [x, y, z] = [r.at[k]!, r.at[k + 1]!, r.at[k + 2]!];
+        const roof = underRoof(plan, z);
+        to.setXYZ(r.first + k / 3, r.x + (x - r.x) * narrowed(up), roof - (roof - y) * hung(up), z);
+      }
+      to.addUpdateRange(r.first * 3, r.at.length);
+      to.needsUpdate = true;
+    }
   }
 
   /** Once the camera stands where it will. `chest`: whom it follows, or nobody; `now`: seconds. */
@@ -518,6 +641,7 @@ export class Cutaway {
     const on = passed >= 0 && passed < GAP;
     this.last = now;
     if (!follows) {
+      this.tuck(null);
       this.room = -1;
       this.old = null;
       this.sweep = 0;
@@ -531,16 +655,19 @@ export class Cutaway {
       return;
     }
     const [chest, eye] = [this.own(follows), this.own(camera.position)];
+    this.tuck(eye);
     if (!on) {
       this.room = this.sight.roomAt(chest);
       this.old = null;
       this.sweep = 1;
-    } else if (passed > 0) this.opens(chest, passed);
+    } else if (passed > 0) this.opens(chest, eye, passed);
     this.before.x = chest.x;
     this.before.z = chest.z;
 
     const view = this.sight.view(this.room, chest, eye);
     const old = this.old && this.sight.view(this.old.room, chest, eye);
+    const on4 = ['x-', 'x+', 'z-', 'z+'].map((k) => (view.past.has(k) ? 1 : 0));
+    this.goesOn?.set(...(on4 as [number, number, number, number]));
     if (this.old) this.slide(lens, this.old);
     this.clears(lens, chest, view, old, on ? passed / OPENS : 1);
     this.draw(old && old.drawn, view.drawn);
@@ -548,9 +675,19 @@ export class Cutaway {
     // A plane some lines of sight never get to would leave them empty, and there is one for both.
     const bare = [view, old].some((v) => v?.open.length && !(v.from && reaches(v.from, corners)));
     const at = bare ? looks : null;
-    fill(this.beyond[1]!, this.sight.beyond(this.room, view, eye, at, chest), eye);
+    fill(
+      this.beyond[1]!,
+      this.sight.beyond(this.room, view, eye, at, chest),
+      eye,
+      Math.max(0, this.room),
+    );
     if (this.old && old) {
-      fill(this.beyond[0]!, this.sight.beyond(this.old.room, old, eye, at, chest), eye);
+      fill(
+        this.beyond[0]!,
+        this.sight.beyond(this.old.room, old, eye, at, chest),
+        eye,
+        Math.max(0, this.old.room),
+      );
     }
     this.show();
     // From the wood in, it goes bit by bit. Where the room has hidden it already, at once.
@@ -573,8 +710,8 @@ export class Cutaway {
     return [way(0, 0), corners];
   }
 
-  private opens(chest: Spot, passed: number): void {
-    const { room, door } = this.enters(chest, passed);
+  private opens(chest: Spot, eye: Spot, passed: number): void {
+    const { room, door } = this.enters(chest, eye, passed);
     if (room !== this.room) {
       // Back where they came from: it closes again.
       if (this.old?.room === room)
@@ -676,7 +813,8 @@ export class Cutaway {
       kinds.forEach((kind, i) => {
         if (kind !== k) return;
         this.starts[i] = n;
-        for (let v = this.ends[i - 1] ?? 0; v < this.ends[i]!; v++) this.index.setX(n++, v);
+        for (let v = this.ends[i - 1] ?? 0; v < this.ends[i]!; v++)
+          this.index.setX(n++, this.whole[v]!);
       });
       if (k < 3) this.stops[k] = n;
     }

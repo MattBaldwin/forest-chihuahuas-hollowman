@@ -17,10 +17,9 @@ export function FoeMark({ armed }: { armed: boolean }) {
     const off = onFoeMark((p) => {
       const el = ref.current;
       if (!el) return;
-      // At the picture's edge (#484) it is an arrow out to them, in a place clear of the cards.
+      // At the picture's edge (#484) an arrow points out to them instead (`FoeArrows`).
       const drop = p === null ? null : p.edge ? 0 : foeMarkDrop(diamondAt(p.x, p.y), hudCards());
-      el.dataset.edge = p?.edge ? (p.edge > 0 ? 'right' : 'left') : 'none';
-      el.dataset.shown = drop !== null ? 'true' : 'false';
+      el.dataset.shown = drop !== null && !p?.edge ? 'true' : 'false';
       // The Attack button's gold reads this (#397 (c)): one condition for both.
       setFoeMarkShown(drop !== null && !p?.astray);
       el.dataset.covered = p?.covered ? 'true' : 'false';
@@ -32,16 +31,17 @@ export function FoeMark({ armed }: { armed: boolean }) {
     };
   }, []);
   return (
-    <div
-      ref={ref}
-      data-testid="foe-mark"
-      className={styles.foeMark}
-      data-armed={armed ? 'true' : 'false'}
-      data-shown="false"
-      data-covered="false"
-      data-edge="none"
-      aria-hidden="true"
-    />
+    <>
+      <div
+        ref={ref}
+        data-testid="foe-mark"
+        className={styles.foeMark}
+        data-armed={armed ? 'true' : 'false'}
+        data-shown="false"
+        data-covered="false"
+        aria-hidden="true"
+      />
+    </>
   );
 }
 

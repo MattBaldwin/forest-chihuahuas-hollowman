@@ -30,3 +30,18 @@ export function lineCount(rects: readonly { top: number; width: number }[]): num
   }
   return tops.length;
 }
+
+/**
+ * How far the text's longest line ends past the card's inner right edge, CSS px (0 or less: it
+ * fits). #397 follow-up (the supervisor, on an iPhone): as the search step's words changed, the
+ * last word hung out past the card for a picture or more, the card still as narrow as it was.
+ */
+export function overhang(
+  card: { right: number },
+  paddingRight: number,
+  lines: readonly { right: number; width: number }[],
+): number {
+  const shown = lines.filter((r) => r.width > 0);
+  if (shown.length === 0) return 0;
+  return Math.max(...shown.map((r) => r.right)) - (card.right - paddingRight);
+}
