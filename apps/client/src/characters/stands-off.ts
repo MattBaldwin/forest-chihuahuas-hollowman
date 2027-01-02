@@ -68,6 +68,11 @@ export class StandsOff {
     this.back = back?.parent ? back : null;
   }
 
+  /** Lets go at once: the body goes on from where it was drawn with this in it. */
+  drop(): void {
+    this.by.fill(0);
+  }
+
   /** `on`: it stands and fights; else it only comes back to its own pose. `after`: its blow is through. */
   update(
     dt: number,

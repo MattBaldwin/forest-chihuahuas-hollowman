@@ -2016,7 +2016,12 @@ export class CharacterView {
         // (One felled in its own blow strikes at nobody: what brought its hand to them had held it there,
         // out in the air, while the rest of him fell, and then let go of it in one picture.)
         const blow = this.clawReach?.active || this.clawRaise?.active;
-        if (bent || blow || this.turnCap?.active) this.joins.look();
+        // (It falls from where it was drawn, its lean off others in it: that lean goes, or it is there twice.
+        // The head left the fist by 20 cm in the very picture it landed in.)
+        if (bent || blow || this.turnCap?.active) {
+          this.joins.look();
+          this.standsOff?.drop();
+        }
         this.turnCap?.drop();
         this.clawReach?.drop();
         this.clawRaise?.drop();
